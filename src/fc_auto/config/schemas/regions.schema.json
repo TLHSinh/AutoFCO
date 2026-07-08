@@ -1,0 +1,124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fc-auto.local/schemas/regions.schema.json",
+  "title": "FC Auto Region Configuration",
+  "type": "object",
+  "required": ["version", "profile", "screens", "shared_required_region_names"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "profile": {
+      "type": "object",
+      "required": ["name", "coordinate_space", "scaling", "source", "safety_note"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "coordinate_space": { "const": "screenshot_pixels" },
+        "scaling": { "type": "number", "exclusiveMinimum": 0 },
+        "source": { "type": "string", "minLength": 1 },
+        "safety_note": { "type": "string", "minLength": 1 }
+      }
+    },
+    "screens": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": { "$ref": "#/$defs/screen" }
+    },
+    "shared_required_region_names": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "uniqueItems": true
+    },
+    "pending_regions": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["reason", "required_before"],
+        "additionalProperties": false,
+        "properties": {
+          "reason": { "type": "string", "minLength": 1 },
+          "required_before": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "screen": {
+      "type": "object",
+      "required": ["purpose", "screenshot", "annotated_screenshot", "resolution", "regions"],
+      "additionalProperties": false,
+      "properties": {
+        "purpose": { "type": "string", "minLength": 1 },
+        "screenshot": { "type": "string", "minLength": 1 },
+        "annotated_screenshot": { "type": "string", "minLength": 1 },
+        "resolution": { "$ref": "#/$defs/size" },
+        "note": { "type": "string" },
+        "regions": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": { "$ref": "#/$defs/region" }
+        },
+        "layout_rules": {
+          "type": "object"
+        }
+      }
+    },
+    "region": {
+      "type": "object",
+      "required": ["name", "usage", "description", "x", "y", "width", "height"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "aliases": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "uniqueItems": true
+        },
+        "usage": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "enum": [
+              "click",
+              "click_guard",
+              "click_reference",
+              "ocr",
+              "success_verification",
+              "template",
+              "vision"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "description": { "type": "string", "minLength": 1 },
+        "x": { "type": "integer", "minimum": 0 },
+        "y": { "type": "integer", "minimum": 0 },
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 },
+        "center": { "$ref": "#/$defs/point" },
+        "click_point": { "$ref": "#/$defs/point" }
+      }
+    },
+    "point": {
+      "type": "object",
+      "required": ["x", "y"],
+      "additionalProperties": false,
+      "properties": {
+        "x": { "type": "integer", "minimum": 0 },
+        "y": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "size": {
+      "type": "object",
+      "required": ["width", "height"],
+      "additionalProperties": false,
+      "properties": {
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 }
+      }
+    }
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fc-auto.local/schemas/app_config.schema.json",
+  "title": "FC Auto App Configuration",
+  "type": "object",
+  "required": ["version", "database", "profile", "safety", "ocr", "regions"],
+  "additionalProperties": true,
+  "properties": {
+    "version": { "type": "integer", "minimum": 1 },
+    "database": {
+      "type": "object",
+      "required": ["path"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1 }
+      }
+    },
+    "profile": { "$ref": "profile.schema.json" },
+    "safety": {
+      "type": "object",
+      "required": [
+        "emergency_stop_hotkey",
+        "focus_guard_enabled",
+        "region_guard_enabled",
+        "screenshot_on_error"
+      ],
+      "properties": {
+        "emergency_stop_hotkey": { "type": "string", "minLength": 1 },
+        "focus_guard_enabled": { "type": "boolean" },
+        "region_guard_enabled": { "type": "boolean" },
+        "screenshot_on_error": { "type": "boolean" }
+      }
+    },
+    "ocr": {
+      "type": "object",
+      "required": ["confidence_threshold", "primary_engine", "fallback_engine"],
+      "properties": {
+        "confidence_threshold": { "type": "number", "minimum": 0, "maximum": 1 },
+        "primary_engine": { "enum": ["PADDLE", "TESSERACT"] },
+        "fallback_engine": { "enum": ["PADDLE", "TESSERACT"] }
+      }
+    },
+    "regions": {
+      "type": "object",
+      "required": ["path"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

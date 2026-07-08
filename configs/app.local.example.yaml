@@ -1,0 +1,14 @@
+version: 1
+
+# Copy this file to configs/app.local.yaml for machine-specific overrides.
+profile:
+  name: Local Example
+  position: 1
+  action_type: BUY
+  quantity: 1
+  reset_start: L-40
+  reset_end: C-15
+  retry_interval_ms: 100
+  max_retry: 10000
+  stop_when_success: true
+  speed_mode: NORMAL

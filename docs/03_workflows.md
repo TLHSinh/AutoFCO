@@ -1,0 +1,499 @@
+docs/03_workflows.md
+
+1. Workflow Philosophy
+
+All automation workflows must be explicit, safe, observable, and testable.
+
+A workflow must never be a random sequence of clicks.
+
+Each workflow must:
+
+Start from a user-selected profile.
+Use configured screen regions.
+Use configured reset window.
+Use explicit workflow states.
+Use OCR and computer vision to confirm UI state.
+Use ActionExecutor for mouse and keyboard operations.
+Use SafetyController before executing actions.
+Log every important step.
+Stop safely when any stop condition occurs. 2. Common Concepts
+2.1 Player Position
+
+The user manually prepares the favorite player list inside FC Online.
+
+The app does not search for players.
+
+The app only clicks the configured row position.
+
+Example:
+
+position = 2
+
+Meaning:
+
+The app clicks the second row in the favorite player list.
+
+2.2 Action Type
+
+Supported action types:
+
+BUY
+SELL
+2.3 Reset Window
+
+A reset window has:
+
+Start expression.
+End expression.
+
+Example:
+
+L-40 → C-15
+
+Meaning:
+
+The workflow should be active inside generated windows such as:
+
+13:40 → 14:15
+15:40 → 16:15
+17:40 → 18:15
+2.4 Price Snapshot
+
+A price snapshot includes:
+
+Raw OCR text.
+Normalized numeric price.
+Region name.
+OCR confidence.
+Timestamp.
+Screenshot reference if available. 3. Common Workflow States
+
+All workflows should use these states when possible:
+
+IDLE
+WAITING_FOR_RESET_WINDOW
+PREPARE_TARGET_PLAYER
+OPEN_ACTION_WINDOW
+READ_BASE_PRICE
+MONITOR_PRICE
+PRICE_NOT_CHANGED
+PRICE_CHANGED
+SUBMIT_ORDER
+VERIFY_SUCCESS
+SUCCESS
+FAILED
+STOPPED 4. Common Workflow Context
+
+Workflow context should include:
+
+workflow_run_id
+profile_id
+profile_name
+position
+action_type
+quantity
+reset_window
+active_window_start
+active_window_end
+retry_interval_ms
+max_retry
+retry_count
+last_price
+current_price
+target_price
+stop_when_success
+speed_mode
+stop_reason
+last_error 5. Common Workflow Loop
+
+General loop:
+
+1. Load profile.
+2. Validate config.
+3. Wait for reset window.
+4. Prepare target player.
+5. Read base price.
+6. Monitor current price.
+7. Compare current price with base price.
+8. If unchanged, retry.
+9. If changed, submit order.
+10. Verify success.
+11. Stop when success or another stop condition occurs.
+12. Buy Workflow
+    6.1 Goal
+
+Detect when the maximum price changes.
+
+When a new maximum price is detected, immediately place a buy order at the new maximum price.
+
+6.2 User Preparation
+
+Before starting the workflow, the user must manually:
+
+Open FC Online.
+Open TTCN.
+Add the target player to favorite list.
+Select the correct season.
+Select the correct upgrade level.
+Keep the favorite player list visible.
+
+The app does not search for the player.
+
+The app only uses the configured row position.
+
+6.3 Buy Workflow Input
+
+Example config:
+
+{
+"position": 2,
+"action": "BUY",
+"quantity": 1,
+"reset_window": {
+"start": "L-40",
+"end": "C-15"
+},
+"retry_interval_ms": 100,
+"max_retry": 10000,
+"stop_when_success": true
+}
+6.4 Waiting Stage
+
+When the configured reset window is about to start, preferably 1 minute before the reset window:
+
+Click the configured player row.
+Click Mua cầu thủ.
+Open the buy window.
+Read the Giá tối đa region.
+Store this value as LastMaxPrice.
+
+Example:
+
+LastMaxPrice = 140000
+6.5 Monitoring Loop
+
+While the workflow is active:
+
+Ensure the buy window is open.
+Read the current maximum price.
+Store it as CurrentMaxPrice.
+Compare CurrentMaxPrice with LastMaxPrice.
+6.6 Case: Price Has Not Reset
+
+Condition:
+
+CurrentMaxPrice == LastMaxPrice
+
+Meaning:
+
+The reset has not occurred yet.
+
+Required actions:
+
+Click Hủy.
+Delay based on configured speed mode.
+Click Mua cầu thủ again.
+Read maximum price again.
+Continue loop.
+6.7 Case: Price Has Reset
+
+Condition:
+
+CurrentMaxPrice != LastMaxPrice
+
+Meaning:
+
+The reset has occurred.
+
+Required immediate actions:
+
+Click the price input area.
+Click/select the new maximum price.
+Ensure the maximum price is filled into the price input.
+Click Mua cầu thủ.
+Move to success verification.
+6.8 Buy Success Verification
+
+After submitting a buy order:
+
+Click Mua cầu thủ to open the buy window.
+Read the pending order table.
+Read the last row.
+Read the price column.
+Read the quantity column.
+If the last row price matches the new reset price and quantity is less than 5, consider the buy order successful.
+Optionally read the success popup.
+
+Success popup example:
+
+Đã đăng ký mua thành công
+
+If success:
+
+Stop workflow.
+Set stop reason to BUY_SUCCESS.
+Log success.
+Save workflow result.
+6.9 Buy Failure Handling
+
+If success cannot be verified:
+
+Log verification failure.
+Capture screenshot.
+Retry only if retry count is below limit and reset window is still active.
+Otherwise stop as failed. 7. Sell Workflow
+7.1 Goal
+
+Detect when the minimum price changes.
+
+When a new minimum price is detected, immediately place a sell order at the new minimum price.
+
+7.2 User Preparation
+
+Before starting the workflow, the user must manually:
+
+Open FC Online.
+Open TTCN.
+Add the target player to favorite list.
+Select the correct season.
+Select the correct upgrade level.
+Keep the favorite player list visible.
+
+The app does not search for the player.
+
+The app only uses the configured row position.
+
+7.3 Sell Workflow Input
+
+Example config:
+
+{
+"position": 2,
+"action": "SELL",
+"quantity": 1,
+"reset_window": {
+"start": "L-40",
+"end": "C-15"
+},
+"retry_interval_ms": 100,
+"max_retry": 10000,
+"stop_when_success": true
+}
+7.4 Waiting Stage
+
+When the configured reset window is about to start, preferably 1 minute before the reset window:
+
+Click the configured player row.
+Click Bán cầu thủ.
+Open the sell window.
+Read the Giá tối thiểu region.
+Store this value as LastMinPrice.
+
+Example:
+
+LastMinPrice = 114000
+7.5 Monitoring Loop
+
+While the workflow is active:
+
+Ensure the sell window is open.
+Read the current minimum price.
+Store it as CurrentMinPrice.
+Compare CurrentMinPrice with LastMinPrice.
+7.6 Case: Price Has Not Reset
+
+Condition:
+
+CurrentMinPrice == LastMinPrice
+
+Meaning:
+
+The reset has not occurred yet.
+
+Required actions:
+
+Click Hủy.
+Delay based on configured speed mode.
+Click Bán cầu thủ again.
+Read minimum price again.
+Continue loop.
+7.7 Case: Price Has Reset
+
+Condition:
+
+CurrentMinPrice != LastMinPrice
+
+Meaning:
+
+The reset has occurred.
+
+Required immediate actions:
+
+Click/select the new minimum price.
+Ensure the minimum price is filled into the price input.
+Click Bán cầu thủ.
+Move to success verification.
+7.8 Sell Success Verification
+
+After submitting a sell order:
+
+Click Bán to open the sell window.
+Read the pending order table.
+Read the first row.
+Read the price column.
+Read the quantity column.
+If the first row price matches the new reset price and quantity is less than 3, consider the sell order successful.
+Optionally read the success popup.
+
+Success popup example:
+
+Đã đăng ký bán thành công
+
+If success:
+
+Stop workflow.
+Set stop reason to SELL_SUCCESS.
+Log success.
+Save workflow result.
+7.9 Sell Failure Handling
+
+If success cannot be verified:
+
+Log verification failure.
+Capture screenshot.
+Retry only if retry count is below limit and reset window is still active.
+Otherwise stop as failed. 8. Stop Conditions
+
+The app must support these stop conditions.
+
+8.1 Buy Success
+
+Buy order is registered successfully.
+
+Verification:
+
+Open buy window.
+Read last row of pending order table.
+If last row price matches new reset price and quantity is less than 5, success.
+8.2 Sell Success
+
+Sell order is registered successfully.
+
+Verification:
+
+Open sell window.
+Read first row of pending order table.
+If first row price matches new reset price and quantity is less than 3, success.
+8.3 Reset Window Ended
+
+Example:
+
+13:40 → 14:15
+
+At 14:16, workflow must stop automatically.
+
+8.4 User Pressed Stop
+
+The user presses Stop in the UI.
+
+8.5 Emergency Stop
+
+The user presses the emergency hotkey.
+
+8.6 Max Retry Exceeded
+
+Example:
+
+max_retry = 500
+
+If retry count exceeds 500, stop.
+
+8.7 OCR Failure
+
+If OCR fails repeatedly beyond configured threshold, stop safely.
+
+8.8 UI State Unknown
+
+If required button, popup, table, or price region cannot be detected, stop safely.
+
+8.9 Critical Error
+
+If a critical exception occurs, stop safely and save screenshot-on-error.
+
+9. Speed Modes
+
+Supported speed modes:
+
+SLOW
+NORMAL
+FAST
+SUPER_FAST
+
+Each mode maps to retry delay and capture frequency.
+
+Example:
+
+SLOW = safer, longer delay
+NORMAL = balanced
+FAST = shorter delay
+SUPER_FAST = shortest allowed delay
+
+Even in SUPER_FAST mode, the app must still respect:
+
+Emergency stop.
+Safety controller.
+Retry limit.
+UI state detection.
+OCR confidence threshold. 10. Required Workflow Events
+
+The workflow should emit these events:
+
+WorkflowStarted
+WorkflowWaitingForWindow
+ResetWindowEntered
+PlayerRowClicked
+BuyWindowOpened
+SellWindowOpened
+BasePriceRead
+CurrentPriceRead
+PriceUnchanged
+PriceChanged
+OrderSubmitted
+SuccessVerificationStarted
+SuccessVerified
+StopRequested
+WorkflowStopped
+WorkflowFailed 11. Required Workflow Logs
+
+Each workflow must log:
+
+Start time.
+Profile name.
+Action type.
+Player position.
+Quantity.
+Reset window.
+Active window start and end.
+Last price.
+Current price.
+Price changed status.
+Retry count.
+Submit action.
+Verification result.
+Stop reason.
+Error screenshot path, if any. 12. Mock Workflow Requirement
+
+Before real automation, both BUY and SELL workflows must be implemented and tested using mock services.
+
+Mock tests must verify:
+
+Base price reading.
+Price unchanged loop.
+Price changed detection.
+Submit order action.
+Success verification.
+Stop by success.
+Stop by reset window end.
+Stop by max retry.
+Stop by user stop.
+Stop by OCR failure.

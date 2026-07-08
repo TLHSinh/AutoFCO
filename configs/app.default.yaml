@@ -1,0 +1,30 @@
+version: 1
+
+database:
+  path: data/app.sqlite3
+
+profile:
+  name: Default
+  position: 1
+  action_type: BUY
+  quantity: 1
+  reset_start: L-40
+  reset_end: C-15
+  retry_interval_ms: 100
+  max_retry: 10000
+  stop_when_success: true
+  speed_mode: NORMAL
+
+safety:
+  emergency_stop_hotkey: ctrl+shift+q
+  focus_guard_enabled: true
+  region_guard_enabled: true
+  screenshot_on_error: true
+
+ocr:
+  confidence_threshold: 0.75
+  primary_engine: PADDLE
+  fallback_engine: TESSERACT
+
+regions:
+  path: configs/regions/fc_online_regions.example.yaml

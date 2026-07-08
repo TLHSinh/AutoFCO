@@ -1,0 +1,89 @@
+version: 1
+
+region_config: configs/regions/fc_online_regions.example.yaml
+
+screens:
+  favorite_players_page:
+    title: Favorite Players Page
+    workflow_usage:
+      - prepare_target_player
+      - open_buy_window
+      - open_sell_window
+    reference_screenshot: assets/screenshots/reference/favorite_players_page.png
+    annotated_screenshot: assets/screenshots/annotated/favorite_players_page_annotated.png
+    resolution:
+      width: 1917
+      height: 1111
+    annotated_regions:
+      - R01
+      - R02
+      - R03
+      - R04
+      - R05
+
+  buy_player_window:
+    title: Buy Player Window
+    workflow_usage:
+      - read_base_max_price
+      - monitor_current_max_price
+      - submit_buy_order
+      - verify_buy_success
+    reference_screenshot: assets/screenshots/reference/buy_player_window.png
+    annotated_screenshot: assets/screenshots/annotated/buy_player_window_annotated.png
+    resolution:
+      width: 1917
+      height: 1117
+    annotated_regions:
+      - B01
+      - B02
+      - B03
+      - B04
+      - B05
+      - B06
+      - B07
+      - B08
+
+  sell_player_window:
+    title: Sell Player Window
+    workflow_usage:
+      - read_base_min_price
+      - monitor_current_min_price
+      - submit_sell_order
+      - verify_sell_success
+    reference_screenshot: assets/screenshots/reference/sell_player_window.png
+    annotated_screenshot: assets/screenshots/annotated/sell_player_window_annotated.png
+    resolution:
+      width: 1912
+      height: 1110
+    annotated_resolution:
+      width: 1646
+      height: 956
+    annotated_regions:
+      - S01
+      - S02
+      - S03
+      - S04
+      - S05
+      - S06
+      - S07
+      - S08
+    note: Annotated sell screenshot is scaled compared with the reference screenshot.
+
+required_region_names:
+  - favorite_list
+  - player_row_area
+  - buy_button
+  - sell_button
+  - cancel_button
+  - buy_window
+  - sell_window
+  - max_price
+  - min_price
+  - price_input
+  - order_table
+  - success_popup
+  - error_popup
+
+pending_region_names:
+  - success_popup
+  - error_popup

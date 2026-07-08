@@ -1,0 +1,33 @@
+from __future__ import annotations
+
+
+class FcAutoError(Exception):
+    """Base exception for expected FC Auto application errors."""
+
+
+class ConfigValidationError(FcAutoError):
+    """Raised when config cannot be validated."""
+
+
+class ResetExpressionError(FcAutoError):
+    """Raised when a reset expression cannot be parsed."""
+
+
+class OcrReadError(FcAutoError):
+    """Raised when OCR cannot read a required value."""
+
+
+class PriceParseError(FcAutoError):
+    """Raised when OCR text cannot be normalized into a price."""
+
+
+class UiStateError(FcAutoError):
+    """Raised when the expected UI state is missing or unknown."""
+
+
+class SafetyViolationError(FcAutoError):
+    """Raised when an action violates the active safety policy."""
+
+
+class WorkflowStoppedError(FcAutoError):
+    """Raised when a workflow is stopped by a configured stop condition."""

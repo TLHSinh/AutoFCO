@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fc-auto.local/schemas/profile.schema.json",
+  "title": "FC Auto Profile",
+  "type": "object",
+  "required": [
+    "name",
+    "position",
+    "action_type",
+    "quantity",
+    "reset_start",
+    "reset_end",
+    "retry_interval_ms",
+    "max_retry",
+    "stop_when_success",
+    "speed_mode"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "name": { "type": "string", "minLength": 1 },
+    "position": { "type": "integer", "minimum": 1 },
+    "action_type": { "enum": ["BUY", "SELL"] },
+    "quantity": { "type": "integer", "minimum": 1 },
+    "reset_start": { "type": "string", "pattern": "^[LC]-[0-5][0-9]$" },
+    "reset_end": { "type": "string", "pattern": "^[LC]-[0-5][0-9]$" },
+    "retry_interval_ms": { "type": "integer", "minimum": 0 },
+    "max_retry": { "type": "integer", "minimum": 1 },
+    "stop_when_success": { "type": "boolean" },
+    "speed_mode": { "enum": ["SLOW", "NORMAL", "FAST", "SUPER_FAST"] }
+  }
+}

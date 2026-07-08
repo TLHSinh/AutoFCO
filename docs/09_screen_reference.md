@@ -1,0 +1,140 @@
+# 09 Screen Reference
+
+## 1. Purpose
+
+This document is the screen-region source of truth for T-029.
+
+The application must use configured regions or user calibration. Workflow code must not hardcode these coordinates. The coordinates in `configs/regions/fc_online_regions.example.yaml` are reference examples for validation, mock data, and calibration bootstrap only.
+
+Real automation must not be enabled until the user confirms calibrated regions, focus guard, region guard, emergency stop, mock BUY workflow, and mock SELL workflow.
+
+## 2. Reference Assets
+
+| Screen | Reference screenshot | Annotated screenshot | Reference size |
+| --- | --- | --- | --- |
+| Favorite players page | `assets/screenshots/reference/favorite_players_page.png` | `assets/screenshots/annotated/favorite_players_page_annotated.png` | 1917x1111 |
+| Buy player window | `assets/screenshots/reference/buy_player_window.png` | `assets/screenshots/annotated/buy_player_window_annotated.png` | 1917x1117 |
+| Sell player window | `assets/screenshots/reference/sell_player_window.png` | `assets/screenshots/annotated/sell_player_window_annotated.png` | 1912x1110 |
+
+The sell annotated screenshot is scaled compared with the sell reference screenshot. Sell regions in the example config were derived from the supplied annotated/reference pair and must be recalibrated before real automation.
+
+## 3. Canonical Region Names
+
+These names are stable and must be preserved in docs, config, tests, calibration UI, and later workflow code:
+
+| Region name | Purpose |
+| --- | --- |
+| `favorite_list` | Bounds of the favorite-player list body. |
+| `player_row_area` | Reference row used to derive row clicks from configured `position`. |
+| `buy_button` | Opens the BUY workflow window from the favorite-player page. |
+| `sell_button` | Opens the SELL workflow window from the favorite-player page. |
+| `cancel_button` | Cancels/closes the active BUY or SELL popup. |
+| `buy_window` | Main BUY popup bounds. |
+| `sell_window` | Main SELL popup bounds. |
+| `max_price` | BUY OCR region for `Gia toi da`. |
+| `min_price` | SELL OCR region for `Gia toi thieu`. |
+| `price_input` | Price input field in the active BUY or SELL popup. |
+| `order_table` | Pending-order table in the active BUY or SELL popup. |
+| `success_popup` | Success popup, pending annotated screenshot. |
+| `error_popup` | Error popup, pending annotated screenshot. |
+
+Screen-specific aliases such as `buy_order_table`, `sell_order_table`, `buy_price_input`, and `sell_price_input` may exist in config to disambiguate duplicate canonical names.
+
+## 4. Favorite Players Page
+
+Reference screen:
+
+- `assets/screenshots/reference/favorite_players_page.png`
+- `assets/screenshots/annotated/favorite_players_page_annotated.png`
+
+Annotated regions:
+
+| Code | Canonical name | Usage | Notes |
+| --- | --- | --- | --- |
+| R01 | `favorite_list` | vision, click guard | Favorite-player table body. |
+| R02 | `player_row_area` | click, click guard | First row reference. Later row clicks are derived from position. |
+| R03 | `player_row_2_reference` | click reference | Second row reference used to validate row height. |
+| R04 | `buy_button` | click, template | Opens the BUY popup. |
+| R05 | `sell_button` | click, template | Opens the SELL popup. |
+
+Row-click rule:
+
+- Use `position` from profile/config.
+- Use `row_start_y`, `row_height`, and `safe_row_click_x` from region config or calibration.
+- Do not click the far-left star/favorite icon area.
+- Do not search for player names, seasons, or upgrade levels.
+
+## 5. Buy Player Window
+
+Reference screen:
+
+- `assets/screenshots/reference/buy_player_window.png`
+- `assets/screenshots/annotated/buy_player_window_annotated.png`
+
+Annotated regions:
+
+| Code | Canonical name | Usage | Notes |
+| --- | --- | --- | --- |
+| B01 | `buy_window` | vision, click guard | Main BUY popup. |
+| B02 | `max_price` | OCR | Reads current maximum price for BUY workflow. |
+| B03 | `price_input` | click, OCR | BUY price input. Alias: `buy_price_input`. |
+| B04 | `quantity_input` | click, OCR | BUY quantity input. |
+| B05 | `buy_confirm_button` | click, template | Confirms BUY submission. |
+| B06 | `cancel_button` | click, template | Cancels/closes BUY popup. Alias: `buy_cancel_button`. |
+| B07 | `order_table` | OCR, success verification | BUY pending-order table. Alias: `buy_order_table`. |
+| B08 | `buy_order_table_last_row` | OCR, success verification | Last valid row used for BUY success verification. |
+
+BUY workflow preservation:
+
+- Read base `max_price` before reset and store `LastMaxPrice`.
+- During monitoring, read current `max_price` and compare with `LastMaxPrice`.
+- If unchanged, click `cancel_button`, delay by speed mode, reopen via `buy_button`, and retry.
+- If changed, use `price_input`, submit via `buy_confirm_button`, then verify success from `order_table` / `buy_order_table_last_row`.
+- BUY success means last row price matches the new reset price and quantity is less than 5.
+
+## 6. Sell Player Window
+
+Reference screen:
+
+- `assets/screenshots/reference/sell_player_window.png`
+- `assets/screenshots/annotated/sell_player_window_annotated.png`
+
+Annotated regions:
+
+| Code | Canonical name | Usage | Notes |
+| --- | --- | --- | --- |
+| S01 | `sell_window` | vision, click guard | Main SELL popup. |
+| S02 | `min_price` | OCR | Reads current minimum price for SELL workflow. |
+| S03 | `price_input` | click, OCR | SELL price input. Alias: `sell_price_input`. |
+| S04 | `quantity_input` | click, OCR | SELL quantity input. |
+| S05 | `sell_confirm_button` | click, template | Confirms SELL submission. |
+| S06 | `cancel_button` | click, template | Cancels/closes SELL popup. Alias: `sell_cancel_button`. |
+| S07 | `order_table` | OCR, success verification | SELL pending-order table. Alias: `sell_order_table`. |
+| S08 | `sell_order_table_first_row` | OCR, success verification | First valid row used for SELL success verification. |
+
+SELL workflow preservation:
+
+- Read base `min_price` before reset and store `LastMinPrice`.
+- During monitoring, read current `min_price` and compare with `LastMinPrice`.
+- If unchanged, click `cancel_button`, delay by speed mode, reopen via `sell_button`, and retry.
+- If changed, use `price_input`, submit via `sell_confirm_button`, then verify success from `order_table` / `sell_order_table_first_row`.
+- SELL success means first row price matches the new reset price and quantity is less than 3.
+
+## 7. Pending Screen References
+
+The following canonical regions are required by architecture and UI design but do not yet have annotated screenshots:
+
+| Region name | Status | Required before |
+| --- | --- | --- |
+| `success_popup` | Pending screenshot and region coordinates. | UI detector and real success verification. |
+| `error_popup` | Pending screenshot and region coordinates. | UI detector and real failure handling. |
+
+Until these are documented and calibrated, tests may verify that they are declared as pending, but real popup detection must not be implemented.
+
+## 8. Safety Rules
+
+- Coordinates belong in region config or calibration data only.
+- Workflow code must call semantic services/actions and must not contain raw screen coordinates.
+- All click regions must pass region guard and focus guard before real automation.
+- OCR regions must include confidence handling before they can affect workflow submission.
+- The app must stop safely on unknown UI state, invalid region, OCR failure, max retry, reset-window end, user stop, emergency stop, or critical error.

@@ -1,0 +1,403 @@
+version: 1
+
+profile:
+  name: fc_online_reference_regions
+  coordinate_space: screenshot_pixels
+  scaling: 1.0
+  source: docs/09_screen_reference.md
+  safety_note: Coordinates are example reference values only. Real automation must use calibrated regions.
+
+screens:
+  favorite_players_page:
+    purpose: Select the configured favorite-player row and open BUY or SELL.
+    screenshot: assets/screenshots/reference/favorite_players_page.png
+    annotated_screenshot: assets/screenshots/annotated/favorite_players_page_annotated.png
+    resolution:
+      width: 1917
+      height: 1111
+    regions:
+      R01:
+        name: favorite_list
+        aliases:
+          - favorite_list_area
+        usage:
+          - vision
+          - click_guard
+        description: Favorite-player table body, excluding the column header.
+        x: 239
+        y: 279
+        width: 600
+        height: 588
+        center:
+          x: 539
+          y: 573
+
+      R02:
+        name: player_row_area
+        aliases:
+          - player_row_1
+        usage:
+          - click
+          - click_guard
+        description: First favorite-player row. Other rows are derived from layout_rules by position.
+        x: 239
+        y: 279
+        width: 600
+        height: 49
+        click_point:
+          x: 539
+          y: 304
+
+      R03:
+        name: player_row_2_reference
+        aliases:
+          - player_row_2
+        usage:
+          - click_reference
+        description: Second favorite-player row reference used to validate row height.
+        x: 239
+        y: 328
+        width: 600
+        height: 49
+        click_point:
+          x: 539
+          y: 353
+
+      R04:
+        name: buy_button
+        usage:
+          - click
+          - template
+        description: Main BUY button on the favorite-player page.
+        x: 1215
+        y: 978
+        width: 200
+        height: 42
+        click_point:
+          x: 1315
+          y: 999
+
+      R05:
+        name: sell_button
+        usage:
+          - click
+          - template
+        description: Main SELL button on the favorite-player page.
+        x: 1434
+        y: 978
+        width: 200
+        height: 42
+        click_point:
+          x: 1534
+          y: 999
+
+    layout_rules:
+      row_start_y: 279
+      row_height: 49
+      row_width: 600
+      row_x: 239
+      safe_row_click_x: 539
+      avoid_click_x_less_than: 280
+      position_formula: row_start_y + ((position - 1) * row_height) + (row_height / 2)
+      note: Do not click the left star/favorite icon area.
+
+  buy_player_window:
+    purpose: Read max price, submit BUY, and verify buy-order table.
+    screenshot: assets/screenshots/reference/buy_player_window.png
+    annotated_screenshot: assets/screenshots/annotated/buy_player_window_annotated.png
+    resolution:
+      width: 1917
+      height: 1117
+    regions:
+      B01:
+        name: buy_window
+        usage:
+          - vision
+          - click_guard
+        description: Main BUY popup window.
+        x: 281
+        y: 211
+        width: 1360
+        height: 742
+        center:
+          x: 961
+          y: 582
+
+      B02:
+        name: max_price
+        aliases:
+          - max_price_region
+        usage:
+          - ocr
+        description: OCR region for Gia toi da in the BUY popup.
+        x: 1417
+        y: 455
+        width: 142
+        height: 45
+        center:
+          x: 1488
+          y: 478
+
+      B03:
+        name: price_input
+        aliases:
+          - buy_price_input
+        usage:
+          - click
+          - ocr
+        description: BUY price input field.
+        x: 1118
+        y: 557
+        width: 428
+        height: 53
+        click_point:
+          x: 1332
+          y: 584
+
+      B04:
+        name: quantity_input
+        aliases:
+          - buy_quantity_input
+        usage:
+          - click
+          - ocr
+        description: BUY quantity input field.
+        x: 1446
+        y: 648
+        width: 105
+        height: 54
+        click_point:
+          x: 1485
+          y: 675
+
+      B05:
+        name: buy_confirm_button
+        usage:
+          - click
+          - template
+        description: Confirm BUY button inside the BUY popup.
+        x: 1134
+        y: 854
+        width: 201
+        height: 44
+        click_point:
+          x: 1235
+          y: 876
+
+      B06:
+        name: cancel_button
+        aliases:
+          - buy_cancel_button
+        usage:
+          - click
+          - template
+        description: Cancel button inside the BUY popup.
+        x: 1346
+        y: 854
+        width: 201
+        height: 44
+        click_point:
+          x: 1446
+          y: 876
+
+      B07:
+        name: order_table
+        aliases:
+          - buy_order_table
+        usage:
+          - ocr
+          - success_verification
+        description: BUY pending-order table used for success verification.
+        x: 760
+        y: 354
+        width: 313
+        height: 429
+        center:
+          x: 917
+          y: 569
+
+      B08:
+        name: buy_order_table_last_row
+        usage:
+          - ocr
+          - success_verification
+        description: Last valid BUY order-table row for BUY success verification.
+        x: 760
+        y: 560
+        width: 313
+        height: 28
+        click_point:
+          x: 917
+          y: 574
+
+    layout_rules:
+      order_table:
+        row_start_y: 386
+        row_height: 25
+        valid_order_count: 8
+        success_row: last_valid_row
+      input_rules:
+        price_input_action: Click price_input, select all, then type the target max price if needed.
+        quantity_input_note: Click near x=1485 to avoid the spinner buttons.
+
+  sell_player_window:
+    purpose: Read min price, submit SELL, and verify sell-order table.
+    screenshot: assets/screenshots/reference/sell_player_window.png
+    annotated_screenshot: assets/screenshots/annotated/sell_player_window_annotated.png
+    resolution:
+      width: 1912
+      height: 1110
+    note: Sell regions were derived from the provided annotated/reference screenshots and must be calibrated before real automation.
+    regions:
+      S01:
+        name: sell_window
+        usage:
+          - vision
+          - click_guard
+        description: Main SELL popup window.
+        x: 277
+        y: 162
+        width: 1360
+        height: 835
+        center:
+          x: 957
+          y: 580
+
+      S02:
+        name: min_price
+        aliases:
+          - min_price_region
+        usage:
+          - ocr
+        description: OCR region for Gia toi thieu in the SELL popup.
+        x: 1430
+        y: 463
+        width: 150
+        height: 48
+        center:
+          x: 1505
+          y: 487
+
+      S03:
+        name: price_input
+        aliases:
+          - sell_price_input
+        usage:
+          - click
+          - ocr
+        description: SELL price input field.
+        x: 1118
+        y: 654
+        width: 426
+        height: 53
+        click_point:
+          x: 1331
+          y: 681
+
+      S04:
+        name: quantity_input
+        aliases:
+          - sell_quantity_input
+        usage:
+          - click
+          - ocr
+        description: SELL quantity input field.
+        x: 1444
+        y: 735
+        width: 101
+        height: 51
+        click_point:
+          x: 1494
+          y: 761
+
+      S05:
+        name: sell_confirm_button
+        usage:
+          - click
+          - template
+        description: Confirm SELL button inside the SELL popup.
+        x: 1138
+        y: 899
+        width: 201
+        height: 40
+        click_point:
+          x: 1238
+          y: 919
+
+      S06:
+        name: cancel_button
+        aliases:
+          - sell_cancel_button
+        usage:
+          - click
+          - template
+        description: Cancel button inside the SELL popup.
+        x: 1344
+        y: 899
+        width: 201
+        height: 40
+        click_point:
+          x: 1444
+          y: 919
+
+      S07:
+        name: order_table
+        aliases:
+          - sell_order_table
+        usage:
+          - ocr
+          - success_verification
+        description: SELL pending-order table used for success verification.
+        x: 758
+        y: 400
+        width: 307
+        height: 431
+        center:
+          x: 912
+          y: 616
+
+      S08:
+        name: sell_order_table_first_row
+        usage:
+          - ocr
+          - success_verification
+        description: First SELL order-table data row for SELL success verification.
+        x: 758
+        y: 632
+        width: 307
+        height: 28
+        click_point:
+          x: 912
+          y: 646
+
+    layout_rules:
+      order_table:
+        row_start_y: 632
+        row_height: 25
+        success_row: first_valid_row
+      input_rules:
+        price_input_action: Click price_input, select all, then type the target min price if needed.
+        quantity_input_note: Click near x=1494 to avoid the spinner buttons.
+
+shared_required_region_names:
+  - favorite_list
+  - player_row_area
+  - buy_button
+  - sell_button
+  - cancel_button
+  - buy_window
+  - sell_window
+  - max_price
+  - min_price
+  - price_input
+  - order_table
+  - success_popup
+  - error_popup
+
+pending_regions:
+  success_popup:
+    reason: No annotated success-popup screenshot exists yet.
+    required_before: T-039 UI Detector and real workflow success verification.
+  error_popup:
+    reason: No annotated error-popup screenshot exists yet.
+    required_before: T-039 UI Detector and real workflow failure verification.
