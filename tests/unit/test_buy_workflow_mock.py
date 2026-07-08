@@ -1,0 +1,242 @@
+from __future__ import annotations
+
+from copy import deepcopy
+import inspect
+import unittest
+
+from fc_auto.domain.enums import ActionType, StopReason, WorkflowState
+from fc_auto.workflow.buy_workflow import BuyWorkflowMock, BuyWorkflowMockResult
+from fc_auto.workflow.workflow_context import WorkflowContext
+
+
+class FakeMaxPriceSource:
+    def __init__(self, *, base_price: int, current_prices: list[int]) -> None:
+        self.base_price = base_price
+        self.current_prices = list(current_prices)
+        self.base_reads = 0
+        self.current_reads = 0
+
+    def read_base_max_price(self, context: WorkflowContext) -> int:
+        self.base_reads += 1
+        return self.base_price
+
+    def read_current_max_price(self, context: WorkflowContext) -> int:
+        self.current_reads += 1
+        if not self.current_prices:
+            raise RuntimeError("No more fake current prices.")
+        return self.current_prices.pop(0)
+
+
+class FakeBuySubmitter:
+    def __init__(self, *, succeeds: bool = True) -> None:
+        self.succeeds = succeeds
+        self.submitted_prices: list[int] = []
+
+    def submit_buy_order(self, context: WorkflowContext, price: int) -> bool:
+        self.submitted_prices.append(price)
+        return self.succeeds
+
+
+def make_context(*, max_retry: int = 5) -> WorkflowContext:
+    return WorkflowContext(
+        action_type=ActionType.BUY,
+        player_row=2,
+        quantity=1,
+        max_retry=max_retry,
+    )
+
+
+class BuyWorkflowMockTests(unittest.TestCase):
+    def test_successful_buy_mock_when_price_changes(self) -> None:
+        context = make_context()
+        price_source = FakeMaxPriceSource(
+            base_price=140000,
+            current_prices=[140000, 140000, 150000],
+        )
+        submitter = FakeBuySubmitter()
+
+        result = BuyWorkflowMock(context, price_source, submitter).run()
+
+        self.assertTrue(result.success)
+        self.assertEqual(result.status, WorkflowState.SUCCESS)
+        self.assertEqual(result.reason, StopReason.BUY_SUCCESS)
+        self.assertEqual(result.target_price, 150000)
+        self.assertEqual(submitter.submitted_prices, [150000])
+
+    def test_retry_when_price_remains_unchanged(self) -> None:
+        context = make_context()
+        price_source = FakeMaxPriceSource(
+            base_price=140000,
+            current_prices=[140000, 140000, 150000],
+        )
+
+        result = BuyWorkflowMock(context, price_source, FakeBuySubmitter()).run()
+
+        self.assertEqual(result.attempts, 2)
+        self.assertEqual(price_source.current_reads, 3)
+        self.assertIn("PRICE_UNCHANGED", result.events)
+        self.assertIn("BUY_WINDOW_REOPENED", result.events)
+
+    def test_stop_on_max_retry_reached(self) -> None:
+        context = make_context(max_retry=3)
+        price_source = FakeMaxPriceSource(
+            base_price=140000,
+            current_prices=[140000, 140000, 140000, 150000],
+        )
+        submitter = FakeBuySubmitter()
+
+        result = BuyWorkflowMock(context, price_source, submitter).run()
+
+        self.assertFalse(result.success)
+        self.assertEqual(result.status, WorkflowState.STOPPED)
+        self.assertEqual(result.reason, StopReason.MAX_RETRY_EXCEEDED)
+        self.assertEqual(result.attempts, 3)
+        self.assertEqual(submitter.submitted_prices, [])
+
+    def test_stop_on_reset_window_ended(self) -> None:
+        result = BuyWorkflowMock(
+            make_context(),
+            FakeMaxPriceSource(base_price=140000, current_prices=[150000]),
+            FakeBuySubmitter(),
+            stop_context_provider=lambda context: {"reset_window_ended": True},
+        ).run()
+
+        self.assertEqual(result.status, WorkflowState.STOPPED)
+        self.assertEqual(result.reason, StopReason.RESET_WINDOW_ENDED)
+
+    def test_stop_on_user_stop(self) -> None:
+        result = BuyWorkflowMock(
+            make_context(),
+            FakeMaxPriceSource(base_price=140000, current_prices=[150000]),
+            FakeBuySubmitter(),
+            stop_context_provider=lambda context: {"user_stop_requested": True},
+        ).run()
+
+        self.assertEqual(result.reason, StopReason.USER_STOP)
+
+    def test_stop_on_emergency_stop(self) -> None:
+        result = BuyWorkflowMock(
+            make_context(),
+            FakeMaxPriceSource(base_price=140000, current_prices=[150000]),
+            FakeBuySubmitter(),
+            stop_context_provider=lambda context: {"emergency_stop_requested": True},
+        ).run()
+
+        self.assertEqual(result.reason, StopReason.EMERGENCY_STOP)
+
+    def test_stop_on_simulated_ocr_failure(self) -> None:
+        result = BuyWorkflowMock(
+            make_context(),
+            FakeMaxPriceSource(base_price=140000, current_prices=[150000]),
+            FakeBuySubmitter(),
+            stop_context_provider=lambda context: {"ocr_failure": True},
+        ).run()
+
+        self.assertEqual(result.reason, StopReason.OCR_FAILURE)
+
+    def test_stop_on_simulated_unknown_ui_state(self) -> None:
+        result = BuyWorkflowMock(
+            make_context(),
+            FakeMaxPriceSource(base_price=140000, current_prices=[150000]),
+            FakeBuySubmitter(),
+            stop_context_provider=lambda context: {"unknown_ui_state": True},
+        ).run()
+
+        self.assertEqual(result.reason, StopReason.UI_STATE_UNKNOWN)
+
+    def test_submit_failure_is_reported_as_critical_error(self) -> None:
+        result = BuyWorkflowMock(
+            make_context(),
+            FakeMaxPriceSource(base_price=140000, current_prices=[150000]),
+            FakeBuySubmitter(succeeds=False),
+        ).run()
+
+        self.assertEqual(result.status, WorkflowState.FAILED)
+        self.assertEqual(result.reason, StopReason.CRITICAL_ERROR)
+        self.assertIn("returned failure", result.metadata["error"])
+
+    def test_state_transitions_are_recorded(self) -> None:
+        result = BuyWorkflowMock(
+            make_context(),
+            FakeMaxPriceSource(base_price=140000, current_prices=[150000]),
+            FakeBuySubmitter(),
+        ).run()
+
+        to_states = [transition["to_state"] for transition in result.state_history]
+
+        self.assertEqual(to_states[0], "WAITING_FOR_RESET_WINDOW")
+        self.assertIn("READ_BASE_PRICE", to_states)
+        self.assertIn("SUBMIT_ORDER", to_states)
+        self.assertEqual(to_states[-1], "SUCCESS")
+
+    def test_result_serializes_to_dict(self) -> None:
+        result = BuyWorkflowMockResult(
+            status=WorkflowState.SUCCESS,
+            reason=StopReason.BUY_SUCCESS,
+            attempts=2,
+            target_price=150000,
+            last_price=140000,
+            current_price=150000,
+            success=True,
+            events=["WORKFLOW_SUCCEEDED"],
+            state_history=[{"to_state": "SUCCESS"}],
+            metadata={"source": "unit"},
+        )
+
+        self.assertEqual(
+            result.to_dict(),
+            {
+                "status": "SUCCESS",
+                "reason": "BUY_SUCCESS",
+                "attempts": 2,
+                "target_price": 150000,
+                "last_price": 140000,
+                "current_price": 150000,
+                "success": True,
+                "events": ["WORKFLOW_SUCCEEDED"],
+                "state_history": [{"to_state": "SUCCESS"}],
+                "metadata": {"source": "unit"},
+            },
+        )
+
+    def test_metadata_is_copied_and_not_mutated(self) -> None:
+        metadata = {"source": "caller", "nested": {"value": 1}}
+        original = deepcopy(metadata)
+
+        result = BuyWorkflowMock(
+            make_context(),
+            FakeMaxPriceSource(base_price=140000, current_prices=[150000]),
+            FakeBuySubmitter(),
+            metadata=metadata,
+        ).run()
+        metadata["source"] = "changed"
+        metadata["nested"]["value"] = 99
+        result.metadata["nested"]["value"] = 2
+
+        self.assertEqual(original, {"source": "caller", "nested": {"value": 1}})
+        self.assertEqual(result.metadata["source"], "caller")
+        self.assertEqual(metadata["nested"]["value"], 99)
+
+    def test_no_real_mouse_keyboard_ocr_or_capture_dependencies_are_used(self) -> None:
+        import fc_auto.workflow.buy_workflow as module
+
+        source = inspect.getsource(module)
+
+        forbidden_terms = [
+            "pyautogui",
+            "pynput",
+            "keyboard_controller",
+            "mouse_controller",
+            "ocr_service",
+            "paddle",
+            "tesseract",
+            "screen_capture",
+            "template_matcher",
+            "popup_detector",
+        ]
+        for term in forbidden_terms:
+            self.assertNotIn(term, source)
+
+
+if __name__ == "__main__":
+    unittest.main()

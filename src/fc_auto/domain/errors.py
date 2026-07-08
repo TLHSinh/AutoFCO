@@ -45,6 +45,10 @@ class StopConditionError(FcAutoError):
     """Raised when stop-condition data or evaluation configuration is invalid."""
 
 
+class BuyWorkflowMockError(FcAutoError):
+    """Raised when the mock BUY workflow is configured incorrectly or cannot continue."""
+
+
 class ResetExpressionError(FcAutoError):
     """Raised when a reset expression cannot be parsed."""
 

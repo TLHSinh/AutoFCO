@@ -43,7 +43,8 @@ This milestone may add generic workflow data/state foundations behind tests. It 
 | T-050 Workflow Context                     | DONE    | Generic runtime workflow context model implemented and tested.       |
 | T-051 State Machine Base                   | DONE    | Generic workflow state machine base implemented and tested.          |
 | T-052 Stop Conditions                      | DONE    | Generic stop-condition evaluator implemented and tested.             |
-| T-053 to T-055 Workflow Mock/Engine        | BLOCKED | Wait for dedicated mock workflow and engine tickets.                 |
+| T-053 Buy Workflow Mock                    | DONE    | Mock-only BUY workflow with fake price/source submission tests complete. |
+| T-054 to T-055 Workflow Mock/Engine        | BLOCKED | Wait for dedicated SELL mock workflow and engine tickets.            |
 | T-060 onward UI/Production                 | TODO    | Wait until mock workflows and safety gates.                          |
 
 ## 3. Completed Tickets
@@ -81,11 +82,12 @@ Completed foundation tickets:
 - `T-050`
 - `T-051`
 - `T-052`
+- `T-053`
 
 Current verification:
 
-- `git status`: T-052 implementation files modified/created.
-- `python scripts/run_tests.py`: 267 tests passed.
+- `git status`: T-053 implementation files modified/created.
+- `python scripts/run_tests.py`: 280 tests passed.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
 
@@ -95,7 +97,7 @@ Recommended safe order:
 
 1. Review and approve the next milestone before vision/template or safety work.
 2. `T-038 Template Matcher` remains blocked until template assets are real and approved.
-3. Continue with `T-053 Buy Workflow Mock`, while `T-038 Template Matcher` remains blocked.
+3. Continue with `T-054 Sell Workflow Mock`, while `T-038 Template Matcher` remains blocked.
 
 Do not begin `T-038` or later vision/automation work without a dedicated ticket request and mock-first plan.
 
@@ -202,6 +204,13 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Modify `src/fc_auto/domain/enums.py`.
 - Modify `src/fc_auto/domain/errors.py`.
 - Add `tests/unit/test_stop_conditions.py`.
+
+`T-053 Buy Workflow Mock`:
+
+- Modify `src/fc_auto/workflow/buy_workflow.py`.
+- Modify `src/fc_auto/domain/errors.py`.
+- Add `tests/unit/test_buy_workflow_mock.py`.
+- Update `docs/11_coding_queue.md`.
 
 ## 6. Tests Required Per Next Ticket
 
@@ -359,6 +368,16 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Metadata is copied and not mutated.
 - Result serialization is covered.
 - Evaluator works with both context-like objects and dictionary input.
+
+`T-053` tests:
+
+- Successful mock BUY flow after max-price change.
+- Retry behavior while max price is unchanged.
+- Stop on max retry, reset-window end, user stop, emergency stop, simulated OCR failure, and simulated unknown UI state.
+- Submit failure is reported as a critical error.
+- State transitions and result serialization are covered.
+- Metadata is copied and not mutated.
+- No real mouse, keyboard, OCR, capture, template, or popup dependencies are used.
 
 ## 7. Commands To Run After Each Ticket
 
