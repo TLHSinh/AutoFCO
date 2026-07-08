@@ -41,6 +41,10 @@ class WorkflowStateMachineError(FcAutoError):
     """Raised when a workflow state machine transition is invalid."""
 
 
+class StopConditionError(FcAutoError):
+    """Raised when stop-condition data or evaluation configuration is invalid."""
+
+
 class ResetExpressionError(FcAutoError):
     """Raised when a reset expression cannot be parsed."""
 

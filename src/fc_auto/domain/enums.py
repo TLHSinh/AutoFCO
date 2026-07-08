@@ -32,6 +32,7 @@ class WorkflowState(StrEnum):
 
 
 class StopReason(StrEnum):
+    SUCCESS = "SUCCESS"
     BUY_SUCCESS = "BUY_SUCCESS"
     SELL_SUCCESS = "SELL_SUCCESS"
     RESET_WINDOW_ENDED = "RESET_WINDOW_ENDED"
@@ -42,6 +43,7 @@ class StopReason(StrEnum):
     UI_STATE_UNKNOWN = "UI_STATE_UNKNOWN"
     SAFETY_VIOLATION = "SAFETY_VIOLATION"
     CRITICAL_ERROR = "CRITICAL_ERROR"
+    TIMEOUT = "TIMEOUT"
 
 
 class OcrEngineType(StrEnum):
