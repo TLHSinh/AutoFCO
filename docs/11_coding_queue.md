@@ -8,36 +8,36 @@ This milestone may add capture abstractions, region capture, screenshot storage,
 
 ## 2. Ticket Status Table
 
-| Ticket | Status | Notes |
-| --- | --- | --- |
-| T-001 Project Skeleton | DONE | Structure and package folders exist. |
-| T-002 Python Project Config | DONE | Metadata, requirements, runners, README exist. |
-| T-003 Domain Enums | DONE | Core enums implemented and tested. |
-| T-004 Domain Models | DONE | Domain/value models implemented and tested. |
-| T-010 Config Loader | DONE | Default/local config loading implemented and tested. |
-| T-011 Config Validator | DONE | App/profile/region validation implemented and tested. |
-| T-012 Reset Expression Parser | DONE | `L-xx`/`C-xx` parser implemented and tested. |
-| T-013 Schedule Generator | DONE | Daily windows implemented and tested. |
-| T-014 Scheduler Service | DONE | Active/next window checks implemented and tested. |
-| T-020 SQLite Initial Schema | DONE | Initial schema implemented and tested. |
-| T-021 Migration Runner | DONE | Idempotent migration runner implemented and tested. |
-| T-022 Repository Layer | DONE | Required repositories implemented and tested. |
-| T-025 Structured Logging | DONE | Structured logger and workflow logger implemented and tested. |
-| T-026 Error Reporter | TODO | Defer until screenshot store exists. |
-| T-029 Screen Reference and Region Manifest | DONE | Region docs/config/assets verified by tests. |
-| T-030 Screen Capture Service | TODO | Next recommended ticket. |
-| T-031 Region Capture | TODO | Depends on T-030. |
-| T-032 Screenshot Store | TODO | Depends on image-frame/screenshot conventions. |
-| T-033 OCR Result Model | TODO | Data model only; no OCR engine. |
-| T-034 Price Parser | TODO | Pure parser for documented price strings. |
-| T-035 PaddleOCR Engine | BLOCKED | Wait until T-033/T-034 and mock wrapper strategy. |
-| T-036 Tesseract Fallback Engine | BLOCKED | Wait until T-033/T-034 and mock wrapper strategy. |
-| T-037 OCR Service | BLOCKED | Depends on OCR result, parser, and engine wrappers. |
-| T-038 Template Matcher | BLOCKED | Template assets are placeholders. |
-| T-039 UI Detector | BLOCKED | Popup references are pending. |
-| T-040 to T-044 Automation and Safety | TODO | Start only after capture/parser foundation. |
-| T-050 to T-055 Workflow Mock/Engine | BLOCKED | Wait for safety, mocks, parser, OCR service abstractions. |
-| T-060 onward UI/Production | TODO | Wait until mock workflows and safety gates. |
+| Ticket                                     | Status  | Notes                                                                |
+| ------------------------------------------ | ------- | -------------------------------------------------------------------- |
+| T-001 Project Skeleton                     | DONE    | Structure and package folders exist.                                 |
+| T-002 Python Project Config                | DONE    | Metadata, requirements, runners, README exist.                       |
+| T-003 Domain Enums                         | DONE    | Core enums implemented and tested.                                   |
+| T-004 Domain Models                        | DONE    | Domain/value models implemented and tested.                          |
+| T-010 Config Loader                        | DONE    | Default/local config loading implemented and tested.                 |
+| T-011 Config Validator                     | DONE    | App/profile/region validation implemented and tested.                |
+| T-012 Reset Expression Parser              | DONE    | `L-xx`/`C-xx` parser implemented and tested.                         |
+| T-013 Schedule Generator                   | DONE    | Daily windows implemented and tested.                                |
+| T-014 Scheduler Service                    | DONE    | Active/next window checks implemented and tested.                    |
+| T-020 SQLite Initial Schema                | DONE    | Initial schema implemented and tested.                               |
+| T-021 Migration Runner                     | DONE    | Idempotent migration runner implemented and tested.                  |
+| T-022 Repository Layer                     | DONE    | Required repositories implemented and tested.                        |
+| T-025 Structured Logging                   | DONE    | Structured logger and workflow logger implemented and tested.        |
+| T-026 Error Reporter                       | TODO    | Defer until screenshot store exists.                                 |
+| T-029 Screen Reference and Region Manifest | DONE    | Region docs/config/assets verified by tests.                         |
+| T-030 Screen Capture Service               | DONE    | MSS wrapper with injectable backend and `ImageFrame` tests complete. |
+| T-031 Region Capture                       | TODO    | Next recommended ticket; depends on T-030.                           |
+| T-032 Screenshot Store                     | TODO    | Depends on image-frame/screenshot conventions.                       |
+| T-033 OCR Result Model                     | TODO    | Data model only; no OCR engine.                                      |
+| T-034 Price Parser                         | TODO    | Pure parser for documented price strings.                            |
+| T-035 PaddleOCR Engine                     | BLOCKED | Wait until T-033/T-034 and mock wrapper strategy.                    |
+| T-036 Tesseract Fallback Engine            | BLOCKED | Wait until T-033/T-034 and mock wrapper strategy.                    |
+| T-037 OCR Service                          | BLOCKED | Depends on OCR result, parser, and engine wrappers.                  |
+| T-038 Template Matcher                     | BLOCKED | Template assets are placeholders.                                    |
+| T-039 UI Detector                          | BLOCKED | Popup references are pending.                                        |
+| T-040 to T-044 Automation and Safety       | TODO    | Start only after capture/parser foundation.                          |
+| T-050 to T-055 Workflow Mock/Engine        | BLOCKED | Wait for safety, mocks, parser, OCR service abstractions.            |
+| T-060 onward UI/Production                 | TODO    | Wait until mock workflows and safety gates.                          |
 
 ## 3. Completed Tickets
 
@@ -57,11 +57,12 @@ Completed foundation tickets:
 - `T-022`
 - `T-025`
 - `T-029`
+- `T-030`
 
 Current verification:
 
 - `git status`: clean.
-- `python scripts/run_tests.py`: 34 tests passed.
+- `python scripts/run_tests.py`: 42 tests passed.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
 
@@ -69,11 +70,10 @@ Current verification:
 
 Recommended safe order:
 
-1. `T-030 Screen Capture Service`
-2. `T-031 Region Capture`
-3. `T-032 Screenshot Store`
-4. `T-033 OCR Result Model`
-5. `T-034 Price Parser`
+1. `T-031 Region Capture`
+2. `T-032 Screenshot Store`
+3. `T-033 OCR Result Model`
+4. `T-034 Price Parser`
 
 Do not begin `T-035` or later OCR engine work until `T-033` and `T-034` are complete and tested.
 
