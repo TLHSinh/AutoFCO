@@ -1,0 +1,174 @@
+from __future__ import annotations
+
+import inspect
+import os
+import unittest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from fc_auto.domain.enums import ActionType, StopReason, WorkflowState
+from fc_auto.ui import main_window as main_window_module
+from fc_auto.workflow.workflow_engine import WorkflowEngineResult
+
+
+PYSIDE_AVAILABLE = main_window_module.PYSIDE_AVAILABLE
+
+if PYSIDE_AVAILABLE:
+    from PySide6.QtWidgets import QApplication
+
+
+class FakeWorkflowEngine:
+    def __init__(self, result: WorkflowEngineResult) -> None:
+        self.result = result
+        self.calls: list[dict[str, object]] = []
+
+    def run(self, context, *, price_source, submitter, metadata=None, **kwargs):
+        self.calls.append(
+            {
+                "context": context,
+                "price_source": price_source,
+                "submitter": submitter,
+                "metadata": metadata,
+            }
+        )
+        return self.result
+
+
+def make_result(action_type: ActionType) -> WorkflowEngineResult:
+    reason = StopReason.BUY_SUCCESS if action_type == ActionType.BUY else StopReason.SELL_SUCCESS
+    target_price = 150000 if action_type == ActionType.BUY else 110000
+    return WorkflowEngineResult(
+        action_type=action_type,
+        status=WorkflowState.SUCCESS,
+        reason=reason,
+        attempts=1,
+        target_price=target_price,
+        last_price=140000,
+        current_price=target_price,
+        success=True,
+        events=["WORKFLOW_SUCCEEDED"],
+        state_history=[{"from_state": "IDLE", "to_state": "SUCCESS"}],
+        metadata={"source": "unit"},
+    )
+
+
+@unittest.skipUnless(PYSIDE_AVAILABLE, "PySide6 is not installed in this environment.")
+class MainWindowTests(unittest.TestCase):
+    _app = None
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._app = QApplication.instance() or QApplication([])
+
+    def make_window(self, action_type: ActionType = ActionType.BUY) -> main_window_module.MainWindow:
+        return main_window_module.MainWindow(workflow_engine=FakeWorkflowEngine(make_result(action_type)))
+
+    def test_main_window_can_be_instantiated(self) -> None:
+        window = self.make_window()
+
+        self.assertEqual(window.windowTitle(), "FC Auto Desktop Automation")
+
+    def test_default_mode_clearly_indicates_mock_dry_run(self) -> None:
+        window = self.make_window()
+
+        self.assertIn("MOCK", window.mode_label.text())
+        self.assertIn("DRY-RUN", window.mode_label.text())
+
+    def test_workflow_type_can_be_selected(self) -> None:
+        window = self.make_window()
+
+        window.workflow_type_combo.setCurrentText("SELL")
+
+        self.assertEqual(window.selected_action_type(), ActionType.SELL)
+
+    def test_row_position_input_can_be_read_and_validated(self) -> None:
+        window = self.make_window()
+        window.row_input.setText("4")
+
+        self.assertEqual(window.player_row(), 4)
+
+    def test_max_retry_input_can_be_read_and_validated(self) -> None:
+        window = self.make_window()
+        window.max_retry_input.setText("7")
+
+        self.assertEqual(window.max_retry(), 7)
+
+    def test_start_mock_triggers_fake_workflow_engine(self) -> None:
+        fake_engine = FakeWorkflowEngine(make_result(ActionType.BUY))
+        window = main_window_module.MainWindow(workflow_engine=fake_engine)
+
+        window._on_start_mock()
+
+        self.assertEqual(len(fake_engine.calls), 1)
+        self.assertEqual(fake_engine.calls[0]["context"].action_type, ActionType.BUY)
+
+    def test_buy_mock_result_is_displayed(self) -> None:
+        window = self.make_window(ActionType.BUY)
+
+        window._on_start_mock()
+
+        self.assertIn("Action: BUY", window.result_summary.toPlainText())
+        self.assertIn("Target price: 150000", window.result_summary.toPlainText())
+
+    def test_sell_mock_result_is_displayed(self) -> None:
+        fake_engine = FakeWorkflowEngine(make_result(ActionType.SELL))
+        window = main_window_module.MainWindow(workflow_engine=fake_engine)
+        window.workflow_type_combo.setCurrentText("SELL")
+
+        window._on_start_mock()
+
+        self.assertIn("Action: SELL", window.result_summary.toPlainText())
+        self.assertIn("Target price: 110000", window.result_summary.toPlainText())
+
+    def test_stop_button_updates_status_safely(self) -> None:
+        window = self.make_window()
+
+        window._on_stop_mock()
+
+        self.assertIn("stopped", window.status_label.text().lower())
+        self.assertFalse(window.stop_button.isEnabled())
+
+    def test_invalid_row_position_is_rejected(self) -> None:
+        fake_engine = FakeWorkflowEngine(make_result(ActionType.BUY))
+        window = main_window_module.MainWindow(workflow_engine=fake_engine)
+        window.row_input.setText("0")
+
+        window._on_start_mock()
+
+        self.assertEqual(fake_engine.calls, [])
+        self.assertIn("Favorite-list row position", window.status_label.text())
+
+    def test_invalid_max_retry_is_rejected(self) -> None:
+        fake_engine = FakeWorkflowEngine(make_result(ActionType.BUY))
+        window = main_window_module.MainWindow(workflow_engine=fake_engine)
+        window.max_retry_input.setText("abc")
+
+        window._on_start_mock()
+
+        self.assertEqual(fake_engine.calls, [])
+        self.assertIn("Max retry", window.status_label.text())
+
+
+class MainWindowSourceTests(unittest.TestCase):
+    def test_no_real_automation_or_capture_dependencies_are_used(self) -> None:
+        source = inspect.getsource(main_window_module)
+
+        forbidden_terms = [
+            "pyautogui",
+            "pynput",
+            "mouse_controller",
+            "keyboard_controller",
+            "ocr_service",
+            "paddle",
+            "tesseract",
+            "screen_capture",
+            "action_executor",
+            "template_matcher",
+            "popup_detector",
+        ]
+        for term in forbidden_terms:
+            self.assertNotIn(term, source)
+
+
+if __name__ == "__main__":
+    unittest.main()

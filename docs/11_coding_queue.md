@@ -46,7 +46,8 @@ This milestone may add generic workflow data/state foundations, mock workflows, 
 | T-053 Buy Workflow Mock                    | DONE    | Mock-only BUY workflow with fake price/source submission tests complete. |
 | T-054 Sell Workflow Mock                   | DONE    | Mock-only SELL workflow with fake min-price/source submission tests complete. |
 | T-055 Workflow Engine                      | DONE    | Mock-first workflow coordinator for BUY/SELL mocks implemented and tested. |
-| T-060 onward UI/Production                 | TODO    | Wait until mock workflows and safety gates.                          |
+| T-060 Main Window                          | DONE    | Mock-mode PySide6 main window implemented with UI tests.             |
+| T-061 onward UI/Production                 | TODO    | Continue with mock-mode UI panels before production automation.      |
 
 ## 3. Completed Tickets
 
@@ -86,11 +87,12 @@ Completed foundation tickets:
 - `T-053`
 - `T-054`
 - `T-055`
+- `T-060`
 
 Current verification:
 
-- `git status`: T-055 implementation files modified/created.
-- `python scripts/run_tests.py`: 303 tests passed.
+- `git status`: T-060 implementation files modified/created.
+- `python scripts/run_tests.py`: 315 tests ran successfully, with 11 skipped because PySide6 is not installed locally.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
 
@@ -100,7 +102,7 @@ Recommended safe order:
 
 1. Review and approve the next milestone before vision/template or safety work.
 2. `T-038 Template Matcher` remains blocked until template assets are real and approved.
-3. Continue with `T-060 Main Window`, while `T-038 Template Matcher` remains blocked.
+3. Continue with `T-061 Config Panel`, while `T-038 Template Matcher` remains blocked.
 
 Do not begin `T-038` or later vision/automation work without a dedicated ticket request and mock-first plan.
 
@@ -227,6 +229,12 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Modify `src/fc_auto/workflow/workflow_engine.py`.
 - Modify `src/fc_auto/domain/errors.py`.
 - Add `tests/unit/test_workflow_engine.py`.
+- Update `docs/11_coding_queue.md`.
+
+`T-060 Main Window`:
+
+- Modify `src/fc_auto/ui/main_window.py`.
+- Add `tests/unit/test_main_window.py`.
 - Update `docs/11_coding_queue.md`.
 
 ## 6. Tests Required Per Next Ticket
@@ -417,6 +425,14 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Metadata is copied and not mutated.
 - No real mouse, keyboard, OCR, capture, template, popup, or production execution dependencies are used.
 - Execution remains deterministic and bounded by mock workflow behavior.
+
+`T-060` tests:
+
+- Main window instantiation is covered when PySide6 is installed.
+- Mock/dry-run mode indicator is covered when PySide6 is installed.
+- Workflow type, row position, max retry, Start Mock, Stop, BUY result, SELL result, and validation behavior are covered when PySide6 is installed.
+- Source-safety test verifies no real mouse, keyboard, OCR, capture, template, popup, or action-executor dependencies are used.
+- In the current local environment, PySide6-dependent tests are skipped because PySide6 is not installed.
 
 ## 7. Commands To Run After Each Ticket
 
