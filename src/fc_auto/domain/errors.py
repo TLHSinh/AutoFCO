@@ -25,6 +25,10 @@ class HotkeyListenerError(FcAutoError):
     """Raised when a hotkey registration or listener lifecycle action fails."""
 
 
+class SafetyControllerError(FcAutoError):
+    """Raised when a safety controller transition or guard check is invalid."""
+
+
 class ResetExpressionError(FcAutoError):
     """Raised when a reset expression cannot be parsed."""
 
