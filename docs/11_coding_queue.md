@@ -1,0 +1,169 @@
+# Coding Queue
+
+## 1. Current Milestone
+
+Current milestone: safe capture and OCR data foundation.
+
+This milestone may add capture abstractions, region capture, screenshot storage, OCR result data models, and price parsing. It must not add OCR engines, real click automation, BUY workflow, SELL workflow, workflow engine, popup detection, or template matching.
+
+## 2. Ticket Status Table
+
+| Ticket | Status | Notes |
+| --- | --- | --- |
+| T-001 Project Skeleton | DONE | Structure and package folders exist. |
+| T-002 Python Project Config | DONE | Metadata, requirements, runners, README exist. |
+| T-003 Domain Enums | DONE | Core enums implemented and tested. |
+| T-004 Domain Models | DONE | Domain/value models implemented and tested. |
+| T-010 Config Loader | DONE | Default/local config loading implemented and tested. |
+| T-011 Config Validator | DONE | App/profile/region validation implemented and tested. |
+| T-012 Reset Expression Parser | DONE | `L-xx`/`C-xx` parser implemented and tested. |
+| T-013 Schedule Generator | DONE | Daily windows implemented and tested. |
+| T-014 Scheduler Service | DONE | Active/next window checks implemented and tested. |
+| T-020 SQLite Initial Schema | DONE | Initial schema implemented and tested. |
+| T-021 Migration Runner | DONE | Idempotent migration runner implemented and tested. |
+| T-022 Repository Layer | DONE | Required repositories implemented and tested. |
+| T-025 Structured Logging | DONE | Structured logger and workflow logger implemented and tested. |
+| T-026 Error Reporter | TODO | Defer until screenshot store exists. |
+| T-029 Screen Reference and Region Manifest | DONE | Region docs/config/assets verified by tests. |
+| T-030 Screen Capture Service | TODO | Next recommended ticket. |
+| T-031 Region Capture | TODO | Depends on T-030. |
+| T-032 Screenshot Store | TODO | Depends on image-frame/screenshot conventions. |
+| T-033 OCR Result Model | TODO | Data model only; no OCR engine. |
+| T-034 Price Parser | TODO | Pure parser for documented price strings. |
+| T-035 PaddleOCR Engine | BLOCKED | Wait until T-033/T-034 and mock wrapper strategy. |
+| T-036 Tesseract Fallback Engine | BLOCKED | Wait until T-033/T-034 and mock wrapper strategy. |
+| T-037 OCR Service | BLOCKED | Depends on OCR result, parser, and engine wrappers. |
+| T-038 Template Matcher | BLOCKED | Template assets are placeholders. |
+| T-039 UI Detector | BLOCKED | Popup references are pending. |
+| T-040 to T-044 Automation and Safety | TODO | Start only after capture/parser foundation. |
+| T-050 to T-055 Workflow Mock/Engine | BLOCKED | Wait for safety, mocks, parser, OCR service abstractions. |
+| T-060 onward UI/Production | TODO | Wait until mock workflows and safety gates. |
+
+## 3. Completed Tickets
+
+Completed foundation tickets:
+
+- `T-001`
+- `T-002`
+- `T-003`
+- `T-004`
+- `T-010`
+- `T-011`
+- `T-012`
+- `T-013`
+- `T-014`
+- `T-020`
+- `T-021`
+- `T-022`
+- `T-025`
+- `T-029`
+
+Current verification:
+
+- `git status`: clean.
+- `python scripts/run_tests.py`: 34 tests passed.
+- `python scripts/run_dev.py`: passed.
+- `python -m compileall -q src scripts tests`: passed.
+
+## 4. Next Recommended Tickets
+
+Recommended safe order:
+
+1. `T-030 Screen Capture Service`
+2. `T-031 Region Capture`
+3. `T-032 Screenshot Store`
+4. `T-033 OCR Result Model`
+5. `T-034 Price Parser`
+
+Do not begin `T-035` or later OCR engine work until `T-033` and `T-034` are complete and tested.
+
+## 5. Files To Create Or Modify Per Next Ticket
+
+`T-030 Screen Capture Service`:
+
+- Modify `src/fc_auto/capture/image_frame.py`.
+- Modify `src/fc_auto/capture/monitor_info.py`.
+- Modify `src/fc_auto/capture/screen_capture_service.py`.
+- Add `tests/unit/test_screen_capture_service.py`.
+
+`T-031 Region Capture`:
+
+- Modify `src/fc_auto/capture/region_capture.py`.
+- Use existing `src/fc_auto/domain/value_objects.py`.
+- Add `tests/unit/test_region_capture.py`.
+
+`T-032 Screenshot Store`:
+
+- Modify `src/fc_auto/capture/screenshot_store.py`.
+- Add `tests/unit/test_screenshot_store.py`.
+
+`T-033 OCR Result Model`:
+
+- Modify `src/fc_auto/ocr/ocr_result.py`.
+- Add `tests/unit/test_ocr_result.py`.
+
+`T-034 Price Parser`:
+
+- Modify `src/fc_auto/ocr/price_parser.py`.
+- Add `tests/unit/test_price_parser.py`.
+
+## 6. Tests Required Per Next Ticket
+
+`T-030` tests:
+
+- Capture service accepts an injectable capture backend.
+- Full-screen capture returns an `ImageFrame`.
+- Monitor metadata is represented without requiring FC Online.
+- Capture backend failures are explicit.
+
+`T-031` tests:
+
+- Valid regions are captured through the capture service.
+- Invalid region bounds fail clearly.
+- Region names remain config-driven.
+
+`T-032` tests:
+
+- Screenshots save with timestamped names.
+- Workflow run ID can be included.
+- Saved path is returned.
+- Parent directories are created.
+
+`T-033` tests:
+
+- OCR result stores raw text, normalized text, numeric value, confidence, region name, engine name, and timestamp.
+- Invalid confidence or missing region name fails.
+
+`T-034` tests:
+
+- `"140,000B"` parses to `140000`.
+- `"114000B"` parses to `114000`.
+- `"1,200,000,000 BP"` parses to `1200000000`.
+- `" 140,000 B "` parses to `140000`.
+- `"abc"` and `""` fail clearly.
+
+## 7. Commands To Run After Each Ticket
+
+Run after every ticket:
+
+```bash
+python scripts/run_tests.py
+python scripts/run_dev.py
+python -m compileall -q src scripts tests
+```
+
+When dependency installation is available, also run:
+
+```bash
+pytest
+```
+
+## 8. Explicit Stop Point After Each Ticket
+
+After each ticket:
+
+- Stop after tests pass.
+- Summarize changed files.
+- Confirm no protected workflow/screen-reference files were changed.
+- Confirm no OCR engines, real clicks, workflow engine, BUY workflow, SELL workflow, popup detection, or template matching were implemented.
+- Wait for user approval before starting the next ticket.
