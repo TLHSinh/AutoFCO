@@ -2,9 +2,9 @@
 
 ## 1. Current Milestone
 
-Current milestone: mock-first OCR engine wrappers.
+Current milestone: mock-first workflow foundation.
 
-This milestone may add OCR engine wrappers behind mockable interfaces. It must not add real click automation, BUY workflow, SELL workflow, workflow engine, popup detection, or template matching.
+This milestone may add generic workflow data/state foundations behind tests. It must not add real click automation, BUY workflow, SELL workflow, workflow engine, popup detection, or template matching.
 
 ## 2. Ticket Status Table
 
@@ -40,7 +40,8 @@ This milestone may add OCR engine wrappers behind mockable interfaces. It must n
 | T-042 Hotkey Listener                      | DONE    | Mock-first dry-run hotkey listener abstraction implemented and tested. |
 | T-043 Action Executor                      | DONE    | Generic safety-guarded action executor implemented and tested.       |
 | T-044 Safety Controller                    | DONE    | Generic safety state controller implemented and tested.              |
-| T-050 to T-055 Workflow Mock/Engine        | BLOCKED | Wait for safety, mocks, parser, OCR service abstractions.            |
+| T-050 Workflow Context                     | DONE    | Generic runtime workflow context model implemented and tested.       |
+| T-051 to T-055 Workflow Mock/Engine        | BLOCKED | Wait for state machine and stop-condition tickets.                   |
 | T-060 onward UI/Production                 | TODO    | Wait until mock workflows and safety gates.                          |
 
 ## 3. Completed Tickets
@@ -75,11 +76,12 @@ Completed foundation tickets:
 - `T-042`
 - `T-043`
 - `T-044`
+- `T-050`
 
 Current verification:
 
-- `git status`: T-043 implementation files modified/created.
-- `python scripts/run_tests.py`: 222 tests passed.
+- `git status`: T-050 implementation files modified/created.
+- `python scripts/run_tests.py`: 237 tests passed.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
 
@@ -89,7 +91,7 @@ Recommended safe order:
 
 1. Review and approve the next milestone before vision/template or safety work.
 2. `T-038 Template Matcher` remains blocked until template assets are real and approved.
-3. Continue with workflow foundation planning after `T-043`, while `T-038 Template Matcher` remains blocked.
+3. Continue with `T-051 State Machine Base`, while `T-038 Template Matcher` remains blocked.
 
 Do not begin `T-038` or later vision/automation work without a dedicated ticket request and mock-first plan.
 
@@ -177,6 +179,12 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Modify `src/fc_auto/automation/action_executor.py`.
 - Modify `src/fc_auto/domain/errors.py`.
 - Add `tests/unit/test_action_executor.py`.
+
+`T-050 Workflow Context`:
+
+- Modify `src/fc_auto/workflow/workflow_context.py`.
+- Modify `src/fc_auto/domain/errors.py`.
+- Add `tests/unit/test_workflow_context.py`.
 
 ## 6. Tests Required Per Next Ticket
 
@@ -305,6 +313,16 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Delay uses an injectable sleeper and is safety-guarded.
 - Action result serialization is covered.
 - No real mouse or keyboard dependencies are required.
+
+`T-050` tests:
+
+- BUY and SELL workflow contexts can be created.
+- Invalid action mode and invalid player row are rejected.
+- Retry count defaults to zero, can increment, and can report max-retry exceeded.
+- Price update helpers store last, current, and target prices.
+- Success, stopped, and failed markers preserve status, stop reason, ended time, and last error.
+- Metadata is copied and not mutated.
+- Serialization and timestamp behavior are covered.
 
 ## 7. Commands To Run After Each Ticket
 

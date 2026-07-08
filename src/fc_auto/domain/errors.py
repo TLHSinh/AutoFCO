@@ -33,6 +33,10 @@ class ActionExecutorError(FcAutoError):
     """Raised when a high-level action is blocked or cannot be executed."""
 
 
+class WorkflowContextError(FcAutoError):
+    """Raised when workflow runtime context data is invalid."""
+
+
 class ResetExpressionError(FcAutoError):
     """Raised when a reset expression cannot be parsed."""
 
