@@ -4,7 +4,7 @@
 
 Current milestone: mock-first workflow foundation.
 
-This milestone may add generic workflow data/state foundations and mock workflows behind tests. It must not add real click automation, real BUY/SELL automation, workflow engine, popup detection, or template matching.
+This milestone may add generic workflow data/state foundations, mock workflows, and a mock-first workflow coordinator behind tests. It must not add real click automation, real BUY/SELL automation, production workflow execution, popup detection, or template matching.
 
 ## 2. Ticket Status Table
 
@@ -45,7 +45,7 @@ This milestone may add generic workflow data/state foundations and mock workflow
 | T-052 Stop Conditions                      | DONE    | Generic stop-condition evaluator implemented and tested.             |
 | T-053 Buy Workflow Mock                    | DONE    | Mock-only BUY workflow with fake price/source submission tests complete. |
 | T-054 Sell Workflow Mock                   | DONE    | Mock-only SELL workflow with fake min-price/source submission tests complete. |
-| T-055 Workflow Engine                      | BLOCKED | Wait for dedicated workflow engine ticket and mock-workflow approval. |
+| T-055 Workflow Engine                      | DONE    | Mock-first workflow coordinator for BUY/SELL mocks implemented and tested. |
 | T-060 onward UI/Production                 | TODO    | Wait until mock workflows and safety gates.                          |
 
 ## 3. Completed Tickets
@@ -85,11 +85,12 @@ Completed foundation tickets:
 - `T-052`
 - `T-053`
 - `T-054`
+- `T-055`
 
 Current verification:
 
-- `git status`: T-054 implementation files modified/created.
-- `python scripts/run_tests.py`: 293 tests passed.
+- `git status`: T-055 implementation files modified/created.
+- `python scripts/run_tests.py`: 303 tests passed.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
 
@@ -99,7 +100,7 @@ Recommended safe order:
 
 1. Review and approve the next milestone before vision/template or safety work.
 2. `T-038 Template Matcher` remains blocked until template assets are real and approved.
-3. Continue with `T-055 Workflow Engine`, while `T-038 Template Matcher` remains blocked.
+3. Continue with `T-060 Main Window`, while `T-038 Template Matcher` remains blocked.
 
 Do not begin `T-038` or later vision/automation work without a dedicated ticket request and mock-first plan.
 
@@ -219,6 +220,13 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Modify `src/fc_auto/workflow/sell_workflow.py`.
 - Modify `src/fc_auto/domain/errors.py`.
 - Add `tests/unit/test_sell_workflow_mock.py`.
+- Update `docs/11_coding_queue.md`.
+
+`T-055 Workflow Engine`:
+
+- Modify `src/fc_auto/workflow/workflow_engine.py`.
+- Modify `src/fc_auto/domain/errors.py`.
+- Add `tests/unit/test_workflow_engine.py`.
 - Update `docs/11_coding_queue.md`.
 
 ## 6. Tests Required Per Next Ticket
@@ -398,6 +406,18 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Metadata is copied and not mutated.
 - No real mouse, keyboard, OCR, capture, template, or popup dependencies are used.
 
+`T-055` tests:
+
+- Mock BUY workflow dispatch succeeds and preserves result fields.
+- Mock SELL workflow dispatch succeeds and preserves result fields.
+- Unknown workflow type is rejected with `WorkflowEngineError`.
+- Stopped and failed mock workflow results are preserved.
+- Unexpected mock workflow exceptions are wrapped clearly.
+- Result serialization is covered.
+- Metadata is copied and not mutated.
+- No real mouse, keyboard, OCR, capture, template, popup, or production execution dependencies are used.
+- Execution remains deterministic and bounded by mock workflow behavior.
+
 ## 7. Commands To Run After Each Ticket
 
 Run after every ticket:
@@ -421,5 +441,5 @@ After each ticket:
 - Stop after tests pass.
 - Summarize changed files.
 - Confirm no protected workflow/screen-reference files were changed.
-- Confirm no out-of-scope OCR service, real clicks, workflow engine, BUY workflow, SELL workflow, popup detection, or template matching were implemented.
+- Confirm no out-of-scope OCR service, real clicks, real workflow execution, real BUY/SELL automation, popup detection, or template matching were implemented.
 - Wait for user approval before starting the next ticket.

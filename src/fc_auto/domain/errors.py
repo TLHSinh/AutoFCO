@@ -53,6 +53,10 @@ class SellWorkflowMockError(FcAutoError):
     """Raised when the mock SELL workflow is configured incorrectly or cannot continue."""
 
 
+class WorkflowEngineError(FcAutoError):
+    """Raised when workflow engine dispatch or mock execution fails."""
+
+
 class ResetExpressionError(FcAutoError):
     """Raised when a reset expression cannot be parsed."""
 
