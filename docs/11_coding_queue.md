@@ -41,7 +41,8 @@ This milestone may add generic workflow data/state foundations behind tests. It 
 | T-043 Action Executor                      | DONE    | Generic safety-guarded action executor implemented and tested.       |
 | T-044 Safety Controller                    | DONE    | Generic safety state controller implemented and tested.              |
 | T-050 Workflow Context                     | DONE    | Generic runtime workflow context model implemented and tested.       |
-| T-051 to T-055 Workflow Mock/Engine        | BLOCKED | Wait for state machine and stop-condition tickets.                   |
+| T-051 State Machine Base                   | DONE    | Generic workflow state machine base implemented and tested.          |
+| T-052 to T-055 Workflow Mock/Engine        | BLOCKED | Wait for stop-condition and mock workflow tickets.                   |
 | T-060 onward UI/Production                 | TODO    | Wait until mock workflows and safety gates.                          |
 
 ## 3. Completed Tickets
@@ -77,11 +78,12 @@ Completed foundation tickets:
 - `T-043`
 - `T-044`
 - `T-050`
+- `T-051`
 
 Current verification:
 
-- `git status`: T-050 implementation files modified/created.
-- `python scripts/run_tests.py`: 237 tests passed.
+- `git status`: T-051 implementation files modified/created.
+- `python scripts/run_tests.py`: 249 tests passed.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
 
@@ -91,7 +93,7 @@ Recommended safe order:
 
 1. Review and approve the next milestone before vision/template or safety work.
 2. `T-038 Template Matcher` remains blocked until template assets are real and approved.
-3. Continue with `T-051 State Machine Base`, while `T-038 Template Matcher` remains blocked.
+3. Continue with `T-052 Stop Conditions`, while `T-038 Template Matcher` remains blocked.
 
 Do not begin `T-038` or later vision/automation work without a dedicated ticket request and mock-first plan.
 
@@ -185,6 +187,12 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Modify `src/fc_auto/workflow/workflow_context.py`.
 - Modify `src/fc_auto/domain/errors.py`.
 - Add `tests/unit/test_workflow_context.py`.
+
+`T-051 State Machine Base`:
+
+- Modify `src/fc_auto/workflow/state_machine.py`.
+- Modify `src/fc_auto/domain/errors.py`.
+- Add `tests/unit/test_state_machine.py`.
 
 ## 6. Tests Required Per Next Ticket
 
@@ -323,6 +331,16 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Success, stopped, and failed markers preserve status, stop reason, ended time, and last error.
 - Metadata is copied and not mutated.
 - Serialization and timestamp behavior are covered.
+
+`T-051` tests:
+
+- Initial state defaults to `IDLE`.
+- Valid transitions update current state and history.
+- Invalid transitions raise `WorkflowStateMachineError`.
+- Transition reason and metadata are preserved safely.
+- Terminal states cannot transition through normal `transition_to`.
+- `can_transition_to`, `is_terminal`, `reset`, and serialization are covered.
+- `WorkflowContext` state is updated when the machine is constructed with a context.
 
 ## 7. Commands To Run After Each Ticket
 

@@ -37,6 +37,10 @@ class WorkflowContextError(FcAutoError):
     """Raised when workflow runtime context data is invalid."""
 
 
+class WorkflowStateMachineError(FcAutoError):
+    """Raised when a workflow state machine transition is invalid."""
+
+
 class ResetExpressionError(FcAutoError):
     """Raised when a reset expression cannot be parsed."""
 
