@@ -17,6 +17,10 @@ class MouseControllerError(FcAutoError):
     """Raised when a mouse action is invalid or cannot be executed."""
 
 
+class KeyboardControllerError(FcAutoError):
+    """Raised when a keyboard action is invalid or cannot be executed."""
+
+
 class ResetExpressionError(FcAutoError):
     """Raised when a reset expression cannot be parsed."""
 
