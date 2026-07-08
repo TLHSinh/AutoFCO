@@ -4,7 +4,7 @@
 
 Current milestone: mock-first workflow foundation.
 
-This milestone may add generic workflow data/state foundations behind tests. It must not add real click automation, BUY workflow, SELL workflow, workflow engine, popup detection, or template matching.
+This milestone may add generic workflow data/state foundations and mock workflows behind tests. It must not add real click automation, real BUY/SELL automation, workflow engine, popup detection, or template matching.
 
 ## 2. Ticket Status Table
 
@@ -44,7 +44,8 @@ This milestone may add generic workflow data/state foundations behind tests. It 
 | T-051 State Machine Base                   | DONE    | Generic workflow state machine base implemented and tested.          |
 | T-052 Stop Conditions                      | DONE    | Generic stop-condition evaluator implemented and tested.             |
 | T-053 Buy Workflow Mock                    | DONE    | Mock-only BUY workflow with fake price/source submission tests complete. |
-| T-054 to T-055 Workflow Mock/Engine        | BLOCKED | Wait for dedicated SELL mock workflow and engine tickets.            |
+| T-054 Sell Workflow Mock                   | DONE    | Mock-only SELL workflow with fake min-price/source submission tests complete. |
+| T-055 Workflow Engine                      | BLOCKED | Wait for dedicated workflow engine ticket and mock-workflow approval. |
 | T-060 onward UI/Production                 | TODO    | Wait until mock workflows and safety gates.                          |
 
 ## 3. Completed Tickets
@@ -83,11 +84,12 @@ Completed foundation tickets:
 - `T-051`
 - `T-052`
 - `T-053`
+- `T-054`
 
 Current verification:
 
-- `git status`: T-053 implementation files modified/created.
-- `python scripts/run_tests.py`: 280 tests passed.
+- `git status`: T-054 implementation files modified/created.
+- `python scripts/run_tests.py`: 293 tests passed.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
 
@@ -97,7 +99,7 @@ Recommended safe order:
 
 1. Review and approve the next milestone before vision/template or safety work.
 2. `T-038 Template Matcher` remains blocked until template assets are real and approved.
-3. Continue with `T-054 Sell Workflow Mock`, while `T-038 Template Matcher` remains blocked.
+3. Continue with `T-055 Workflow Engine`, while `T-038 Template Matcher` remains blocked.
 
 Do not begin `T-038` or later vision/automation work without a dedicated ticket request and mock-first plan.
 
@@ -210,6 +212,13 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Modify `src/fc_auto/workflow/buy_workflow.py`.
 - Modify `src/fc_auto/domain/errors.py`.
 - Add `tests/unit/test_buy_workflow_mock.py`.
+- Update `docs/11_coding_queue.md`.
+
+`T-054 Sell Workflow Mock`:
+
+- Modify `src/fc_auto/workflow/sell_workflow.py`.
+- Modify `src/fc_auto/domain/errors.py`.
+- Add `tests/unit/test_sell_workflow_mock.py`.
 - Update `docs/11_coding_queue.md`.
 
 ## 6. Tests Required Per Next Ticket
@@ -373,6 +382,16 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 
 - Successful mock BUY flow after max-price change.
 - Retry behavior while max price is unchanged.
+- Stop on max retry, reset-window end, user stop, emergency stop, simulated OCR failure, and simulated unknown UI state.
+- Submit failure is reported as a critical error.
+- State transitions and result serialization are covered.
+- Metadata is copied and not mutated.
+- No real mouse, keyboard, OCR, capture, template, or popup dependencies are used.
+
+`T-054` tests:
+
+- Successful mock SELL flow after min-price change.
+- Retry behavior while min price is unchanged.
 - Stop on max retry, reset-window end, user stop, emergency stop, simulated OCR failure, and simulated unknown UI state.
 - Submit failure is reported as a critical error.
 - State transitions and result serialization are covered.
