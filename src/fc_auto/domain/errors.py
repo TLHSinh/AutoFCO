@@ -21,6 +21,10 @@ class OcrEngineError(OcrReadError):
     """Raised when an OCR engine cannot be initialized or executed."""
 
 
+class OcrServiceError(OcrEngineError):
+    """Raised when OCR service orchestration cannot produce a reliable result."""
+
+
 class PriceParseError(FcAutoError):
     """Raised when OCR text cannot be normalized into a price."""
 
