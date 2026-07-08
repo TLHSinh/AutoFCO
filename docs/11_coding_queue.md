@@ -2,9 +2,9 @@
 
 ## 1. Current Milestone
 
-Current milestone: safe capture and OCR data foundation.
+Current milestone: mock-first OCR engine wrappers.
 
-This milestone may add capture abstractions, region capture, screenshot storage, OCR result data models, and price parsing. It must not add OCR engines, real click automation, BUY workflow, SELL workflow, workflow engine, popup detection, or template matching.
+This milestone may add OCR engine wrappers behind mockable interfaces. It must not add real click automation, BUY workflow, SELL workflow, workflow engine, popup detection, or template matching.
 
 ## 2. Ticket Status Table
 
@@ -30,7 +30,7 @@ This milestone may add capture abstractions, region capture, screenshot storage,
 | T-032 Screenshot Store                     | DONE    | Generic PNG screenshot store with timestamped safe filenames complete. |
 | T-033 OCR Result Model                     | DONE    | Generic OCR result data model with validation and serialization complete. |
 | T-034 Price Parser                         | DONE    | Generic OCR price text parser with ambiguity checks complete.        |
-| T-035 PaddleOCR Engine                     | BLOCKED | Requires explicit approval before OCR engine work starts.            |
+| T-035 PaddleOCR Engine                     | DONE    | Mock-first PaddleOCR wrapper with lazy import and fake-backend tests complete. |
 | T-036 Tesseract Fallback Engine            | BLOCKED | Requires explicit approval before OCR engine work starts.            |
 | T-037 OCR Service                          | BLOCKED | Depends on OCR result, parser, and engine wrappers.                  |
 | T-038 Template Matcher                     | BLOCKED | Template assets are placeholders.                                    |
@@ -62,11 +62,12 @@ Completed foundation tickets:
 - `T-032`
 - `T-033`
 - `T-034`
+- `T-035`
 
 Current verification:
 
 - `git status`: clean.
-- `python scripts/run_tests.py`: 89 tests passed.
+- `python scripts/run_tests.py`: 102 tests passed.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
 
@@ -74,10 +75,10 @@ Current verification:
 
 Recommended safe order:
 
-1. Review and approve the next milestone before starting OCR engine work.
-2. `T-035 PaddleOCR Engine` only after explicit approval.
+1. `T-036 Tesseract Fallback Engine` only after explicit approval.
+2. `T-037 OCR Service` only after both engine wrappers are complete.
 
-Do not begin `T-035` or later OCR engine work without a dedicated ticket request and mock-first plan.
+Do not begin `T-036` or later OCR service work without a dedicated ticket request and mock-first plan.
 
 ## 5. Files To Create Or Modify Per Next Ticket
 
@@ -108,6 +109,12 @@ Do not begin `T-035` or later OCR engine work without a dedicated ticket request
 
 - Modify `src/fc_auto/ocr/price_parser.py`.
 - Add `tests/unit/test_price_parser.py`.
+
+`T-035 PaddleOCR Engine`:
+
+- Modify `src/fc_auto/ocr/paddle_ocr_engine.py`.
+- Add `src/fc_auto/ocr/ocr_engine.py`.
+- Add `tests/unit/test_paddle_ocr_engine.py`.
 
 ## 6. Tests Required Per Next Ticket
 
@@ -144,6 +151,17 @@ Do not begin `T-035` or later OCR engine work without a dedicated ticket request
 - `" 140,000 B "` parses to `140000`.
 - `"abc"` and `""` fail clearly.
 
+`T-035` tests:
+
+- Module imports without PaddleOCR installed.
+- Fake PaddleOCR backend returns one or more `OcrResult` objects.
+- Empty backend output returns an empty list.
+- Region and engine names are preserved.
+- Confidence values are normalized.
+- Backend failures raise clear OCR engine errors.
+- Frame metadata is not mutated.
+- Bounding boxes are mapped when present.
+
 ## 7. Commands To Run After Each Ticket
 
 Run after every ticket:
@@ -167,5 +185,5 @@ After each ticket:
 - Stop after tests pass.
 - Summarize changed files.
 - Confirm no protected workflow/screen-reference files were changed.
-- Confirm no OCR engines, real clicks, workflow engine, BUY workflow, SELL workflow, popup detection, or template matching were implemented.
+- Confirm no out-of-scope OCR service, real clicks, workflow engine, BUY workflow, SELL workflow, popup detection, or template matching were implemented.
 - Wait for user approval before starting the next ticket.

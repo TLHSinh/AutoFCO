@@ -17,6 +17,10 @@ class OcrReadError(FcAutoError):
     """Raised when OCR cannot read a required value."""
 
 
+class OcrEngineError(OcrReadError):
+    """Raised when an OCR engine cannot be initialized or executed."""
+
+
 class PriceParseError(FcAutoError):
     """Raised when OCR text cannot be normalized into a price."""
 
