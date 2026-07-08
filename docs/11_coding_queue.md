@@ -26,8 +26,8 @@ This milestone may add capture abstractions, region capture, screenshot storage,
 | T-026 Error Reporter                       | TODO    | Defer until screenshot store exists.                                 |
 | T-029 Screen Reference and Region Manifest | DONE    | Region docs/config/assets verified by tests.                         |
 | T-030 Screen Capture Service               | DONE    | MSS wrapper with injectable backend and `ImageFrame` tests complete. |
-| T-031 Region Capture                       | TODO    | Next recommended ticket; depends on T-030.                           |
-| T-032 Screenshot Store                     | TODO    | Depends on image-frame/screenshot conventions.                       |
+| T-031 Region Capture                       | DONE    | Generic region crop/capture service with mock-frame tests complete.  |
+| T-032 Screenshot Store                     | TODO    | Next recommended ticket; depends on image-frame/screenshot conventions. |
 | T-033 OCR Result Model                     | TODO    | Data model only; no OCR engine.                                      |
 | T-034 Price Parser                         | TODO    | Pure parser for documented price strings.                            |
 | T-035 PaddleOCR Engine                     | BLOCKED | Wait until T-033/T-034 and mock wrapper strategy.                    |
@@ -58,11 +58,12 @@ Completed foundation tickets:
 - `T-025`
 - `T-029`
 - `T-030`
+- `T-031`
 
 Current verification:
 
 - `git status`: clean.
-- `python scripts/run_tests.py`: 42 tests passed.
+- `python scripts/run_tests.py`: 51 tests passed.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
 
@@ -70,10 +71,9 @@ Current verification:
 
 Recommended safe order:
 
-1. `T-031 Region Capture`
-2. `T-032 Screenshot Store`
-3. `T-033 OCR Result Model`
-4. `T-034 Price Parser`
+1. `T-032 Screenshot Store`
+2. `T-033 OCR Result Model`
+3. `T-034 Price Parser`
 
 Do not begin `T-035` or later OCR engine work until `T-033` and `T-034` are complete and tested.
 
