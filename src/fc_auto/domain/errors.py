@@ -21,6 +21,10 @@ class KeyboardControllerError(FcAutoError):
     """Raised when a keyboard action is invalid or cannot be executed."""
 
 
+class HotkeyListenerError(FcAutoError):
+    """Raised when a hotkey registration or listener lifecycle action fails."""
+
+
 class ResetExpressionError(FcAutoError):
     """Raised when a reset expression cannot be parsed."""
 

@@ -37,7 +37,8 @@ This milestone may add OCR engine wrappers behind mockable interfaces. It must n
 | T-039 UI Detector                          | BLOCKED | Popup references are pending.                                        |
 | T-040 Mouse Controller                     | DONE    | Mock-first dry-run mouse abstraction implemented and tested.         |
 | T-041 Keyboard Controller                  | DONE    | Mock-first dry-run keyboard abstraction implemented and tested.      |
-| T-042 to T-044 Automation and Safety       | TODO    | Continue mock-first before any real automation path.                 |
+| T-042 Hotkey Listener                      | DONE    | Mock-first dry-run hotkey listener abstraction implemented and tested. |
+| T-043 to T-044 Automation and Safety       | TODO    | Continue mock-first before any real automation path.                 |
 | T-050 to T-055 Workflow Mock/Engine        | BLOCKED | Wait for safety, mocks, parser, OCR service abstractions.            |
 | T-060 onward UI/Production                 | TODO    | Wait until mock workflows and safety gates.                          |
 
@@ -70,11 +71,12 @@ Completed foundation tickets:
 - `T-037`
 - `T-040`
 - `T-041`
+- `T-042`
 
 Current verification:
 
-- `git status`: T-041 implementation files modified/created.
-- `python scripts/run_tests.py`: 173 tests passed.
+- `git status`: T-042 implementation files modified/created.
+- `python scripts/run_tests.py`: 188 tests passed.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
 
@@ -84,7 +86,7 @@ Recommended safe order:
 
 1. Review and approve the next milestone before vision/template or safety work.
 2. `T-038 Template Matcher` remains blocked until template assets are real and approved.
-3. Continue `T-042 to T-044 Automation and Safety` mock-first, while `T-038 Template Matcher` remains blocked.
+3. Continue `T-043 to T-044 Automation and Safety` mock-first, while `T-038 Template Matcher` remains blocked.
 
 Do not begin `T-038` or later vision/automation work without a dedicated ticket request and mock-first plan.
 
@@ -154,6 +156,12 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Modify `src/fc_auto/automation/keyboard_controller.py`.
 - Modify `src/fc_auto/domain/errors.py`.
 - Add `tests/unit/test_keyboard_controller.py`.
+
+`T-042 Hotkey Listener`:
+
+- Modify `src/fc_auto/automation/hotkey_listener.py`.
+- Modify `src/fc_auto/domain/errors.py`.
+- Add `tests/unit/test_hotkey_listener.py`.
 
 ## 6. Tests Required Per Next Ticket
 
@@ -254,6 +262,16 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Backend failures are wrapped in `KeyboardControllerError`.
 - Metadata is copied and not mutated.
 - Module import does not require `pyautogui`.
+
+`T-042` tests:
+
+- Dry-run listener creation and registration records intended hotkeys without calling the backend.
+- Injected fake backend receives registration, start, and stop only when `dry_run=False`.
+- Simulated callback execution works.
+- Empty hotkeys and missing callbacks raise `HotkeyListenerError`.
+- Backend register/start/stop failures are wrapped in `HotkeyListenerError`.
+- Metadata is copied and not mutated.
+- Module import does not require `pynput` or `keyboard`.
 
 ## 7. Commands To Run After Each Ticket
 
