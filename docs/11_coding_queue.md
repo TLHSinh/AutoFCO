@@ -29,9 +29,9 @@ This milestone may add capture abstractions, region capture, screenshot storage,
 | T-031 Region Capture                       | DONE    | Generic region crop/capture service with mock-frame tests complete.  |
 | T-032 Screenshot Store                     | DONE    | Generic PNG screenshot store with timestamped safe filenames complete. |
 | T-033 OCR Result Model                     | DONE    | Generic OCR result data model with validation and serialization complete. |
-| T-034 Price Parser                         | TODO    | Next recommended ticket; pure parser for documented price strings.   |
-| T-035 PaddleOCR Engine                     | BLOCKED | Wait until T-033/T-034 and mock wrapper strategy.                    |
-| T-036 Tesseract Fallback Engine            | BLOCKED | Wait until T-033/T-034 and mock wrapper strategy.                    |
+| T-034 Price Parser                         | DONE    | Generic OCR price text parser with ambiguity checks complete.        |
+| T-035 PaddleOCR Engine                     | BLOCKED | Requires explicit approval before OCR engine work starts.            |
+| T-036 Tesseract Fallback Engine            | BLOCKED | Requires explicit approval before OCR engine work starts.            |
 | T-037 OCR Service                          | BLOCKED | Depends on OCR result, parser, and engine wrappers.                  |
 | T-038 Template Matcher                     | BLOCKED | Template assets are placeholders.                                    |
 | T-039 UI Detector                          | BLOCKED | Popup references are pending.                                        |
@@ -61,11 +61,12 @@ Completed foundation tickets:
 - `T-031`
 - `T-032`
 - `T-033`
+- `T-034`
 
 Current verification:
 
 - `git status`: clean.
-- `python scripts/run_tests.py`: 72 tests passed.
+- `python scripts/run_tests.py`: 89 tests passed.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
 
@@ -73,9 +74,10 @@ Current verification:
 
 Recommended safe order:
 
-1. `T-034 Price Parser`
+1. Review and approve the next milestone before starting OCR engine work.
+2. `T-035 PaddleOCR Engine` only after explicit approval.
 
-Do not begin `T-035` or later OCR engine work until `T-033` and `T-034` are complete and tested.
+Do not begin `T-035` or later OCR engine work without a dedicated ticket request and mock-first plan.
 
 ## 5. Files To Create Or Modify Per Next Ticket
 
