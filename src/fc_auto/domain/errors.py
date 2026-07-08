@@ -13,6 +13,10 @@ class ErrorReporterError(FcAutoError):
     """Raised when error reporting is configured incorrectly."""
 
 
+class MouseControllerError(FcAutoError):
+    """Raised when a mouse action is invalid or cannot be executed."""
+
+
 class ResetExpressionError(FcAutoError):
     """Raised when a reset expression cannot be parsed."""
 
