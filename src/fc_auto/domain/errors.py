@@ -29,6 +29,10 @@ class SafetyControllerError(FcAutoError):
     """Raised when a safety controller transition or guard check is invalid."""
 
 
+class ActionExecutorError(FcAutoError):
+    """Raised when a high-level action is blocked or cannot be executed."""
+
+
 class ResetExpressionError(FcAutoError):
     """Raised when a reset expression cannot be parsed."""
 
