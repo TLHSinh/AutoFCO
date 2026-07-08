@@ -23,7 +23,7 @@ This milestone may add OCR engine wrappers behind mockable interfaces. It must n
 | T-021 Migration Runner                     | DONE    | Idempotent migration runner implemented and tested.                  |
 | T-022 Repository Layer                     | DONE    | Required repositories implemented and tested.                        |
 | T-025 Structured Logging                   | DONE    | Structured logger and workflow logger implemented and tested.        |
-| T-026 Error Reporter                       | TODO    | Defer until screenshot store exists.                                 |
+| T-026 Error Reporter                       | DONE    | Structured error reports with optional screenshot-on-error and logging tests complete. |
 | T-029 Screen Reference and Region Manifest | DONE    | Region docs/config/assets verified by tests.                         |
 | T-030 Screen Capture Service               | DONE    | MSS wrapper with injectable backend and `ImageFrame` tests complete. |
 | T-031 Region Capture                       | DONE    | Generic region crop/capture service with mock-frame tests complete.  |
@@ -56,6 +56,7 @@ Completed foundation tickets:
 - `T-021`
 - `T-022`
 - `T-025`
+- `T-026`
 - `T-029`
 - `T-030`
 - `T-031`
@@ -68,8 +69,8 @@ Completed foundation tickets:
 
 Current verification:
 
-- `git status`: clean.
-- `python scripts/run_tests.py`: 130 tests passed.
+- `git status`: T-026 implementation files modified/created.
+- `python scripts/run_tests.py`: 144 tests passed.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
 
@@ -79,7 +80,7 @@ Recommended safe order:
 
 1. Review and approve the next milestone before vision/template or safety work.
 2. `T-038 Template Matcher` remains blocked until template assets are real and approved.
-3. Consider `T-026 Error Reporter` as the next safe foundation-adjacent ticket.
+3. Consider `T-040 to T-044 Automation and Safety` planning next, while `T-038 Template Matcher` remains blocked.
 
 Do not begin `T-038` or later vision/automation work without a dedicated ticket request and mock-first plan.
 
@@ -130,6 +131,13 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Modify `src/fc_auto/ocr/ocr_service.py`.
 - Use existing `src/fc_auto/ocr/ocr_engine.py`.
 - Add `tests/unit/test_ocr_service.py`.
+
+`T-026 Error Reporter`:
+
+- Modify `src/fc_auto/logging_system/error_reporter.py`.
+- Use existing `src/fc_auto/capture/screenshot_store.py`.
+- Use existing `src/fc_auto/logging_system/structured_logger.py`.
+- Add `tests/unit/test_error_reporter.py`.
 
 ## 6. Tests Required Per Next Ticket
 
@@ -202,6 +210,16 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Frame metadata is not mutated.
 - Fallback is not called when primary succeeds above threshold.
 - Confidence threshold boundary is inclusive.
+
+`T-026` tests:
+
+- Error report captures type, message, stack trace, and timestamp.
+- Optional workflow run ID, state, region name, screenshot path, and metadata are preserved.
+- Metadata is copied and not mutated.
+- Screenshot is saved when an `ImageFrame` and `ScreenshotStore` are provided.
+- Screenshot save failure does not prevent report creation.
+- Report serializes to a dictionary.
+- Structured logger integration works when provided.
 
 ## 7. Commands To Run After Each Ticket
 

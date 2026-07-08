@@ -9,6 +9,10 @@ class ConfigValidationError(FcAutoError):
     """Raised when config cannot be validated."""
 
 
+class ErrorReporterError(FcAutoError):
+    """Raised when error reporting is configured incorrectly."""
+
+
 class ResetExpressionError(FcAutoError):
     """Raised when a reset expression cannot be parsed."""
 
