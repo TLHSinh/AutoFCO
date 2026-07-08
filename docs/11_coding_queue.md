@@ -31,7 +31,7 @@ This milestone may add OCR engine wrappers behind mockable interfaces. It must n
 | T-033 OCR Result Model                     | DONE    | Generic OCR result data model with validation and serialization complete. |
 | T-034 Price Parser                         | DONE    | Generic OCR price text parser with ambiguity checks complete.        |
 | T-035 PaddleOCR Engine                     | DONE    | Mock-first PaddleOCR wrapper with lazy import and fake-backend tests complete. |
-| T-036 Tesseract Fallback Engine            | BLOCKED | Requires explicit approval before OCR engine work starts.            |
+| T-036 Tesseract Fallback Engine            | DONE    | Mock-first Tesseract wrapper with lazy import and fake-backend tests complete. |
 | T-037 OCR Service                          | BLOCKED | Depends on OCR result, parser, and engine wrappers.                  |
 | T-038 Template Matcher                     | BLOCKED | Template assets are placeholders.                                    |
 | T-039 UI Detector                          | BLOCKED | Popup references are pending.                                        |
@@ -63,11 +63,12 @@ Completed foundation tickets:
 - `T-033`
 - `T-034`
 - `T-035`
+- `T-036`
 
 Current verification:
 
 - `git status`: clean.
-- `python scripts/run_tests.py`: 102 tests passed.
+- `python scripts/run_tests.py`: 114 tests passed.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
 
@@ -75,10 +76,9 @@ Current verification:
 
 Recommended safe order:
 
-1. `T-036 Tesseract Fallback Engine` only after explicit approval.
-2. `T-037 OCR Service` only after both engine wrappers are complete.
+1. `T-037 OCR Service` only after explicit approval.
 
-Do not begin `T-036` or later OCR service work without a dedicated ticket request and mock-first plan.
+Do not begin `T-037` or later OCR service work without a dedicated ticket request and mock-first plan.
 
 ## 5. Files To Create Or Modify Per Next Ticket
 
@@ -115,6 +115,12 @@ Do not begin `T-036` or later OCR service work without a dedicated ticket reques
 - Modify `src/fc_auto/ocr/paddle_ocr_engine.py`.
 - Add `src/fc_auto/ocr/ocr_engine.py`.
 - Add `tests/unit/test_paddle_ocr_engine.py`.
+
+`T-036 Tesseract Fallback Engine`:
+
+- Modify `src/fc_auto/ocr/tesseract_engine.py`.
+- Use existing `src/fc_auto/ocr/ocr_engine.py`.
+- Add `tests/unit/test_tesseract_engine.py`.
 
 ## 6. Tests Required Per Next Ticket
 
@@ -161,6 +167,17 @@ Do not begin `T-036` or later OCR service work without a dedicated ticket reques
 - Backend failures raise clear OCR engine errors.
 - Frame metadata is not mutated.
 - Bounding boxes are mapped when present.
+
+`T-036` tests:
+
+- Module imports without pytesseract installed.
+- Fake Tesseract backend returns one or more `OcrResult` objects.
+- Empty backend output returns an empty list.
+- Region and engine names are preserved.
+- Confidence values are normalized.
+- Backend failures raise clear OCR engine errors.
+- Frame metadata is not mutated.
+- Tesseract-style dict output is mapped when present.
 
 ## 7. Commands To Run After Each Ticket
 
