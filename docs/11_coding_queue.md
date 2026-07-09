@@ -2,9 +2,9 @@
 
 ## 1. Current Milestone
 
-Current milestone: template asset preparation guide.
+Current milestone: template asset inventory.
 
-This milestone documents the manual template asset preparation process required before `T-038 Template Matcher` can be unblocked. It does not implement template matching, popup detection, OCR calls, screenshot capture, real click automation, real BUY/SELL automation, production workflow execution, or config/assets writes.
+This milestone inventories manually prepared clean template assets in read-only mode and reports whether required core templates are ready. It does not implement template matching, popup detection, OCR calls, screenshot capture, real click automation, real BUY/SELL automation, production workflow execution, image edits, cropping, asset generation, or config/assets writes.
 
 ## 2. Ticket Status Table
 
@@ -34,7 +34,7 @@ This milestone documents the manual template asset preparation process required 
 | T-035 PaddleOCR Engine                     | DONE    | Mock-first PaddleOCR wrapper with lazy import and fake-backend tests complete. |
 | T-036 Tesseract Fallback Engine            | DONE    | Mock-first Tesseract wrapper with lazy import and fake-backend tests complete. |
 | T-037 OCR Service                          | DONE    | Unified OCR service with primary/fallback routing and threshold tests complete. |
-| T-038 Template Matcher                     | BLOCKED | Template assets are placeholders.                                    |
+| T-038 Template Matcher                     | BLOCKED | Template inventory is incomplete; required core templates are missing or invalid. |
 | T-039 UI Detector                          | BLOCKED | Popup references are pending.                                        |
 | T-040 Mouse Controller                     | DONE    | Mock-first dry-run mouse abstraction implemented and tested.         |
 | T-041 Keyboard Controller                  | DONE    | Mock-first dry-run keyboard abstraction implemented and tested.      |
@@ -67,6 +67,9 @@ This milestone documents the manual template asset preparation process required 
 | T-079 Dry-Run Semantic Action Plan Builder | DONE    | Ordered BUY/SELL dry-run semantic action plans and trace metadata build from validated request objects without execution. |
 | T-080 Dry-Run Plan Preview UI             | DONE    | Mock UI can preview BUY/SELL semantic action plans from config values without executing them. |
 | T-081 Template Asset Preparation Guide     | DONE    | Manual template asset checklist documents required filenames, quality rules, directories, and T-038 blocker guardrails. |
+| T-082 Annotated Screenshot Asset Registry  | DONE    | Read-only registry validates required annotated screenshots and related region codes without modifying assets. |
+| T-083 Template Asset Inventory             | DONE    | Read-only inventory reports clean template presence, missing core assets, optional assets, and readiness. |
+| T-083B Template Inventory Reality Alignment | DONE   | Popup templates are optional/future; readiness is based on observed core BUY/SELL button and window templates. |
 
 ## 3. Completed Tickets
 
@@ -127,21 +130,24 @@ Completed foundation tickets:
 - `T-079`
 - `T-080`
 - `T-081`
+- `T-082`
+- `T-083`
+- `T-083B`
 
 Current verification:
 
-- `git status`: T-080 plan preview UI and T-081 template asset guide files modified/created.
-- `python scripts/run_tests.py`: 572 tests ran successfully, 0 skipped reported.
+- `git status`: T-083B template inventory reality-alignment files modified.
+- `python scripts/run_tests.py`: 610 tests ran successfully, 0 skipped reported.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
-- PyInstaller executable build: not run for T-080/T-081; these tickets do not change packaging.
+- PyInstaller executable build: not run for T-083B; this ticket does not change packaging.
 
 ## 4. Next Recommended Tickets
 
 Recommended safe order:
 
 1. Review and approve the next milestone before any real automation integration.
-2. `T-038 Template Matcher` remains blocked until template assets are real and approved.
+2. `T-038 Template Matcher` remains blocked until the corrected required core template inventory reports ready.
 3. Continue only with a dedicated ticket request and mock-first plan.
 
 Do not begin `T-038` or later vision/automation work without a dedicated ticket request and mock-first plan.
@@ -436,6 +442,21 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Add `docs/13_template_asset_preparation.md`.
 - Update `README.md`.
 - Add `tests/unit/test_template_asset_preparation_doc.py`.
+- Update `docs/11_coding_queue.md`.
+
+`T-082 Annotated Screenshot Asset Registry`:
+
+- Add `src/fc_auto/assets/annotated_screenshot_registry.py`.
+- Modify `src/fc_auto/domain/errors.py`.
+- Add `tests/unit/test_annotated_screenshot_registry.py`.
+- Add `tests/integration/test_annotated_screenshot_assets_integration.py`.
+- Update `docs/11_coding_queue.md`.
+
+`T-083 Template Asset Inventory`:
+
+- Add `src/fc_auto/assets/template_asset_inventory.py`.
+- Add `tests/unit/test_template_asset_inventory.py`.
+- Add `tests/integration/test_template_asset_inventory_integration.py`.
 - Update `docs/11_coding_queue.md`.
 
 ## 6. Tests Required Per Next Ticket
@@ -835,11 +856,38 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 
 - Template asset preparation guide exists.
 - Guide states that `T-038 Template Matcher` remains blocked until real assets are reviewed and approved.
-- Required favorite-list, BUY, SELL, success popup, and error popup template filenames are listed.
+- Required favorite-list, BUY, and SELL template filenames are listed; popup templates are documented as optional/future.
 - Required reference, annotated, and template asset directories are documented.
 - Manual capture and crop quality requirements are documented.
 - Safety guardrails confirm no real automation, OCR, screenshot capture, template matching, or popup detection is enabled.
 - README points to the template asset preparation guide.
+
+`T-082` tests:
+
+- Expected annotated screenshot list contains favorite, BUY, and SELL reference assets.
+- Favorite annotated asset maps to `R01` through `R05`.
+- BUY annotated asset maps to `B01` through `B08`.
+- SELL annotated asset maps to `S01` through `S08`.
+- Missing, empty, invalid-extension, and present non-empty asset reports are covered.
+- Strict mode raises `AssetValidationError` for missing required assets.
+- Report and registry serialization are stable.
+- Integration test validates project annotated screenshot paths read-only when present.
+- Source-safety tests verify no real automation, OCR, capture, template matching, popup, or anti-cheat dependency is introduced.
+
+`T-083` tests:
+
+- Expected template list includes required core templates.
+- Expected template list includes optional support templates.
+- Inventory reports missing required templates.
+- Inventory reports present templates using temporary files.
+- Readiness is false when required templates are missing or empty.
+- Readiness is true when all required core templates are present.
+- Optional missing templates do not block readiness.
+- Popup templates are optional/future and do not block readiness.
+- Docs clarify that `sell_confirm_button.png` may be the button labeled `Bán`.
+- Report serialization is stable.
+- Integration test checks `assets/templates/fc_online/` read-only and reports current readiness without modifying files.
+- Source-safety tests verify no real automation, OCR, capture, template matching, popup, or anti-cheat dependency is introduced.
 
 ## 7. Commands To Run After Each Ticket
 

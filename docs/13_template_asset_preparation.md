@@ -46,10 +46,14 @@ SELL dialog templates:
 - `sell_order_table.png`
 - `sell_order_table_first_row.png`
 
-Popup templates:
+Use `sell_confirm_button.png` for the SELL confirmation control even when the visible FC Online button text is only `Bán`. The template image does not need to contain `Bán cầu thủ`.
+
+Optional/future popup templates:
 
 - `success_popup.png`
 - `error_popup.png`
+
+Popup templates are optional/future assets. They do not block `T-038` readiness unless a later popup-detection ticket explicitly requires them.
 
 ## Required Groups
 
@@ -58,8 +62,8 @@ Collect assets for these UI groups:
 - Favorite list and row regions.
 - BUY dialog window, price region, inputs, confirm/cancel controls, and order table.
 - SELL dialog window, price region, inputs, confirm/cancel controls, and order table.
-- Success popup.
-- Error popup.
+- Success popup if future popup detection is in scope.
+- Error popup if future popup detection is in scope.
 - Price regions if template matching will be used to assist OCR region validation.
 
 ## Manual Capture Steps
@@ -93,8 +97,8 @@ Template assets must be:
 - [ ] Favorite list templates are cropped and named.
 - [ ] BUY dialog templates are cropped and named.
 - [ ] SELL dialog templates are cropped and named.
-- [ ] Success popup template is cropped and named.
-- [ ] Error popup template is cropped and named.
+- [ ] Optional/future success popup template is cropped and named if popup detection is in scope.
+- [ ] Optional/future error popup template is cropped and named if popup detection is in scope.
 - [ ] Crops are reviewed for cursor overlap and compression artifacts.
 - [ ] Crops are checked against `docs/09_screen_reference.md`.
 - [ ] Crops are checked against `configs/regions/fc_online_regions.example.yaml`.
