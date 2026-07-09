@@ -1,22 +1,17 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any
 
 from fc_auto.automation.safety_controller import SafetyController
 from fc_auto.domain.enums import ActionType
+from fc_auto.ui.config_panel import ConfigPanel, ConfigPanelValues
 from fc_auto.workflow.workflow_context import WorkflowContext
 from fc_auto.workflow.workflow_engine import WorkflowEngine, WorkflowEngineResult
 
 try:  # pragma: no cover - exercised in environments with PySide6 installed.
-    from PySide6.QtCore import Qt
     from PySide6.QtWidgets import (
-        QComboBox,
-        QFormLayout,
-        QGroupBox,
         QHBoxLayout,
         QLabel,
-        QLineEdit,
         QListWidget,
         QMainWindow,
         QPushButton,
@@ -28,13 +23,8 @@ try:  # pragma: no cover - exercised in environments with PySide6 installed.
     PYSIDE_AVAILABLE = True
     _PYSIDE_IMPORT_ERROR: ModuleNotFoundError | None = None
 except ModuleNotFoundError as exc:  # pragma: no cover - environment dependent.
-    Qt = None
-    QComboBox = object  # type: ignore[assignment]
-    QFormLayout = object  # type: ignore[assignment]
-    QGroupBox = object  # type: ignore[assignment]
     QHBoxLayout = object  # type: ignore[assignment]
     QLabel = object  # type: ignore[assignment]
-    QLineEdit = object  # type: ignore[assignment]
     QListWidget = object  # type: ignore[assignment]
     QMainWindow = object  # type: ignore[assignment]
     QPushButton = object  # type: ignore[assignment]
@@ -85,15 +75,6 @@ class MockSubmitter:
         return True
 
 
-@dataclass(frozen=True, slots=True)
-class MainWindowInput:
-    action_type: ActionType
-    player_row: int
-    reset_start_expression: str
-    reset_end_expression: str
-    max_retry: int
-
-
 if PYSIDE_AVAILABLE:
 
     class MainWindow(QMainWindow):  # type: ignore[misc]
@@ -109,70 +90,44 @@ if PYSIDE_AVAILABLE:
             self.last_result: WorkflowEngineResult | None = None
 
             self.setWindowTitle("FC Auto Desktop Automation")
-            self.setMinimumSize(760, 560)
+            self.setMinimumSize(760, 640)
             self._build_ui()
             self._connect_signals()
             self._set_idle_state()
 
         def selected_action_type(self) -> ActionType:
-            return ActionType(self.workflow_type_combo.currentText())
+            return self.config_panel.selected_action_type()
 
         def player_row(self) -> int:
-            return self._read_positive_int(self.row_input, "Favorite-list row position")
+            return self.config_panel.player_row()
 
         def max_retry(self) -> int:
-            return self._read_positive_int(self.max_retry_input, "Max retry")
+            return self.config_panel.max_retry()
 
         def reset_start_expression(self) -> str:
-            return self.reset_start_input.text().strip()
+            return self.config_panel.reset_start_expression()
 
         def reset_end_expression(self) -> str:
-            return self.reset_end_input.text().strip()
+            return self.config_panel.reset_end_expression()
 
-        def validate_inputs(self) -> MainWindowInput:
-            start_expression = self.reset_start_expression()
-            end_expression = self.reset_end_expression()
-            if not start_expression:
-                raise ValueError("Reset start expression is required.")
-            if not end_expression:
-                raise ValueError("Reset end expression is required.")
-            return MainWindowInput(
-                action_type=self.selected_action_type(),
-                player_row=self.player_row(),
-                reset_start_expression=start_expression,
-                reset_end_expression=end_expression,
-                max_retry=self.max_retry(),
-            )
+        def validate_inputs(self) -> ConfigPanelValues:
+            return self.config_panel.collect_config()
 
         def _build_ui(self) -> None:
             central_widget = QWidget()
             root_layout = QVBoxLayout(central_widget)
 
-            self.mode_label = QLabel("MOCK / DRY-RUN MODE")
-            self.mode_label.setObjectName("modeLabel")
-            self.mode_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            root_layout.addWidget(self.mode_label)
-
-            config_box = QGroupBox("Mock Workflow Configuration")
-            config_layout = QFormLayout(config_box)
-
-            self.workflow_type_combo = QComboBox()
-            self.workflow_type_combo.addItems([ActionType.BUY.value, ActionType.SELL.value])
-            config_layout.addRow("Workflow type", self.workflow_type_combo)
-
-            self.row_input = QLineEdit("2")
-            config_layout.addRow("Favorite-list row", self.row_input)
-
-            self.reset_start_input = QLineEdit("L-40")
-            config_layout.addRow("Reset start", self.reset_start_input)
-
-            self.reset_end_input = QLineEdit("C-15")
-            config_layout.addRow("Reset end", self.reset_end_input)
-
-            self.max_retry_input = QLineEdit("5")
-            config_layout.addRow("Max retry", self.max_retry_input)
-
-            root_layout.addWidget(config_box)
+            self.config_panel = ConfigPanel()
+            self.mode_label = self.config_panel.mode_label
+            self.workflow_type_combo = self.config_panel.workflow_type_combo
+            self.row_input = self.config_panel.row_input
+            self.quantity_input = self.config_panel.quantity_input
+            self.reset_start_input = self.config_panel.reset_start_input
+            self.reset_end_input = self.config_panel.reset_end_input
+            self.retry_interval_input = self.config_panel.retry_interval_input
+            self.max_retry_input = self.config_panel.max_retry_input
+            self.speed_mode_combo = self.config_panel.speed_mode_combo
+            root_layout.addWidget(self.config_panel)
 
             button_layout = QHBoxLayout()
             self.start_button = QPushButton("Start Mock")
@@ -181,20 +136,19 @@ if PYSIDE_AVAILABLE:
             button_layout.addWidget(self.stop_button)
             root_layout.addLayout(button_layout)
 
-            status_box = QGroupBox("Status")
-            status_layout = QVBoxLayout(status_box)
             self.status_label = QLabel("Ready for mock workflow.")
             self.status_label.setObjectName("statusLabel")
+            root_layout.addWidget(self.status_label)
+
             self.result_summary = QTextEdit()
             self.result_summary.setReadOnly(True)
             self.result_summary.setMinimumHeight(120)
+            root_layout.addWidget(self.result_summary)
+
+            root_layout.addWidget(QLabel("State history"))
             self.history_list = QListWidget()
             self.history_list.setMinimumHeight(140)
-            status_layout.addWidget(self.status_label)
-            status_layout.addWidget(self.result_summary)
-            status_layout.addWidget(QLabel("State history"))
-            status_layout.addWidget(self.history_list)
-            root_layout.addWidget(status_box)
+            root_layout.addWidget(self.history_list)
 
             self.setCentralWidget(central_widget)
 
@@ -219,17 +173,19 @@ if PYSIDE_AVAILABLE:
             context = WorkflowContext(
                 action_type=user_input.action_type,
                 player_row=user_input.player_row,
-                quantity=1,
+                quantity=user_input.quantity,
                 reset_start_expression=user_input.reset_start_expression,
                 reset_end_expression=user_input.reset_end_expression,
+                retry_interval_ms=user_input.retry_interval_ms,
                 max_retry=user_input.max_retry,
-                metadata={"mode": "mock"},
+                speed_mode=user_input.speed_mode,
+                metadata={"mode": "mock", "mock_mode": user_input.mock_mode},
             )
             result = self.workflow_engine.run(
                 context,
                 price_source=MockPriceSource(action_type=user_input.action_type),
                 submitter=MockSubmitter(),
-                metadata={"mode": "mock_ui"},
+                metadata={"mode": "mock_ui", "config": user_input.to_dict()},
             )
             self._display_result(result)
 
@@ -273,16 +229,6 @@ if PYSIDE_AVAILABLE:
             self.status_label.setText(message)
             self.start_button.setEnabled(True)
             self.stop_button.setEnabled(False)
-
-        def _read_positive_int(self, line_edit: QLineEdit, label: str) -> int:
-            text = line_edit.text().strip()
-            try:
-                value = int(text)
-            except ValueError as exc:
-                raise ValueError(f"{label} must be a positive integer.") from exc
-            if value < 1:
-                raise ValueError(f"{label} must be greater than or equal to 1.")
-            return value
 
         def _value_to_text(self, value: Any) -> str:
             if value is None:

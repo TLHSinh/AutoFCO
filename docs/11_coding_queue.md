@@ -2,9 +2,9 @@
 
 ## 1. Current Milestone
 
-Current milestone: mock-first workflow foundation.
+Current milestone: mock-mode UI foundation.
 
-This milestone may add generic workflow data/state foundations, mock workflows, and a mock-first workflow coordinator behind tests. It must not add real click automation, real BUY/SELL automation, production workflow execution, popup detection, or template matching.
+This milestone may add PySide6 UI panels that configure and observe mock workflows. It must not add real click automation, real BUY/SELL automation, production workflow execution, popup detection, template matching, OCR calls, or screenshot capture.
 
 ## 2. Ticket Status Table
 
@@ -47,7 +47,8 @@ This milestone may add generic workflow data/state foundations, mock workflows, 
 | T-054 Sell Workflow Mock                   | DONE    | Mock-only SELL workflow with fake min-price/source submission tests complete. |
 | T-055 Workflow Engine                      | DONE    | Mock-first workflow coordinator for BUY/SELL mocks implemented and tested. |
 | T-060 Main Window                          | DONE    | Mock-mode PySide6 main window implemented with UI tests.             |
-| T-061 onward UI/Production                 | TODO    | Continue with mock-mode UI panels before production automation.      |
+| T-061 Config Panel                         | DONE    | Mock-mode configuration panel implemented and integrated into main window. |
+| T-062 onward UI/Production                 | TODO    | Continue with mock-mode UI panels before production automation.      |
 
 ## 3. Completed Tickets
 
@@ -88,11 +89,12 @@ Completed foundation tickets:
 - `T-054`
 - `T-055`
 - `T-060`
+- `T-061`
 
 Current verification:
 
-- `git status`: T-060 implementation files modified/created.
-- `python scripts/run_tests.py`: 315 tests ran successfully, with 11 skipped because PySide6 is not installed locally.
+- `git status`: T-061 implementation files modified/created.
+- `python scripts/run_tests.py`: 328 tests ran successfully.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
 
@@ -102,7 +104,7 @@ Recommended safe order:
 
 1. Review and approve the next milestone before vision/template or safety work.
 2. `T-038 Template Matcher` remains blocked until template assets are real and approved.
-3. Continue with `T-061 Config Panel`, while `T-038 Template Matcher` remains blocked.
+3. Continue with `T-062 Control Buttons`, while `T-038 Template Matcher` remains blocked.
 
 Do not begin `T-038` or later vision/automation work without a dedicated ticket request and mock-first plan.
 
@@ -235,6 +237,13 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 
 - Modify `src/fc_auto/ui/main_window.py`.
 - Add `tests/unit/test_main_window.py`.
+- Update `docs/11_coding_queue.md`.
+
+`T-061 Config Panel`:
+
+- Add `src/fc_auto/ui/config_panel.py`.
+- Modify `src/fc_auto/ui/main_window.py`.
+- Add `tests/unit/test_config_panel.py`.
 - Update `docs/11_coding_queue.md`.
 
 ## 6. Tests Required Per Next Ticket
@@ -432,7 +441,16 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Mock/dry-run mode indicator is covered when PySide6 is installed.
 - Workflow type, row position, max retry, Start Mock, Stop, BUY result, SELL result, and validation behavior are covered when PySide6 is installed.
 - Source-safety test verifies no real mouse, keyboard, OCR, capture, template, popup, or action-executor dependencies are used.
-- In the current local environment, PySide6-dependent tests are skipped because PySide6 is not installed.
+
+`T-061` tests:
+
+- Config panel instantiation is covered when PySide6 is installed.
+- Mock/dry-run mode indicator is covered.
+- BUY/SELL selection, row position, reset expressions, max retry, retry interval, quantity, and speed mode inputs are covered.
+- Config collection into `ConfigPanelValues` and dictionary serialization is covered.
+- Invalid row, max retry, and reset expression validation are covered.
+- Main window reads config panel values.
+- Source-safety test verifies no real mouse, keyboard, OCR, capture, template, popup, or action-executor dependencies are used.
 
 ## 7. Commands To Run After Each Ticket
 
