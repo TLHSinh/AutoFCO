@@ -128,6 +128,17 @@ class MainWindowTests(unittest.TestCase):
         self.assertIn("stopped", window.status_label.text().lower())
         self.assertFalse(window.stop_button.isEnabled())
 
+    def test_reset_button_clears_status_safely(self) -> None:
+        window = self.make_window()
+        window.result_summary.setPlainText("old result")
+        window.history_list.addItem("old transition")
+
+        window._on_reset_mock()
+
+        self.assertIn("Ready", window.status_label.text())
+        self.assertIn("No mock workflow", window.result_summary.toPlainText())
+        self.assertEqual(window.history_list.count(), 0)
+
     def test_invalid_row_position_is_rejected(self) -> None:
         fake_engine = FakeWorkflowEngine(make_result(ActionType.BUY))
         window = main_window_module.MainWindow(workflow_engine=fake_engine)

@@ -48,7 +48,8 @@ This milestone may add PySide6 UI panels that configure and observe mock workflo
 | T-055 Workflow Engine                      | DONE    | Mock-first workflow coordinator for BUY/SELL mocks implemented and tested. |
 | T-060 Main Window                          | DONE    | Mock-mode PySide6 main window implemented with UI tests.             |
 | T-061 Config Panel                         | DONE    | Mock-mode configuration panel implemented and integrated into main window. |
-| T-062 onward UI/Production                 | TODO    | Continue with mock-mode UI panels before production automation.      |
+| T-062 Control Buttons                      | DONE    | Mock-mode control panel implemented with start/pause/resume/stop/emergency/reset tests. |
+| T-063 onward UI/Production                 | TODO    | Continue with mock-mode UI panels before production automation.      |
 
 ## 3. Completed Tickets
 
@@ -90,11 +91,12 @@ Completed foundation tickets:
 - `T-055`
 - `T-060`
 - `T-061`
+- `T-062`
 
 Current verification:
 
-- `git status`: T-061 implementation files modified/created.
-- `python scripts/run_tests.py`: 328 tests ran successfully.
+- `git status`: T-062 implementation files modified/created.
+- `python scripts/run_tests.py`: 344 tests ran successfully.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
 
@@ -104,7 +106,7 @@ Recommended safe order:
 
 1. Review and approve the next milestone before vision/template or safety work.
 2. `T-038 Template Matcher` remains blocked until template assets are real and approved.
-3. Continue with `T-062 Control Buttons`, while `T-038 Template Matcher` remains blocked.
+3. Continue with `T-063 Log Panel`, while `T-038 Template Matcher` remains blocked.
 
 Do not begin `T-038` or later vision/automation work without a dedicated ticket request and mock-first plan.
 
@@ -244,6 +246,14 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Add `src/fc_auto/ui/config_panel.py`.
 - Modify `src/fc_auto/ui/main_window.py`.
 - Add `tests/unit/test_config_panel.py`.
+- Update `docs/11_coding_queue.md`.
+
+`T-062 Control Buttons`:
+
+- Add `src/fc_auto/ui/control_panel.py`.
+- Modify `src/fc_auto/ui/main_window.py`.
+- Update `tests/unit/test_main_window.py`.
+- Add `tests/unit/test_control_panel.py`.
 - Update `docs/11_coding_queue.md`.
 
 ## 6. Tests Required Per Next Ticket
@@ -450,6 +460,15 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Config collection into `ConfigPanelValues` and dictionary serialization is covered.
 - Invalid row, max retry, and reset expression validation are covered.
 - Main window reads config panel values.
+- Source-safety test verifies no real mouse, keyboard, OCR, capture, template, popup, or action-executor dependencies are used.
+
+`T-062` tests:
+
+- Control panel instantiation and mock/dry-run mode indicator are covered.
+- Start Mock uses the injected mock workflow engine through the main window.
+- Pause, resume, stop, emergency stop, and reset update mock UI state.
+- Idle, running, paused, stopped, and emergency-stopped button states are covered.
+- Main window exposes and integrates the control panel.
 - Source-safety test verifies no real mouse, keyboard, OCR, capture, template, popup, or action-executor dependencies are used.
 
 ## 7. Commands To Run After Each Ticket

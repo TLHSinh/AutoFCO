@@ -5,29 +5,19 @@ from typing import Any
 from fc_auto.automation.safety_controller import SafetyController
 from fc_auto.domain.enums import ActionType
 from fc_auto.ui.config_panel import ConfigPanel, ConfigPanelValues
+from fc_auto.ui.control_panel import ControlPanel
 from fc_auto.workflow.workflow_context import WorkflowContext
 from fc_auto.workflow.workflow_engine import WorkflowEngine, WorkflowEngineResult
 
 try:  # pragma: no cover - exercised in environments with PySide6 installed.
-    from PySide6.QtWidgets import (
-        QHBoxLayout,
-        QLabel,
-        QListWidget,
-        QMainWindow,
-        QPushButton,
-        QTextEdit,
-        QVBoxLayout,
-        QWidget,
-    )
+    from PySide6.QtWidgets import QLabel, QListWidget, QMainWindow, QTextEdit, QVBoxLayout, QWidget
 
     PYSIDE_AVAILABLE = True
     _PYSIDE_IMPORT_ERROR: ModuleNotFoundError | None = None
 except ModuleNotFoundError as exc:  # pragma: no cover - environment dependent.
-    QHBoxLayout = object  # type: ignore[assignment]
     QLabel = object  # type: ignore[assignment]
     QListWidget = object  # type: ignore[assignment]
     QMainWindow = object  # type: ignore[assignment]
-    QPushButton = object  # type: ignore[assignment]
     QTextEdit = object  # type: ignore[assignment]
     QVBoxLayout = object  # type: ignore[assignment]
     QWidget = object  # type: ignore[assignment]
@@ -90,7 +80,7 @@ if PYSIDE_AVAILABLE:
             self.last_result: WorkflowEngineResult | None = None
 
             self.setWindowTitle("FC Auto Desktop Automation")
-            self.setMinimumSize(760, 640)
+            self.setMinimumSize(760, 680)
             self._build_ui()
             self._connect_signals()
             self._set_idle_state()
@@ -129,12 +119,14 @@ if PYSIDE_AVAILABLE:
             self.speed_mode_combo = self.config_panel.speed_mode_combo
             root_layout.addWidget(self.config_panel)
 
-            button_layout = QHBoxLayout()
-            self.start_button = QPushButton("Start Mock")
-            self.stop_button = QPushButton("Stop")
-            button_layout.addWidget(self.start_button)
-            button_layout.addWidget(self.stop_button)
-            root_layout.addLayout(button_layout)
+            self.control_panel = ControlPanel()
+            self.start_button = self.control_panel.start_button
+            self.pause_button = self.control_panel.pause_button
+            self.resume_button = self.control_panel.resume_button
+            self.stop_button = self.control_panel.stop_button
+            self.emergency_stop_button = self.control_panel.emergency_stop_button
+            self.reset_button = self.control_panel.reset_button
+            root_layout.addWidget(self.control_panel)
 
             self.status_label = QLabel("Ready for mock workflow.")
             self.status_label.setObjectName("statusLabel")
@@ -154,7 +146,11 @@ if PYSIDE_AVAILABLE:
 
         def _connect_signals(self) -> None:
             self.start_button.clicked.connect(self._on_start_mock)
+            self.pause_button.clicked.connect(self._on_pause_mock)
+            self.resume_button.clicked.connect(self._on_resume_mock)
             self.stop_button.clicked.connect(self._on_stop_mock)
+            self.emergency_stop_button.clicked.connect(self._on_emergency_stop_mock)
+            self.reset_button.clicked.connect(self._on_reset_mock)
 
         def _on_start_mock(self) -> None:
             try:
@@ -165,8 +161,7 @@ if PYSIDE_AVAILABLE:
 
             self.safety_controller.mark_running(metadata={"mode": "mock"})
             self.status_label.setText("Running mock workflow...")
-            self.start_button.setEnabled(False)
-            self.stop_button.setEnabled(True)
+            self.control_panel.set_running()
             self.result_summary.clear()
             self.history_list.clear()
 
@@ -189,11 +184,33 @@ if PYSIDE_AVAILABLE:
             )
             self._display_result(result)
 
+        def _on_pause_mock(self) -> None:
+            self.safety_controller.pause(metadata={"source": "main_window"})
+            self.status_label.setText("Mock workflow paused.")
+            self.control_panel.set_paused()
+
+        def _on_resume_mock(self) -> None:
+            self.safety_controller.resume(metadata={"source": "main_window"})
+            self.status_label.setText("Mock workflow resumed.")
+            self.control_panel.set_running()
+
         def _on_stop_mock(self) -> None:
             self.safety_controller.stop(metadata={"source": "main_window"})
             self.status_label.setText("Mock workflow stopped by user.")
-            self.start_button.setEnabled(True)
-            self.stop_button.setEnabled(False)
+            self.control_panel.set_stopped()
+
+        def _on_emergency_stop_mock(self) -> None:
+            self.safety_controller.emergency_stop(metadata={"source": "main_window"})
+            self.status_label.setText("Emergency stopped in mock mode.")
+            self.control_panel.set_emergency_stopped()
+
+        def _on_reset_mock(self) -> None:
+            self.safety_controller.reset(metadata={"source": "main_window"})
+            self.last_result = None
+            self.status_label.setText("Ready for mock workflow.")
+            self.result_summary.setPlainText("No mock workflow has run yet.")
+            self.history_list.clear()
+            self.control_panel.set_idle()
 
         def _display_result(self, result: WorkflowEngineResult) -> None:
             self.last_result = result
@@ -201,8 +218,7 @@ if PYSIDE_AVAILABLE:
             self.status_label.setText(
                 f"Mock {result.action_type.value} finished: {result.status.value}"
             )
-            self.start_button.setEnabled(True)
-            self.stop_button.setEnabled(False)
+            self.control_panel.set_stopped()
             self.result_summary.setPlainText(
                 "\n".join(
                     (
@@ -222,13 +238,12 @@ if PYSIDE_AVAILABLE:
                 )
 
         def _set_idle_state(self) -> None:
-            self.stop_button.setEnabled(False)
+            self.control_panel.set_idle()
             self.result_summary.setPlainText("No mock workflow has run yet.")
 
         def _show_validation_error(self, message: str) -> None:
             self.status_label.setText(message)
-            self.start_button.setEnabled(True)
-            self.stop_button.setEnabled(False)
+            self.control_panel.set_idle()
 
         def _value_to_text(self, value: Any) -> str:
             if value is None:
