@@ -2,9 +2,9 @@
 
 ## 1. Current Milestone
 
-Current milestone: region-constrained template matcher foundation.
+Current milestone: UI detector scope decision.
 
-This milestone adds offline, region-constrained template matching against supplied images or image regions. It does not implement popup detection, OCR calls, screenshot capture, real click automation, real BUY/SELL automation, production workflow execution, image edits, cropping, asset generation, config/assets writes, or action execution.
+This milestone defines the mock-first UI detector scope for future region-constrained window-state detection. It does not implement UI detection, popup detection, OCR calls, screenshot capture, real click automation, real BUY/SELL automation, production workflow execution, image edits, cropping, asset generation, config/assets writes, or action execution.
 
 ## 2. Ticket Status Table
 
@@ -36,6 +36,7 @@ This milestone adds offline, region-constrained template matching against suppli
 | T-037 OCR Service                          | DONE    | Unified OCR service with primary/fallback routing and threshold tests complete. |
 | T-038 Template Matcher                     | DONE    | Offline region-constrained template matcher foundation implemented and tested. |
 | T-039 UI Detector                          | BLOCKED | Popup references are pending.                                        |
+| T-039A UI Detector Scope Decision          | DONE    | Window-state detection scope and region/template mapping documented and tested; popup detection remains future/out of scope. |
 | T-040 Mouse Controller                     | DONE    | Mock-first dry-run mouse abstraction implemented and tested.         |
 | T-041 Keyboard Controller                  | DONE    | Mock-first dry-run keyboard abstraction implemented and tested.      |
 | T-042 Hotkey Listener                      | DONE    | Mock-first dry-run hotkey listener abstraction implemented and tested. |
@@ -101,6 +102,7 @@ Completed foundation tickets:
 - `T-036`
 - `T-037`
 - `T-038`
+- `T-039A`
 - `T-040`
 - `T-041`
 - `T-042`
@@ -139,19 +141,19 @@ Completed foundation tickets:
 
 Current verification:
 
-- `git status`: T-038 template matcher files modified/created.
+- `git status`: T-039A UI detector scope files modified/created.
 - `python scripts/check_template_assets.py`: passed and reported required core template assets ready.
-- `python scripts/run_tests.py`: 638 tests ran successfully, 0 skipped reported.
+- `python scripts/run_tests.py`: 650 tests ran successfully, 0 skipped reported.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
-- PyInstaller executable build: not run for T-038; this ticket does not change packaging.
+- PyInstaller executable build: not run for T-039A; this ticket does not change packaging.
 
 ## 4. Next Recommended Tickets
 
 Recommended safe order:
 
 1. Review and approve the next milestone before any real automation integration.
-2. `T-039 UI Detector` remains blocked until popup/window reference scope is approved.
+2. `T-039 UI Detector` may proceed only as a region-constrained supplied-image window-state detector; popup detection remains blocked until popup references are approved.
 3. Continue only with a dedicated ticket request and mock-first plan.
 
 Do not begin `T-039` or later vision/automation work without a dedicated ticket request and mock-first plan.
