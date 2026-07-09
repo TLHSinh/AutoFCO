@@ -2,9 +2,9 @@
 
 ## 1. Current Milestone
 
-Current milestone: region-constrained supplied-image UI detector foundation.
+Current milestone: UI detection region/template alignment review.
 
-This milestone implements the mock/offline UI detector foundation for supplied images using region-constrained template matching and the approved window-state scope. It does not implement popup detection, OCR calls, screenshot capture, real click automation, real BUY/SELL automation, production workflow execution, image edits, cropping, asset generation, config/assets writes, or action execution.
+This milestone adds a read-only alignment report for supplied UI detection templates and configured regions. It does not implement popup detection, OCR calls, screenshot capture, real click automation, real BUY/SELL automation, production workflow execution, image edits, cropping, asset generation, config/assets writes, or action execution.
 
 ## 2. Ticket Status Table
 
@@ -72,6 +72,8 @@ This milestone implements the mock/offline UI detector foundation for supplied i
 | T-083 Template Asset Inventory             | DONE    | Read-only inventory reports clean template presence, missing core assets, optional assets, and readiness. |
 | T-083B Template Inventory Reality Alignment | DONE   | Popup templates are optional/future; readiness is based on observed core BUY/SELL button and window templates. |
 | T-083C Core Template Asset Readiness Check | DONE    | Read-only script reports required core template readiness, optional/future popups, unexpected files, and semantic button-context guidance. |
+| T-084 Offline UI Detection Smoke Tests     | DONE    | Read-only supplied-image diagnostic script and deterministic generated-image UI detector smoke tests implemented. |
+| T-085 UI Detection Alignment Review        | DONE    | Read-only alignment checker reports template/region fit, fallback recommendations, and diagnostic search-budget review items. |
 
 ## 3. Completed Tickets
 
@@ -139,23 +141,27 @@ Completed foundation tickets:
 - `T-083`
 - `T-083B`
 - `T-083C`
+- `T-084`
+- `T-085`
 
 Current verification:
 
-- `git status`: T-039 supplied-image detector files modified/created.
+- `git status`: T-085 UI detection alignment files modified/created.
 - `python scripts/check_template_assets.py`: passed and reported required core template assets ready.
-- `python scripts/run_tests.py`: 667 tests ran successfully, 0 skipped reported.
+- `python scripts/check_ui_detection.py`: passed and reported alignment findings plus supplied screenshot diagnostics without modifying assets.
+- `python scripts/run_tests.py`: 689 tests ran successfully, 0 skipped reported.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
-- PyInstaller executable build: not run for T-039; this ticket does not change packaging.
+- PyInstaller executable build: not run for T-085; this ticket does not change packaging.
 
 ## 4. Next Recommended Tickets
 
 Recommended safe order:
 
 1. Review and approve the next milestone before any real automation integration.
-2. Popup detection remains blocked until popup references are approved and a dedicated popup-scope ticket is requested.
-3. Continue only with a dedicated ticket request and mock-first plan.
+2. Review current UI detection alignment output; fallback recommendations and large-search review items should be resolved or accepted before automation-facing vision behavior.
+3. Popup detection remains blocked until popup references are approved and a dedicated popup-scope ticket is requested.
+4. Continue only with a dedicated ticket request and mock-first plan.
 
 Do not begin popup detection or later vision/automation work without a dedicated ticket request and mock-first plan.
 

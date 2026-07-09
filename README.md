@@ -37,6 +37,16 @@ Before packaging or handoff, follow `docs/12_release_checklist.md`. It covers mo
 
 Before any future template-matching work, follow `docs/13_template_asset_preparation.md`. `T-038 Template Matcher` remains blocked until real template assets are manually collected, reviewed, and approved.
 
+## Offline UI Detection Diagnostic
+
+To run the read-only supplied-image UI detection smoke diagnostic:
+
+```bash
+python scripts/check_ui_detection.py
+```
+
+This diagnostic uses existing templates, region config, and supplied screenshots only. Annotated screenshot results are informational because labels and borders can interfere with matching.
+
 ## Safety
 
 Before any real automation is enabled, the project must pass mock BUY and SELL workflows, emergency stop checks, focus guard checks, region guard checks, and user-confirmed calibration.

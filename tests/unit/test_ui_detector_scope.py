@@ -52,7 +52,7 @@ class UiDetectorScopeTests(unittest.TestCase):
 
     def test_required_search_regions_are_referenced(self) -> None:
         self.assertEqual(
-            {"R04", "R05", "B01", "B05", "B06", "S01", "S05", "S06"},
+            {"R01", "R04", "R05", "B01", "B05", "B06", "S01", "S05", "S06"},
             set(required_region_ids()),
         )
 
@@ -69,6 +69,8 @@ class UiDetectorScopeTests(unittest.TestCase):
                 self.assertTrue(target.search_region_ids)
 
     def test_confirm_and_cancel_buttons_have_parent_region_fallbacks(self) -> None:
+        self.assertEqual(("R01",), detection_target_by_id("buy_open_button").fallback_region_ids)
+        self.assertEqual(("R01",), detection_target_by_id("sell_open_button").fallback_region_ids)
         self.assertEqual(("B01",), detection_target_by_id("buy_confirm_button").fallback_region_ids)
         self.assertEqual(("B01",), detection_target_by_id("buy_cancel_button").fallback_region_ids)
         self.assertEqual(("S01",), detection_target_by_id("sell_confirm_button").fallback_region_ids)
@@ -127,7 +129,7 @@ class UiDetectorScopeTests(unittest.TestCase):
         for filename in required_template_filenames():
             with self.subTest(filename=filename):
                 self.assertIn(filename, doc_text)
-        for region_id in ("R04", "R05", "B01", "B05", "B06", "S01", "S05", "S06"):
+        for region_id in ("R01", "R04", "R05", "B01", "B05", "B06", "S01", "S05", "S06"):
             with self.subTest(region_id=region_id):
                 self.assertIn(region_id, doc_text)
 
