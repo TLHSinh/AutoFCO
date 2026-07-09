@@ -2,9 +2,9 @@
 
 ## 1. Current Milestone
 
-Current milestone: UI detection diagnostic performance and search-budget review.
+Current milestone: UI detection ROI/search-region strategy.
 
-This milestone adds read-only search-budget reporting for supplied UI detection templates and configured regions. It does not implement popup detection, OCR calls, screenshot capture, real click automation, real BUY/SELL automation, production workflow execution, image edits, cropping, asset generation, config/assets writes, or action execution.
+This milestone adds read-only ROI strategy reporting for supplied UI detection templates and configured regions. It does not implement popup detection, OCR calls, screenshot capture, real click automation, real BUY/SELL automation, production workflow execution, image edits, cropping, asset generation, config/assets writes, or action execution.
 
 ## 2. Ticket Status Table
 
@@ -75,6 +75,7 @@ This milestone adds read-only search-budget reporting for supplied UI detection 
 | T-084 Offline UI Detection Smoke Tests     | DONE    | Read-only supplied-image diagnostic script and deterministic generated-image UI detector smoke tests implemented. |
 | T-085 UI Detection Alignment Review        | DONE    | Read-only alignment checker reports template/region fit, fallback recommendations, and diagnostic search-budget review items. |
 | T-086 UI Detection Budget Review           | DONE    | Read-only budget checker estimates region-constrained search cost and reports within/near/over/skipped/review statuses. |
+| T-087 UI Detection ROI Strategy            | DONE    | Read-only ROI checker classifies targets as automation-ready, diagnostic-only, fallback-required, needs-review, or not-ready. |
 
 ## 3. Completed Tickets
 
@@ -145,23 +146,24 @@ Completed foundation tickets:
 - `T-084`
 - `T-085`
 - `T-086`
+- `T-087`
 
 Current verification:
 
-- `git status`: T-086 UI detection budget files modified/created.
+- `git status`: T-087 UI detection ROI files modified/created.
 - `python scripts/check_template_assets.py`: passed and reported required core template assets ready.
-- `python scripts/check_ui_detection.py`: passed and reported alignment findings, search-budget findings, and supplied screenshot diagnostics without modifying assets.
-- `python scripts/run_tests.py`: 701 tests ran successfully, 0 skipped reported.
+- `python scripts/check_ui_detection.py`: passed and reported alignment findings, search-budget findings, ROI strategy findings, and supplied screenshot diagnostics without modifying assets.
+- `python scripts/run_tests.py`: 713 tests ran successfully, 0 skipped reported.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
-- PyInstaller executable build: not run for T-086; this ticket does not change packaging.
+- PyInstaller executable build: not run for T-087; this ticket does not change packaging.
 
 ## 4. Next Recommended Tickets
 
 Recommended safe order:
 
 1. Review and approve the next milestone before any real automation integration.
-2. Review current UI detection alignment and budget output; skipped-by-budget and review-needed targets should be resolved or accepted before automation-facing vision behavior.
+2. Review current UI detection alignment, budget, and ROI output; diagnostic-only, fallback-required, and needs-review targets should be resolved or explicitly accepted before automation-facing vision behavior.
 3. Popup detection remains blocked until popup references are approved and a dedicated popup-scope ticket is requested.
 4. Continue only with a dedicated ticket request and mock-first plan.
 

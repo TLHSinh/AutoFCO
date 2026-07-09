@@ -24,6 +24,10 @@ from fc_auto.vision.ui_detection_budget import (
     UiDetectionBudgetReport,
     UiDetectionBudgetChecker,
 )
+from fc_auto.vision.ui_detection_roi import (
+    UiDetectionRoiReport,
+    UiDetectionRoiChecker,
+)
 from fc_auto.vision.ui_detector import UIDetector
 
 
@@ -118,6 +122,15 @@ def run_diagnostics(
         skip_over_budget=True,
     ).check(region_guard, alignment_report=alignment_report)
     lines.extend(_render_budget_report(budget_report))
+    roi_report = UiDetectionRoiChecker(
+        template_base_dir=template_dir,
+        budget_limit=max_search_positions,
+    ).check(
+        region_guard,
+        alignment_report=alignment_report,
+        budget_report=budget_report,
+    )
+    lines.extend(_render_roi_report(roi_report))
 
     detector = UIDetector(
         matcher=TemplateMatcher(template_base_dir=template_dir, default_threshold=threshold)
@@ -194,6 +207,29 @@ def _render_budget_report(report: UiDetectionBudgetReport) -> list[str]:
             f"{result.budget_status}{skip_note} template={template_dimensions} "
             f"region={region} region_size={region_dimensions} "
             f"cost={cost}/{result.budget_limit} - {result.recommendation}"
+        )
+    return lines
+
+
+def _render_roi_report(report: UiDetectionRoiReport) -> list[str]:
+    lines = [
+        "",
+        "ROI Strategy Review:",
+        f"  automation ready: {'YES' if report.automation_ready else 'NO'}",
+    ]
+    for status, count in sorted(report.status_counts().items()):
+        lines.append(f"  {status}: {count}")
+    for result in report.results:
+        selected = result.selected_region_id or "-"
+        fallback = result.fallback_region_id or "-"
+        readiness = "ready" if result.automation_ready else "not-ready"
+        lines.append(
+            "  "
+            f"{result.target_id}/{result.template_filename}: "
+            f"{result.roi_status} {readiness} primary={result.primary_region_id} "
+            f"selected={selected} fallback={fallback} "
+            f"alignment={result.alignment_status} budget={result.budget_status} - "
+            f"{result.recommendation}"
         )
     return lines
 

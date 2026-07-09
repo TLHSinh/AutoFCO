@@ -86,6 +86,28 @@ Budget statuses are diagnostic-only:
 
 Large BUY/SELL window targets may remain `review_needed` even when they are region-constrained. Future optimization should prefer tighter supplied regions or a documented downsample strategy, not global whole-screen matching.
 
+## ROI Strategy Rules
+
+`T-087` adds a read-only ROI strategy report for offline diagnostics. The ROI report combines template readiness, alignment status, and search-budget status into an explicit readiness decision for each supported non-popup target.
+
+ROI statuses are:
+
+- `automation_ready_roi`: the selected region is constrained, alignment is acceptable, and the search cost is `within_budget` or `near_budget`.
+- `fallback_roi_required`: an explicit fallback region can contain the template, but that fallback has not been accepted as automation-facing ROI.
+- `diagnostic_only_roi`: the target can remain useful for offline diagnostics but is skipped by the diagnostic budget or relies on a large fallback search.
+- `needs_manual_review`: the target, commonly a large window search, needs a tighter supplied region, manual acceptance, or a future downsample strategy before automation-facing use.
+- `not_ready`: no usable constrained region or aligned budget result exists.
+
+Before any automation-facing vision behavior, a target should only be treated as ready when the ROI report marks it as `automation_ready_roi`. Fallback parent regions are not automatically production-ready; they must be explicitly accepted after review or replaced by tighter calibrated regions/templates.
+
+Current ROI guidance for the supplied assets:
+
+- `buy_confirm_button` is the only current target with a small within-budget ROI.
+- `buy_window` and `sell_window` remain `needs_manual_review` because their region-constrained searches are still large.
+- Open-button and cancel/SELL-confirm detections that require parent fallback regions remain diagnostic-only until tighter ROIs are available or explicitly accepted.
+
+Do not use global whole-screen matching as the default way to make a target ready.
+
 ## Future T-039 Boundary
 
 A future `T-039 UI Detector` may:
