@@ -7,16 +7,16 @@ from fc_auto.domain.enums import ActionType
 from fc_auto.ui.config_panel import ConfigPanel, ConfigPanelValues
 from fc_auto.ui.control_panel import ControlPanel
 from fc_auto.ui.log_panel import LogPanel
+from fc_auto.ui.status_panel import StatusPanel
 from fc_auto.workflow.workflow_context import WorkflowContext
 from fc_auto.workflow.workflow_engine import WorkflowEngine, WorkflowEngineResult
 
 try:  # pragma: no cover - exercised in environments with PySide6 installed.
-    from PySide6.QtWidgets import QLabel, QMainWindow, QVBoxLayout, QWidget
+    from PySide6.QtWidgets import QMainWindow, QVBoxLayout, QWidget
 
     PYSIDE_AVAILABLE = True
     _PYSIDE_IMPORT_ERROR: ModuleNotFoundError | None = None
 except ModuleNotFoundError as exc:  # pragma: no cover - environment dependent.
-    QLabel = object  # type: ignore[assignment]
     QMainWindow = object  # type: ignore[assignment]
     QVBoxLayout = object  # type: ignore[assignment]
     QWidget = object  # type: ignore[assignment]
@@ -127,9 +127,9 @@ if PYSIDE_AVAILABLE:
             self.reset_button = self.control_panel.reset_button
             root_layout.addWidget(self.control_panel)
 
-            self.status_label = QLabel("Ready for mock workflow.")
-            self.status_label.setObjectName("statusLabel")
-            root_layout.addWidget(self.status_label)
+            self.status_panel = StatusPanel()
+            self.status_label = self.status_panel.status_label
+            root_layout.addWidget(self.status_panel)
 
             self.log_panel = LogPanel()
             self.result_summary = self.log_panel.result_summary
@@ -155,7 +155,11 @@ if PYSIDE_AVAILABLE:
                 return
 
             self.safety_controller.mark_running(metadata={"mode": "mock"})
-            self.status_label.setText("Running mock workflow...")
+            self.status_panel.set_running(
+                workflow_type=user_input.action_type.value,
+                max_retry=user_input.max_retry,
+                safety_state=self.safety_controller.state,
+            )
             self.control_panel.set_running()
             self.log_panel.clear_logs()
             self.log_panel.append_event(f"Mock {user_input.action_type.value} workflow started.")
@@ -181,50 +185,58 @@ if PYSIDE_AVAILABLE:
 
         def _on_pause_mock(self) -> None:
             self.safety_controller.pause(metadata={"source": "main_window"})
-            self.status_label.setText("Mock workflow paused.")
+            self.status_panel.set_paused(safety_state=self.safety_controller.state)
             self.log_panel.append_event("Mock workflow paused.")
             self.control_panel.set_paused()
 
         def _on_resume_mock(self) -> None:
             self.safety_controller.resume(metadata={"source": "main_window"})
-            self.status_label.setText("Mock workflow resumed.")
+            self.status_panel.set_resumed(safety_state=self.safety_controller.state)
             self.log_panel.append_event("Mock workflow resumed.")
             self.control_panel.set_running()
 
         def _on_stop_mock(self) -> None:
             self.safety_controller.stop(metadata={"source": "main_window"})
-            self.status_label.setText("Mock workflow stopped by user.")
+            self.status_panel.set_stopped(
+                stop_reason=self.safety_controller.stop_reason,
+                safety_state=self.safety_controller.state,
+            )
             self.log_panel.append_event("Mock workflow stopped by user.")
             self.control_panel.set_stopped()
 
         def _on_emergency_stop_mock(self) -> None:
             self.safety_controller.emergency_stop(metadata={"source": "main_window"})
-            self.status_label.setText("Emergency stopped in mock mode.")
+            self.status_panel.set_emergency_stopped(safety_state=self.safety_controller.state)
             self.log_panel.append_event("Emergency stopped in mock mode.")
             self.control_panel.set_emergency_stopped()
 
         def _on_reset_mock(self) -> None:
             self.safety_controller.reset(metadata={"source": "main_window"})
             self.last_result = None
-            self.status_label.setText("Ready for mock workflow.")
+            self.status_panel.set_idle()
             self.log_panel.set_idle()
             self.control_panel.set_idle()
 
         def _display_result(self, result: WorkflowEngineResult) -> None:
             self.last_result = result
             self.safety_controller.reset(metadata={"last_status": result.status.value})
-            self.status_label.setText(
-                f"Mock {result.action_type.value} finished: {result.status.value}"
+            self.status_panel.display_result(
+                result,
+                max_retry=self.max_retry(),
+                safety_state=self.safety_controller.state,
             )
             self.control_panel.set_stopped()
             self.log_panel.display_result(result)
 
         def _set_idle_state(self) -> None:
+            self.status_panel.set_idle()
             self.control_panel.set_idle()
             self.log_panel.set_idle()
 
         def _show_validation_error(self, message: str) -> None:
-            self.status_label.setText(message)
+            self.status_panel.summary_value.setText(message)
+            self.status_panel.last_error_value.setText(message)
+            self.status_panel.workflow_state_value.setText("VALIDATION_ERROR")
             self.log_panel.append_event(f"Validation error: {message}")
             self.control_panel.set_idle()
 
