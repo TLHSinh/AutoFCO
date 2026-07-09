@@ -34,7 +34,7 @@ This milestone inventories manually prepared clean template assets in read-only 
 | T-035 PaddleOCR Engine                     | DONE    | Mock-first PaddleOCR wrapper with lazy import and fake-backend tests complete. |
 | T-036 Tesseract Fallback Engine            | DONE    | Mock-first Tesseract wrapper with lazy import and fake-backend tests complete. |
 | T-037 OCR Service                          | DONE    | Unified OCR service with primary/fallback routing and threshold tests complete. |
-| T-038 Template Matcher                     | BLOCKED | Template inventory is incomplete; required core templates are missing or invalid. |
+| T-038 Template Matcher                     | READY   | Required core template readiness check passes; implement only in a dedicated T-038 ticket. |
 | T-039 UI Detector                          | BLOCKED | Popup references are pending.                                        |
 | T-040 Mouse Controller                     | DONE    | Mock-first dry-run mouse abstraction implemented and tested.         |
 | T-041 Keyboard Controller                  | DONE    | Mock-first dry-run keyboard abstraction implemented and tested.      |
@@ -70,6 +70,7 @@ This milestone inventories manually prepared clean template assets in read-only 
 | T-082 Annotated Screenshot Asset Registry  | DONE    | Read-only registry validates required annotated screenshots and related region codes without modifying assets. |
 | T-083 Template Asset Inventory             | DONE    | Read-only inventory reports clean template presence, missing core assets, optional assets, and readiness. |
 | T-083B Template Inventory Reality Alignment | DONE   | Popup templates are optional/future; readiness is based on observed core BUY/SELL button and window templates. |
+| T-083C Core Template Asset Readiness Check | DONE    | Read-only script reports required core template readiness, optional/future popups, unexpected files, and semantic button-context guidance. |
 
 ## 3. Completed Tickets
 
@@ -133,21 +134,23 @@ Completed foundation tickets:
 - `T-082`
 - `T-083`
 - `T-083B`
+- `T-083C`
 
 Current verification:
 
-- `git status`: T-083B template inventory reality-alignment files modified.
-- `python scripts/run_tests.py`: 610 tests ran successfully, 0 skipped reported.
+- `git status`: T-083C template readiness check files modified/created.
+- `python scripts/run_tests.py`: 620 tests ran successfully, 0 skipped reported.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
-- PyInstaller executable build: not run for T-083B; this ticket does not change packaging.
+- `python scripts/check_template_assets.py`: passed and reported required core template assets ready.
+- PyInstaller executable build: not run for T-083C; this ticket does not change packaging.
 
 ## 4. Next Recommended Tickets
 
 Recommended safe order:
 
 1. Review and approve the next milestone before any real automation integration.
-2. `T-038 Template Matcher` remains blocked until the corrected required core template inventory reports ready.
+2. `T-038 Template Matcher` is ready to implement in a dedicated mock-first ticket.
 3. Continue only with a dedicated ticket request and mock-first plan.
 
 Do not begin `T-038` or later vision/automation work without a dedicated ticket request and mock-first plan.
@@ -457,6 +460,13 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Add `src/fc_auto/assets/template_asset_inventory.py`.
 - Add `tests/unit/test_template_asset_inventory.py`.
 - Add `tests/integration/test_template_asset_inventory_integration.py`.
+- Update `docs/11_coding_queue.md`.
+
+`T-083C Core Template Asset Readiness Check`:
+
+- Add `scripts/check_template_assets.py`.
+- Add `tests/unit/test_template_asset_readiness_check.py`.
+- Update `docs/13_template_asset_preparation.md`.
 - Update `docs/11_coding_queue.md`.
 
 ## 6. Tests Required Per Next Ticket
@@ -887,6 +897,17 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Docs clarify that `sell_confirm_button.png` may be the button labeled `Bán`.
 - Report serialization is stable.
 - Integration test checks `assets/templates/fc_online/` read-only and reports current readiness without modifying files.
+- Source-safety tests verify no real automation, OCR, capture, template matching, popup, or anti-cheat dependency is introduced.
+
+`T-083C` tests:
+
+- Readiness is true when all eight required core templates exist and are non-empty.
+- Readiness is false when one required core template is missing.
+- Readiness is false when one required core template is empty.
+- Optional/future popup templates do not block readiness.
+- Visually identical semantic button templates are allowed.
+- Check script output includes readiness status and missing required files.
+- Docs clarify identical-looking buttons with different semantic roles.
 - Source-safety tests verify no real automation, OCR, capture, template matching, popup, or anti-cheat dependency is introduced.
 
 ## 7. Commands To Run After Each Ticket

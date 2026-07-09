@@ -48,6 +48,8 @@ SELL dialog templates:
 
 Use `sell_confirm_button.png` for the SELL confirmation control even when the visible FC Online button text is only `Bán`. The template image does not need to contain `Bán cầu thủ`.
 
+Some templates can look visually identical while representing different semantic actions. For example, `sell_button.png` opens the SELL window from the favorite/list page, while `sell_confirm_button.png` confirms the sell order inside the SELL window. Likewise, `buy_button.png` and `buy_confirm_button.png` can share visible text. Semantic meaning comes from filename and expected region/window context, so visually identical button crops are allowed when they are saved under the correct semantic filenames.
+
 Optional/future popup templates:
 
 - `success_popup.png`
