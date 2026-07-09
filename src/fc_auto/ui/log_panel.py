@@ -1,8 +1,13 @@
 from __future__ import annotations
 
-from typing import Any
+from pathlib import Path
+from typing import Any, TYPE_CHECKING
 
+from fc_auto.logging_system.log_exporter import LogExporter
 from fc_auto.workflow.workflow_engine import WorkflowEngineResult
+
+if TYPE_CHECKING:
+    from fc_auto.logging_system.error_reporter import ErrorReport
 
 try:  # pragma: no cover - exercised in environments with PySide6 installed.
     from PySide6.QtCore import Qt
@@ -34,6 +39,9 @@ if PYSIDE_AVAILABLE:
     class LogPanel(QGroupBox):  # type: ignore[misc]
         def __init__(self) -> None:
             super().__init__("Mock Logs")
+            self.log_exporter = LogExporter()
+            self.latest_result: WorkflowEngineResult | None = None
+            self.latest_export_path: Path | None = None
             self._build_ui()
             self.set_idle()
 
@@ -49,12 +57,16 @@ if PYSIDE_AVAILABLE:
             self.event_log.clear()
             self.history_list.clear()
             self.result_summary.clear()
+            self.latest_result = None
+            self.latest_export_path = None
+            self.export_status_label.clear()
 
         def set_idle(self) -> None:
             self.clear_logs()
             self.result_summary.setPlainText("No mock workflow has run yet.")
 
         def display_result(self, result: WorkflowEngineResult) -> None:
+            self.latest_result = result
             self.result_summary.setPlainText(self._format_result_summary(result))
             self.history_list.clear()
             for transition in result.state_history:
@@ -65,6 +77,37 @@ if PYSIDE_AVAILABLE:
                 self.append_event(str(event))
             if not result.success:
                 self.append_event(f"Mock workflow did not succeed: {self._value_to_text(result.reason)}")
+
+        def export_logs_to(
+            self,
+            output_dir: str | Path,
+            *,
+            format: str = "json",
+            error_report: "ErrorReport | None" = None,
+            metadata: dict[str, Any] | None = None,
+        ) -> Path:
+            export_metadata = {"source": "log_panel", **(metadata or {})}
+            if format == "json":
+                path = self.log_exporter.export_json(
+                    self._collect_log_entries(),
+                    output_dir,
+                    workflow_result=self.latest_result,
+                    error_report=error_report,
+                    metadata=export_metadata,
+                )
+            elif format == "text":
+                path = self.log_exporter.export_text(
+                    self._collect_log_entries(),
+                    output_dir,
+                    workflow_result=self.latest_result,
+                    error_report=error_report,
+                    metadata=export_metadata,
+                )
+            else:
+                raise ValueError("Export format must be 'json' or 'text'.")
+            self.latest_export_path = path
+            self.export_status_label.setText(f"Exported: {path}")
+            return path
 
         def _build_ui(self) -> None:
             root_layout = QVBoxLayout(self)
@@ -93,6 +136,14 @@ if PYSIDE_AVAILABLE:
             root_layout.addWidget(self.clear_button)
             self.clear_button.clicked.connect(self.clear_logs)
 
+            self.export_button = QPushButton("Export Logs")
+            root_layout.addWidget(self.export_button)
+            self.export_button.clicked.connect(self._on_export_logs)
+
+            self.export_status_label = QLabel("")
+            self.export_status_label.setWordWrap(True)
+            root_layout.addWidget(self.export_status_label)
+
         def _format_result_summary(self, result: WorkflowEngineResult) -> str:
             lines = [
                 f"Action: {result.action_type.value}",
@@ -113,6 +164,22 @@ if PYSIDE_AVAILABLE:
             if hasattr(value, "value"):
                 return str(value.value)
             return str(value)
+
+        def _collect_log_entries(self) -> list[str]:
+            entries = [
+                line.strip()
+                for line in self.event_log.toPlainText().splitlines()
+                if line.strip()
+            ]
+            for index in range(self.history_list.count()):
+                entries.append(f"History: {self.history_list.item(index).text()}")
+            summary = self.result_summary.toPlainText().strip()
+            if summary:
+                entries.append(f"Summary: {summary}")
+            return entries
+
+        def _on_export_logs(self) -> None:
+            self.export_logs_to(Path("exports") / "logs", format="json")
 
 else:
 

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import inspect
+import json
 import os
+from tempfile import TemporaryDirectory
 import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -118,6 +120,37 @@ class LogPanelTests(unittest.TestCase):
         panel.set_idle()
 
         self.assertIn("No mock workflow", panel.result_summary.toPlainText())
+
+    def test_export_logs_button_is_available(self) -> None:
+        panel = self.make_panel()
+
+        self.assertEqual(panel.export_button.text(), "Export Logs")
+
+    def test_export_logs_to_temporary_directory(self) -> None:
+        panel = self.make_panel()
+        panel.append_event("Mock event")
+        panel.display_result(make_result(ActionType.BUY))
+
+        with TemporaryDirectory() as tmp:
+            path = panel.export_logs_to(tmp, format="json")
+
+            data = json.loads(path.read_text(encoding="utf-8"))
+            self.assertTrue(path.exists())
+            self.assertEqual(data["workflow_result"]["action_type"], "BUY")
+            self.assertIn("Mock event", data["logs"])
+            self.assertIn("source", data["metadata"])
+            self.assertEqual(panel.latest_export_path, path)
+            self.assertIn(str(path), panel.export_status_label.text())
+
+    def test_export_logs_to_text_format(self) -> None:
+        panel = self.make_panel()
+        panel.append_event("Mock event")
+
+        with TemporaryDirectory() as tmp:
+            path = panel.export_logs_to(tmp, format="text")
+
+            self.assertEqual(path.suffix, ".txt")
+            self.assertIn("Mock event", path.read_text(encoding="utf-8"))
 
 
 @unittest.skipUnless(PYSIDE_AVAILABLE, "PySide6 is not installed in this environment.")

@@ -56,7 +56,8 @@ This milestone verifies existing components working together through determinist
 | T-066 Mock UI Layout Stabilization         | DONE    | Main window reorganized into Run, Calibration, and Logs tabs with layout tests. |
 | T-070 Full Unit Test Suite Audit           | DONE    | Unit suite hardened with import-safety, placeholder-boundary, and UI skip-guard audit tests. |
 | T-071 Integration Test Suite               | DONE    | Mock-first integration flows cover workflow, OCR/price, automation safety, and UI wiring. |
-| T-072 onward Production Readiness          | TODO    | Continue only after dedicated approval for error export/release hardening. |
+| T-072 Error Reporting and Log Export       | DONE    | Local-only diagnostic export for mock logs, workflow results, and error reports implemented and tested. |
+| T-073 onward Release Hardening             | TODO    | Continue only after dedicated approval for packaging/release hardening. |
 
 ## 3. Completed Tickets
 
@@ -106,11 +107,12 @@ Completed foundation tickets:
 - `T-066`
 - `T-070`
 - `T-071`
+- `T-072`
 
 Current verification:
 
-- `git status`: T-034B price-parser correction plus T-071 integration-test files modified/created.
-- `python scripts/run_tests.py`: 406 tests ran successfully, 0 skipped reported.
+- `git status`: T-072 log-export files modified/created plus existing T-071 integration-test files.
+- `python scripts/run_tests.py`: 420 tests ran successfully, 0 skipped reported.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
 
@@ -120,7 +122,7 @@ Recommended safe order:
 
 1. Review and approve the next milestone before vision/template or safety work.
 2. `T-038 Template Matcher` remains blocked until template assets are real and approved.
-3. Continue with `T-072 Error Reporting and Log Export` only after dedicated approval, while `T-038 Template Matcher` remains blocked.
+3. Continue with `T-073 PyInstaller Build` only after dedicated approval, while `T-038 Template Matcher` remains blocked.
 
 Do not begin `T-038` or later vision/automation work without a dedicated ticket request and mock-first plan.
 
@@ -317,6 +319,16 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Add `tests/integration/test_ocr_price_integration.py`.
 - Add `tests/integration/test_automation_safety_integration.py`.
 - Add `tests/integration/test_ui_mock_integration.py`.
+- Update `docs/11_coding_queue.md`.
+
+`T-072 Error Reporting and Log Export`:
+
+- Add `src/fc_auto/logging_system/log_exporter.py`.
+- Modify `src/fc_auto/ui/log_panel.py`.
+- Modify `src/fc_auto/domain/errors.py`.
+- Add `tests/unit/test_log_exporter.py`.
+- Update `tests/unit/test_log_panel.py`.
+- Add `tests/integration/test_log_export_integration.py`.
 - Update `docs/11_coding_queue.md`.
 
 ## 6. Tests Required Per Next Ticket
@@ -601,6 +613,19 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - SafetyController and ActionExecutor coordinate with injected fake mouse/keyboard backends and block unsafe actions before backend calls.
 - MainWindow mock UI reads ConfigPanel values, calls an injected fake workflow engine, and updates StatusPanel and LogPanel.
 - UI integration tests skip gracefully when PySide6 is unavailable.
+
+`T-072` tests:
+
+- Text and JSON diagnostic exports write to temporary directories.
+- Workflow result summaries and error reports are included when provided.
+- Empty logs export gracefully.
+- Parent directories are created automatically.
+- Existing export files are not overwritten.
+- Write failures raise `LogExportError`.
+- Metadata is copied and not mutated.
+- LogPanel can export current mock logs/results through the exporter.
+- MainWindow mock logs can be exported through LogPanel in an integration test.
+- Source-safety tests verify no real automation, OCR, capture, template, or popup dependencies are introduced.
 
 ## 7. Commands To Run After Each Ticket
 

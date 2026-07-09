@@ -13,6 +13,10 @@ class ErrorReporterError(FcAutoError):
     """Raised when error reporting is configured incorrectly."""
 
 
+class LogExportError(FcAutoError):
+    """Raised when diagnostic logs or reports cannot be exported."""
+
+
 class MouseControllerError(FcAutoError):
     """Raised when a mouse action is invalid or cannot be executed."""
 
