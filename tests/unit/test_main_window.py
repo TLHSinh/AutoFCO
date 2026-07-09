@@ -73,7 +73,7 @@ class MainWindowTests(unittest.TestCase):
 
         tab_names = [window.tabs.tabText(index) for index in range(window.tabs.count())]
 
-        self.assertEqual(tab_names, ["Run", "Calibration", "Logs"])
+        self.assertEqual(tab_names, ["Run", "Plan Preview", "Calibration", "Logs"])
         self.assertGreaterEqual(window.minimumWidth(), 980)
         self.assertGreaterEqual(window.minimumHeight(), 720)
 
@@ -89,6 +89,11 @@ class MainWindowTests(unittest.TestCase):
 
         self.assertIs(window.calibration_panel.parent(), window.calibration_section)
         self.assertGreaterEqual(window.calibration_panel.region_table.minimumHeight(), 360)
+
+    def test_plan_preview_tab_contains_plan_preview_panel(self) -> None:
+        window = self.make_window()
+
+        self.assertIs(window.plan_preview_panel.parent(), window.plan_preview_section)
 
     def test_logs_tab_contains_log_panel(self) -> None:
         window = self.make_window()
@@ -129,6 +134,39 @@ class MainWindowTests(unittest.TestCase):
         self.assertEqual(len(fake_engine.calls), 1)
         self.assertEqual(fake_engine.calls[0]["context"].action_type, ActionType.BUY)
 
+    def test_preview_plan_button_generates_buy_plan_from_config_values(self) -> None:
+        window = self.make_window(ActionType.BUY)
+        window.workflow_type_combo.setCurrentText("BUY")
+        window.row_input.setText("1")
+
+        window._on_preview_plan()
+
+        self.assertIn("Workflow: BUY", window.plan_preview_panel.summary_label.text())
+        self.assertEqual(window.plan_preview_panel.step_table.item(0, 1).text(), "favorite.select_row_1")
+        self.assertEqual(window.plan_preview_panel.step_table.item(2, 1).text(), "buy.read_max_price")
+        self.assertIn("plan preview generated", window.event_log.toPlainText().lower())
+
+    def test_preview_plan_button_generates_sell_plan_from_config_values(self) -> None:
+        window = self.make_window(ActionType.SELL)
+        window.workflow_type_combo.setCurrentText("SELL")
+        window.row_input.setText("2")
+
+        window._on_preview_plan()
+
+        self.assertIn("Workflow: SELL", window.plan_preview_panel.summary_label.text())
+        self.assertEqual(window.plan_preview_panel.step_table.item(0, 1).text(), "favorite.select_row_2")
+        self.assertEqual(window.plan_preview_panel.step_table.item(2, 1).text(), "sell.read_min_price")
+
+    def test_preview_plan_unsupported_row_displays_error(self) -> None:
+        window = self.make_window(ActionType.BUY)
+        window.row_input.setText("3")
+
+        window._on_preview_plan()
+
+        self.assertIn("failed", window.plan_preview_panel.summary_label.text().lower())
+        self.assertIn("favorite.select_row_3", window.plan_preview_panel.error_label.text())
+        self.assertIn("Plan preview error", window.event_log.toPlainText())
+
     def test_buy_mock_result_is_displayed(self) -> None:
         window = self.make_window(ActionType.BUY)
 
@@ -167,6 +205,7 @@ class MainWindowTests(unittest.TestCase):
         self.assertIn("No mock workflow", window.result_summary.toPlainText())
         self.assertEqual(window.history_list.count(), 0)
         self.assertEqual(window.event_log.toPlainText(), "")
+        self.assertIn("No dry-run plan", window.plan_preview_panel.summary_label.text())
 
     def test_invalid_row_position_is_rejected(self) -> None:
         fake_engine = FakeWorkflowEngine(make_result(ActionType.BUY))

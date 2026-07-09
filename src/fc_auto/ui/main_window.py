@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from fc_auto.automation.safety_controller import SafetyController
 from fc_auto.domain.enums import ActionType
+from fc_auto.domain.errors import ActionPlanBuildError, RegionConfigError
+from fc_auto.safety.action_plan_builder import SemanticActionPlanBuilder
+from fc_auto.safety.region_config_loader import RegionConfigLoader
 from fc_auto.ui.calibration_panel import CalibrationPanel
 from fc_auto.ui.config_panel import ConfigPanel, ConfigPanelValues
 from fc_auto.ui.control_panel import ControlPanel
 from fc_auto.ui.log_panel import LogPanel
+from fc_auto.ui.plan_preview_panel import PlanPreviewPanel
 from fc_auto.ui.status_panel import StatusPanel
 from fc_auto.workflow.workflow_context import WorkflowContext
 from fc_auto.workflow.workflow_engine import WorkflowEngine, WorkflowEngineResult
@@ -79,6 +84,9 @@ if PYSIDE_AVAILABLE:
             super().__init__()
             self.workflow_engine = workflow_engine or WorkflowEngine()
             self.safety_controller = safety_controller or SafetyController()
+            self.plan_builder = SemanticActionPlanBuilder()
+            self.region_loader = RegionConfigLoader()
+            self.region_config_path = Path("configs/regions/fc_online_regions.example.yaml")
             self.last_result: WorkflowEngineResult | None = None
 
             self.setWindowTitle("FC Auto Desktop Automation")
@@ -142,7 +150,11 @@ if PYSIDE_AVAILABLE:
             self.history_list = self.log_panel.history_list
             self.event_log = self.log_panel.event_log
 
+            self.plan_preview_panel = PlanPreviewPanel()
+            self.plan_preview_button = self.plan_preview_panel.preview_button
+
             self._build_run_tab()
+            self._build_plan_preview_tab()
             self._build_calibration_tab()
             self._build_logs_tab()
 
@@ -162,6 +174,16 @@ if PYSIDE_AVAILABLE:
 
             self.run_tab = self._scrollable_tab(self.run_section)
             self.tabs.addTab(self.run_tab, "Run")
+
+        def _build_plan_preview_tab(self) -> None:
+            self.plan_preview_section = QWidget()
+            plan_layout = QVBoxLayout(self.plan_preview_section)
+            plan_layout.setContentsMargins(10, 10, 10, 10)
+            plan_layout.setSpacing(10)
+            plan_layout.addWidget(self.plan_preview_panel)
+
+            self.plan_preview_tab = self._scrollable_tab(self.plan_preview_section)
+            self.tabs.addTab(self.plan_preview_tab, "Plan Preview")
 
         def _build_calibration_tab(self) -> None:
             self.calibration_section = QWidget()
@@ -196,6 +218,7 @@ if PYSIDE_AVAILABLE:
             self.stop_button.clicked.connect(self._on_stop_mock)
             self.emergency_stop_button.clicked.connect(self._on_emergency_stop_mock)
             self.reset_button.clicked.connect(self._on_reset_mock)
+            self.plan_preview_button.clicked.connect(self._on_preview_plan)
 
         def _on_start_mock(self) -> None:
             try:
@@ -260,11 +283,45 @@ if PYSIDE_AVAILABLE:
             self.log_panel.append_event("Emergency stopped in mock mode.")
             self.control_panel.set_emergency_stopped()
 
+        def _on_preview_plan(self) -> None:
+            try:
+                user_input = self.validate_inputs()
+                regions = self.region_loader.load_from_path(self.region_config_path)
+                reset_window_expression = (
+                    f"{user_input.reset_start_expression} -> {user_input.reset_end_expression}"
+                )
+                if user_input.action_type == ActionType.BUY:
+                    plan = self.plan_builder.build_buy_plan(
+                        regions,
+                        favorite_row=user_input.player_row,
+                        reset_window_expression=reset_window_expression,
+                        metadata={"source": "main_window", "config": user_input.to_dict()},
+                    )
+                else:
+                    plan = self.plan_builder.build_sell_plan(
+                        regions,
+                        favorite_row=user_input.player_row,
+                        reset_window_expression=reset_window_expression,
+                        metadata={"source": "main_window", "config": user_input.to_dict()},
+                    )
+            except (ValueError, ActionPlanBuildError, RegionConfigError) as exc:
+                self.plan_preview_panel.display_error(str(exc))
+                self.log_panel.append_event(f"Plan preview error: {exc}")
+                self.status_panel.summary_value.setText("Plan preview failed.")
+                return
+
+            self.plan_preview_panel.display_plan(plan)
+            self.log_panel.append_event(
+                f"Dry-run {plan.workflow_type} plan preview generated with {len(plan.steps)} steps."
+            )
+            self.status_panel.summary_value.setText("Dry-run plan preview generated.")
+
         def _on_reset_mock(self) -> None:
             self.safety_controller.reset(metadata={"source": "main_window"})
             self.last_result = None
             self.status_panel.set_idle()
             self.log_panel.set_idle()
+            self.plan_preview_panel.clear_preview()
             self.control_panel.set_idle()
 
         def _display_result(self, result: WorkflowEngineResult) -> None:

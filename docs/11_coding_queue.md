@@ -2,9 +2,9 @@
 
 ## 1. Current Milestone
 
-Current milestone: dry-run semantic action plan building.
+Current milestone: template asset preparation guide.
 
-This milestone builds ordered dry-run semantic action plans and trace metadata from high-level semantic action names and loaded safe regions without executing actions, real click automation, real BUY/SELL automation, production workflow execution, popup detection, template matching, OCR calls, screenshot capture, or config/assets writes.
+This milestone documents the manual template asset preparation process required before `T-038 Template Matcher` can be unblocked. It does not implement template matching, popup detection, OCR calls, screenshot capture, real click automation, real BUY/SELL automation, production workflow execution, or config/assets writes.
 
 ## 2. Ticket Status Table
 
@@ -65,6 +65,8 @@ This milestone builds ordered dry-run semantic action plans and trace metadata f
 | T-077 Semantic Action Region Mapping       | DONE    | High-level semantic action names resolve to validated safe region IDs for mock/dry-run safety checks. |
 | T-078 Dry-Run Semantic Action Request Builder | DONE | Semantic actions build validated dry-run request objects with safe region bounds and guarded click points without execution. |
 | T-079 Dry-Run Semantic Action Plan Builder | DONE    | Ordered BUY/SELL dry-run semantic action plans and trace metadata build from validated request objects without execution. |
+| T-080 Dry-Run Plan Preview UI             | DONE    | Mock UI can preview BUY/SELL semantic action plans from config values without executing them. |
+| T-081 Template Asset Preparation Guide     | DONE    | Manual template asset checklist documents required filenames, quality rules, directories, and T-038 blocker guardrails. |
 
 ## 3. Completed Tickets
 
@@ -123,14 +125,16 @@ Completed foundation tickets:
 - `T-077`
 - `T-078`
 - `T-079`
+- `T-080`
+- `T-081`
 
 Current verification:
 
-- `git status`: T-079 dry-run semantic action plan builder files modified/created.
-- `python scripts/run_tests.py`: 548 tests ran successfully, 0 skipped reported.
+- `git status`: T-080 plan preview UI and T-081 template asset guide files modified/created.
+- `python scripts/run_tests.py`: 572 tests ran successfully, 0 skipped reported.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
-- PyInstaller executable build: not run for T-079; this ticket does not change packaging.
+- PyInstaller executable build: not run for T-080/T-081; these tickets do not change packaging.
 
 ## 4. Next Recommended Tickets
 
@@ -416,6 +420,22 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Modify `src/fc_auto/domain/errors.py`.
 - Add `tests/unit/test_action_plan_builder.py`.
 - Add `tests/integration/test_action_plan_builder_integration.py`.
+- Update `docs/11_coding_queue.md`.
+
+`T-080 Dry-Run Plan Preview UI`:
+
+- Add `src/fc_auto/ui/plan_preview_panel.py`.
+- Modify `src/fc_auto/ui/main_window.py`.
+- Add `tests/unit/test_plan_preview_panel.py`.
+- Update `tests/unit/test_main_window.py`.
+- Add `tests/integration/test_plan_preview_ui_integration.py`.
+- Update `docs/11_coding_queue.md`.
+
+`T-081 Template Asset Preparation Guide`:
+
+- Add `docs/13_template_asset_preparation.md`.
+- Update `README.md`.
+- Add `tests/unit/test_template_asset_preparation_doc.py`.
 - Update `docs/11_coding_queue.md`.
 
 ## 6. Tests Required Per Next Ticket
@@ -799,6 +819,27 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Plan metadata is copied safely and plan serialization is stable.
 - Integration tests compose RegionConfigLoader, SemanticActionRegionMapper, SemanticActionRequestBuilder, SemanticActionPlanBuilder, and RegionGuard without executing actions.
 - Source-safety tests verify no real automation, OCR, capture, template, popup, or anti-cheat dependency is introduced.
+
+`T-080` tests:
+
+- PlanPreviewPanel instantiates in PySide6 environments and shows a mock/dry-run indicator.
+- BUY and SELL dry-run plans display workflow, row, reset expression, step count, semantic action, region ID, action type, click point, and purpose.
+- Non-click read/OCR/table verification steps display `-` for click point.
+- Plan build errors such as unsupported favorite rows are displayed clearly.
+- Reset clears plan preview state.
+- MainWindow exposes the Plan Preview tab and Preview Plan button.
+- Preview Plan uses ConfigPanel values and loaded example regions without calling WorkflowEngine or ActionExecutor.
+- Source-safety tests verify no real automation, OCR, capture, template, popup, or anti-cheat dependency is introduced.
+
+`T-081` tests:
+
+- Template asset preparation guide exists.
+- Guide states that `T-038 Template Matcher` remains blocked until real assets are reviewed and approved.
+- Required favorite-list, BUY, SELL, success popup, and error popup template filenames are listed.
+- Required reference, annotated, and template asset directories are documented.
+- Manual capture and crop quality requirements are documented.
+- Safety guardrails confirm no real automation, OCR, screenshot capture, template matching, or popup detection is enabled.
+- README points to the template asset preparation guide.
 
 ## 7. Commands To Run After Each Ticket
 
