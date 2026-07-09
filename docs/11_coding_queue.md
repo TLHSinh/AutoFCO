@@ -2,9 +2,9 @@
 
 ## 1. Current Milestone
 
-Current milestone: semantic action-region mapping.
+Current milestone: dry-run semantic action request building.
 
-This milestone maps high-level semantic action names to validated safe region IDs for RegionGuard and ClickPermission without enabling real click automation, real BUY/SELL automation, production workflow execution, popup detection, template matching, OCR calls, screenshot capture, or config/assets writes.
+This milestone builds validated dry-run action request objects from high-level semantic action names and loaded safe regions without executing actions, real click automation, real BUY/SELL automation, production workflow execution, popup detection, template matching, OCR calls, screenshot capture, or config/assets writes.
 
 ## 2. Ticket Status Table
 
@@ -63,6 +63,7 @@ This milestone maps high-level semantic action names to validated safe region ID
 | T-075 ActionExecutor Safety Integration    | DONE    | Dry-run ActionExecutor actions are gated by SafetyController plus optional ClickPermission/SafetyPolicy decisions. |
 | T-076 Region Config SafeRegion Loader      | DONE    | Read-only region config loader converts validated YAML/dict region definitions into SafeRegion objects and RegionGuard instances. |
 | T-077 Semantic Action Region Mapping       | DONE    | High-level semantic action names resolve to validated safe region IDs for mock/dry-run safety checks. |
+| T-078 Dry-Run Semantic Action Request Builder | DONE | Semantic actions build validated dry-run request objects with safe region bounds and guarded click points without execution. |
 
 ## 3. Completed Tickets
 
@@ -119,14 +120,15 @@ Completed foundation tickets:
 - `T-075`
 - `T-076`
 - `T-077`
+- `T-078`
 
 Current verification:
 
-- `git status`: T-077 semantic action-region mapping files modified/created.
-- `python scripts/run_tests.py`: 510 tests ran successfully, 0 skipped reported.
+- `git status`: T-078 dry-run semantic action request builder files modified/created.
+- `python scripts/run_tests.py`: 529 tests ran successfully, 0 skipped reported.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
-- PyInstaller executable build: not run for T-077; this ticket does not change packaging.
+- PyInstaller executable build: not run for T-078; this ticket does not change packaging.
 
 ## 4. Next Recommended Tickets
 
@@ -396,6 +398,14 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Modify `src/fc_auto/domain/errors.py`.
 - Add `tests/unit/test_action_region_map.py`.
 - Add `tests/integration/test_action_region_mapping_integration.py`.
+- Update `docs/11_coding_queue.md`.
+
+`T-078 Dry-Run Semantic Action Request Builder`:
+
+- Add `src/fc_auto/safety/action_request_builder.py`.
+- Modify `src/fc_auto/domain/errors.py`.
+- Add `tests/unit/test_action_request_builder.py`.
+- Add `tests/integration/test_action_request_builder_integration.py`.
 - Update `docs/11_coding_queue.md`.
 
 ## 6. Tests Required Per Next Ticket
@@ -756,6 +766,16 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Mapping metadata such as action type, workflow type, description, and expected usage is preserved safely.
 - Loaded example config regions can be resolved to `SafeRegion` objects.
 - Integration tests compose RegionConfigLoader, SemanticActionRegionMapper, RegionGuard, and ClickPermission.
+- Source-safety tests verify no real automation, OCR, capture, template, popup, or anti-cheat dependency is introduced.
+
+`T-078` tests:
+
+- SemanticActionRequestBuilder builds dry-run requests for favorite, BUY, and SELL semantic actions.
+- Click actions use mapping-provided click points, region metadata click points, or safe center fallback.
+- OCR/read actions build non-click request objects with region bounds and no execution point.
+- Unknown actions, unloaded regions, unsupported action types, and outside-region click points fail clearly.
+- Metadata is copied safely and request serialization is stable.
+- Integration tests compose RegionConfigLoader, SemanticActionRegionMapper, RegionGuard, ClickPermission, and the request builder without executing actions.
 - Source-safety tests verify no real automation, OCR, capture, template, popup, or anti-cheat dependency is introduced.
 
 ## 7. Commands To Run After Each Ticket

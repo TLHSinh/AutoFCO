@@ -105,6 +105,10 @@ class ActionRegionMapError(SafetyGuardError):
     """Raised when semantic action names cannot be mapped to safe regions."""
 
 
+class ActionRequestBuildError(SafetyGuardError):
+    """Raised when a semantic action request cannot be built safely."""
+
+
 class SafetyPolicyError(SafetyViolationError):
     """Raised when a safety policy cannot evaluate an action."""
 
