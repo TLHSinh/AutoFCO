@@ -2,9 +2,9 @@
 
 ## 1. Current Milestone
 
-Current milestone: dry-run semantic action request building.
+Current milestone: dry-run semantic action plan building.
 
-This milestone builds validated dry-run action request objects from high-level semantic action names and loaded safe regions without executing actions, real click automation, real BUY/SELL automation, production workflow execution, popup detection, template matching, OCR calls, screenshot capture, or config/assets writes.
+This milestone builds ordered dry-run semantic action plans and trace metadata from high-level semantic action names and loaded safe regions without executing actions, real click automation, real BUY/SELL automation, production workflow execution, popup detection, template matching, OCR calls, screenshot capture, or config/assets writes.
 
 ## 2. Ticket Status Table
 
@@ -64,6 +64,7 @@ This milestone builds validated dry-run action request objects from high-level s
 | T-076 Region Config SafeRegion Loader      | DONE    | Read-only region config loader converts validated YAML/dict region definitions into SafeRegion objects and RegionGuard instances. |
 | T-077 Semantic Action Region Mapping       | DONE    | High-level semantic action names resolve to validated safe region IDs for mock/dry-run safety checks. |
 | T-078 Dry-Run Semantic Action Request Builder | DONE | Semantic actions build validated dry-run request objects with safe region bounds and guarded click points without execution. |
+| T-079 Dry-Run Semantic Action Plan Builder | DONE    | Ordered BUY/SELL dry-run semantic action plans and trace metadata build from validated request objects without execution. |
 
 ## 3. Completed Tickets
 
@@ -121,14 +122,15 @@ Completed foundation tickets:
 - `T-076`
 - `T-077`
 - `T-078`
+- `T-079`
 
 Current verification:
 
-- `git status`: T-078 dry-run semantic action request builder files modified/created.
-- `python scripts/run_tests.py`: 529 tests ran successfully, 0 skipped reported.
+- `git status`: T-079 dry-run semantic action plan builder files modified/created.
+- `python scripts/run_tests.py`: 548 tests ran successfully, 0 skipped reported.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
-- PyInstaller executable build: not run for T-078; this ticket does not change packaging.
+- PyInstaller executable build: not run for T-079; this ticket does not change packaging.
 
 ## 4. Next Recommended Tickets
 
@@ -406,6 +408,14 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Modify `src/fc_auto/domain/errors.py`.
 - Add `tests/unit/test_action_request_builder.py`.
 - Add `tests/integration/test_action_request_builder_integration.py`.
+- Update `docs/11_coding_queue.md`.
+
+`T-079 Dry-Run Semantic Action Plan Builder`:
+
+- Add `src/fc_auto/safety/action_plan_builder.py`.
+- Modify `src/fc_auto/domain/errors.py`.
+- Add `tests/unit/test_action_plan_builder.py`.
+- Add `tests/integration/test_action_plan_builder_integration.py`.
 - Update `docs/11_coding_queue.md`.
 
 ## 6. Tests Required Per Next Ticket
@@ -776,6 +786,18 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Unknown actions, unloaded regions, unsupported action types, and outside-region click points fail clearly.
 - Metadata is copied safely and request serialization is stable.
 - Integration tests compose RegionConfigLoader, SemanticActionRegionMapper, RegionGuard, ClickPermission, and the request builder without executing actions.
+- Source-safety tests verify no real automation, OCR, capture, template, popup, or anti-cheat dependency is introduced.
+
+`T-079` tests:
+
+- SemanticActionPlanBuilder builds ordered dry-run BUY and SELL plans for favorite rows 1 and 2.
+- BUY and SELL plan sequences preserve the documented semantic action order.
+- Each step includes index, semantic action, purpose, request object, and trace metadata.
+- OCR/read steps are represented as non-click request objects with no click point.
+- Click steps contain validated request click points inside loaded safe regions.
+- Unknown workflow types, unsupported favorite rows, and missing mapped regions fail clearly.
+- Plan metadata is copied safely and plan serialization is stable.
+- Integration tests compose RegionConfigLoader, SemanticActionRegionMapper, SemanticActionRequestBuilder, SemanticActionPlanBuilder, and RegionGuard without executing actions.
 - Source-safety tests verify no real automation, OCR, capture, template, popup, or anti-cheat dependency is introduced.
 
 ## 7. Commands To Run After Each Ticket

@@ -109,6 +109,10 @@ class ActionRequestBuildError(SafetyGuardError):
     """Raised when a semantic action request cannot be built safely."""
 
 
+class ActionPlanBuildError(SafetyGuardError):
+    """Raised when a semantic action plan cannot be built safely."""
+
+
 class SafetyPolicyError(SafetyViolationError):
     """Raised when a safety policy cannot evaluate an action."""
 
