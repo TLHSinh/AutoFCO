@@ -9,25 +9,29 @@ class PriceParserTests(unittest.TestCase):
         self.parser = PriceParser()
 
     def test_parse_comma_price_with_b_suffix(self) -> None:
-        self.assertEqual(self.parser.parse("140,000B"), 140000)
+        self.assertEqual(self.parser.parse("140,000B"), 140000000000000)
 
     def test_parse_plain_price_with_b_suffix(self) -> None:
-        self.assertEqual(self.parser.parse("114000B"), 114000)
+        self.assertEqual(self.parser.parse("114000B"), 114000000000000)
 
     def test_parse_large_comma_price_with_bp_suffix(self) -> None:
         self.assertEqual(self.parser.parse("1,200,000,000 BP"), 1200000000)
 
     def test_parse_spaced_price_with_suffix(self) -> None:
-        self.assertEqual(self.parser.parse(" 140,000 B "), 140000)
+        self.assertEqual(self.parser.parse(" 140,000 B "), 140000000000000)
 
     def test_parse_plain_price_without_suffix(self) -> None:
         self.assertEqual(self.parser.parse("140000"), 140000)
 
     def test_parse_price_with_surrounding_label(self) -> None:
-        self.assertEqual(self.parser.parse("Gia toi da 140,000B"), 140000)
+        self.assertEqual(self.parser.parse("Gia toi da 140,000B"), 140000000000000)
 
     def test_parse_price_with_colon_label(self) -> None:
         self.assertEqual(self.parser.parse("Gia: 1,200,000 BP"), 1200000)
+
+    def test_b_suffix_and_bp_suffix_are_distinct_units(self) -> None:
+        self.assertEqual(self.parser.parse("140,000 BP"), 140000)
+        self.assertEqual(self.parser.parse("140,000B"), 140000000000000)
 
     def test_empty_string_raises(self) -> None:
         with self.assertRaises(PriceParseError):
@@ -63,11 +67,11 @@ class PriceParserTests(unittest.TestCase):
         self.assertIsInstance(value, int)
 
     def test_normalize_price_text_returns_digits(self) -> None:
-        self.assertEqual(self.parser.normalize_price_text(" 140,000 B "), "140000")
+        self.assertEqual(self.parser.normalize_price_text(" 140,000 B "), "140000000000000")
 
     def test_module_helpers(self) -> None:
-        self.assertEqual(parse_price("114000B"), 114000)
-        self.assertEqual(normalize_price_text("114000B"), "114000")
+        self.assertEqual(parse_price("114000B"), 114000000000000)
+        self.assertEqual(normalize_price_text("114000B"), "114000000000000")
 
 
 if __name__ == "__main__":

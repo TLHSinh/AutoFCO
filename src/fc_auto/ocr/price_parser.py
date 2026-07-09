@@ -60,16 +60,29 @@ class PriceParser:
 
 
 class _PriceCandidate:
+    _BILLION_MULTIPLIER = 1_000_000_000
+
     def __init__(self, value: int) -> None:
         self.value = value
 
     @classmethod
     def from_text(cls, text: str) -> "_PriceCandidate":
-        without_suffix = re.sub(r"\s*(?:BP|B)\s*$", "", text.strip(), flags=re.IGNORECASE)
+        without_suffix, multiplier = cls._strip_suffix(text)
         normalized = without_suffix.replace(",", "").replace(" ", "")
         if not normalized.isdigit():
             raise PriceParseError("Price candidate is not numeric.")
-        return cls(int(normalized))
+        return cls(int(normalized) * multiplier)
+
+    @classmethod
+    def _strip_suffix(cls, text: str) -> tuple[str, int]:
+        cleaned = text.strip()
+        suffix_match = re.search(r"\s*(BP|B)\s*$", cleaned, flags=re.IGNORECASE)
+        if suffix_match is None:
+            return cleaned, 1
+
+        suffix = suffix_match.group(1).upper()
+        multiplier = cls._BILLION_MULTIPLIER if suffix == "B" else 1
+        return cleaned[: suffix_match.start()].strip(), multiplier
 
 
 def parse_price(raw_text: str) -> int:

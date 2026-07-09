@@ -2,9 +2,9 @@
 
 ## 1. Current Milestone
 
-Current milestone: production-readiness test hardening.
+Current milestone: mock-first integration test hardening.
 
-This milestone hardens the existing test suite and project readiness checks. It must not add real click automation, real BUY/SELL automation, production workflow execution, popup detection, template matching, OCR calls, or screenshot capture.
+This milestone verifies existing components working together through deterministic mock/dry-run integration tests. It must not add real click automation, real BUY/SELL automation, production workflow execution, popup detection, template matching, OCR calls, or screenshot capture.
 
 ## 2. Ticket Status Table
 
@@ -30,6 +30,7 @@ This milestone hardens the existing test suite and project readiness checks. It 
 | T-032 Screenshot Store                     | DONE    | Generic PNG screenshot store with timestamped safe filenames complete. |
 | T-033 OCR Result Model                     | DONE    | Generic OCR result data model with validation and serialization complete. |
 | T-034 Price Parser                         | DONE    | Generic OCR price text parser with ambiguity checks complete.        |
+| T-034B Price Unit Multiplier Fix           | DONE    | `B` now means billion multiplier; `BP` and no suffix remain base units. |
 | T-035 PaddleOCR Engine                     | DONE    | Mock-first PaddleOCR wrapper with lazy import and fake-backend tests complete. |
 | T-036 Tesseract Fallback Engine            | DONE    | Mock-first Tesseract wrapper with lazy import and fake-backend tests complete. |
 | T-037 OCR Service                          | DONE    | Unified OCR service with primary/fallback routing and threshold tests complete. |
@@ -54,7 +55,8 @@ This milestone hardens the existing test suite and project readiness checks. It 
 | T-065 Calibration Panel                    | DONE    | Mock/read-only calibration readiness panel implemented and tested.   |
 | T-066 Mock UI Layout Stabilization         | DONE    | Main window reorganized into Run, Calibration, and Logs tabs with layout tests. |
 | T-070 Full Unit Test Suite Audit           | DONE    | Unit suite hardened with import-safety, placeholder-boundary, and UI skip-guard audit tests. |
-| T-071 onward Production Readiness          | TODO    | Continue only after dedicated approval for integration/release hardening. |
+| T-071 Integration Test Suite               | DONE    | Mock-first integration flows cover workflow, OCR/price, automation safety, and UI wiring. |
+| T-072 onward Production Readiness          | TODO    | Continue only after dedicated approval for error export/release hardening. |
 
 ## 3. Completed Tickets
 
@@ -80,6 +82,7 @@ Completed foundation tickets:
 - `T-032`
 - `T-033`
 - `T-034`
+- `T-034B`
 - `T-035`
 - `T-036`
 - `T-037`
@@ -102,11 +105,12 @@ Completed foundation tickets:
 - `T-065`
 - `T-066`
 - `T-070`
+- `T-071`
 
 Current verification:
 
-- `git status`: T-070 test-hardening files modified.
-- `python scripts/run_tests.py`: 394 tests ran successfully, 0 skipped reported.
+- `git status`: T-034B price-parser correction plus T-071 integration-test files modified/created.
+- `python scripts/run_tests.py`: 406 tests ran successfully, 0 skipped reported.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
 
@@ -116,7 +120,7 @@ Recommended safe order:
 
 1. Review and approve the next milestone before vision/template or safety work.
 2. `T-038 Template Matcher` remains blocked until template assets are real and approved.
-3. Continue with `T-071 Integration Test Suite` only after dedicated approval, while `T-038 Template Matcher` remains blocked.
+3. Continue with `T-072 Error Reporting and Log Export` only after dedicated approval, while `T-038 Template Matcher` remains blocked.
 
 Do not begin `T-038` or later vision/automation work without a dedicated ticket request and mock-first plan.
 
@@ -149,6 +153,13 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 
 - Modify `src/fc_auto/ocr/price_parser.py`.
 - Add `tests/unit/test_price_parser.py`.
+
+`T-034B Price Unit Multiplier Fix`:
+
+- Modify `src/fc_auto/ocr/price_parser.py`.
+- Update `tests/unit/test_price_parser.py`.
+- Update `tests/integration/test_ocr_price_integration.py`.
+- Update `docs/11_coding_queue.md`.
 
 `T-035 PaddleOCR Engine`:
 
@@ -300,6 +311,14 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Add or update focused files under `tests/unit/`.
 - Update `docs/11_coding_queue.md`.
 
+`T-071 Integration Test Suite`:
+
+- Add `tests/integration/test_workflow_integration.py`.
+- Add `tests/integration/test_ocr_price_integration.py`.
+- Add `tests/integration/test_automation_safety_integration.py`.
+- Add `tests/integration/test_ui_mock_integration.py`.
+- Update `docs/11_coding_queue.md`.
+
 ## 6. Tests Required Per Next Ticket
 
 `T-030` tests:
@@ -329,11 +348,19 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 
 `T-034` tests:
 
-- `"140,000B"` parses to `140000`.
-- `"114000B"` parses to `114000`.
+- `"140,000B"` parses to `140000000000000`.
+- `"114000B"` parses to `114000000000000`.
 - `"1,200,000,000 BP"` parses to `1200000000`.
-- `" 140,000 B "` parses to `140000`.
+- `" 140,000 B "` parses to `140000000000000`.
 - `"abc"` and `""` fail clearly.
+
+`T-034B` tests:
+
+- `B` suffix multiplies the parsed number by `1000000000`.
+- `BP` suffix remains a base currency unit with no multiplier.
+- No suffix remains a base numeric value with no multiplier.
+- Integration OCR/price parsing uses the corrected `B` multiplier.
+- Invalid examples such as empty text, suffix-only text, malformed numeric text, and ambiguous text still raise `PriceParseError`.
 
 `T-035` tests:
 
@@ -565,6 +592,15 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Unit tests do not import real UI automation or OCR dependencies.
 - UI tests retain PySide6 skip guards and offscreen Qt setup.
 - Future-ticket placeholder modules remain unimplemented until their dedicated tickets.
+
+`T-071` tests:
+
+- WorkflowEngine runs mock BUY and SELL flows through `WorkflowContext`, fake price sources, and fake submitters.
+- StopConditionEvaluator and WorkflowStateMachine stop mock workflows for max retry, emergency stop, and reset-window end.
+- OcrService consumes a fake OCR engine and PriceParser parses the returned text without real OCR dependencies.
+- SafetyController and ActionExecutor coordinate with injected fake mouse/keyboard backends and block unsafe actions before backend calls.
+- MainWindow mock UI reads ConfigPanel values, calls an injected fake workflow engine, and updates StatusPanel and LogPanel.
+- UI integration tests skip gracefully when PySide6 is unavailable.
 
 ## 7. Commands To Run After Each Ticket
 
