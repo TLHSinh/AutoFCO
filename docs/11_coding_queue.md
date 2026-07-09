@@ -2,9 +2,9 @@
 
 ## 1. Current Milestone
 
-Current milestone: mock-first integration test hardening.
+Current milestone: production safety guard foundation.
 
-This milestone verifies existing components working together through deterministic mock/dry-run integration tests. It must not add real click automation, real BUY/SELL automation, production workflow execution, popup detection, template matching, OCR calls, or screenshot capture.
+This milestone adds deterministic focus, region, click-permission, and safety-policy validation without enabling real click automation, real BUY/SELL automation, production workflow execution, popup detection, template matching, OCR calls, or screenshot capture.
 
 ## 2. Ticket Status Table
 
@@ -59,7 +59,7 @@ This milestone verifies existing components working together through determinist
 | T-072 Error Reporting and Log Export       | DONE    | Local-only diagnostic export for mock logs, workflow results, and error reports implemented and tested. |
 | T-073 PyInstaller Build                    | DONE    | Mock/dry-run PyInstaller spec, UI entry point, build script, and static packaging tests complete. |
 | T-074 Mock/Dry-Run Release Checklist       | DONE    | Mock/dry-run release checklist with verification, smoke-test, packaging, safety, and limitation checks complete. |
-| T-044B Production Safety Guards            | TODO    | Begin only after dedicated approval; real automation remains blocked.  |
+| T-044B Production Safety Guards            | DONE    | Focus guard, region guard, click permission, and conservative safety policy foundation implemented and tested. |
 
 ## 3. Completed Tickets
 
@@ -112,22 +112,23 @@ Completed foundation tickets:
 - `T-072`
 - `T-073`
 - `T-074`
+- `T-044B`
 
 Current verification:
 
-- `git status`: T-074 release checklist files modified/created.
-- `python scripts/run_tests.py`: 433 tests ran successfully, 0 skipped reported.
+- `git status`: T-044B production safety guard files modified/created.
+- `python scripts/run_tests.py`: 464 tests ran successfully, 0 skipped reported.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
-- PyInstaller executable build: not run because PyInstaller is not installed in this environment; static packaging and release-checklist tests passed.
+- PyInstaller executable build: not run for T-044B; this ticket does not change packaging.
 
 ## 4. Next Recommended Tickets
 
 Recommended safe order:
 
-1. `T-044B Production Safety Guards`, with a dedicated implementation request and mock-safe plan.
+1. Review and approve the next milestone before any real automation integration.
 2. `T-038 Template Matcher` remains blocked until template assets are real and approved.
-3. Review and approve the next milestone before any vision/template or real automation work.
+3. Continue only with a dedicated ticket request and mock-first plan.
 
 Do not begin `T-038` or later vision/automation work without a dedicated ticket request and mock-first plan.
 
@@ -350,6 +351,21 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Add `docs/12_release_checklist.md`.
 - Update `README.md`.
 - Add `tests/unit/test_release_checklist.py`.
+- Update `docs/11_coding_queue.md`.
+
+`T-044B Production Safety Guards`:
+
+- Modify `src/fc_auto/safety/focus_guard.py`.
+- Modify `src/fc_auto/safety/region_guard.py`.
+- Modify `src/fc_auto/safety/click_permission.py`.
+- Modify `src/fc_auto/safety/safety_policy.py`.
+- Modify `src/fc_auto/domain/errors.py`.
+- Add `tests/unit/test_focus_guard.py`.
+- Add `tests/unit/test_region_guard.py`.
+- Add `tests/unit/test_click_permission.py`.
+- Add `tests/unit/test_safety_policy.py`.
+- Add `tests/integration/test_production_safety_guards_integration.py`.
+- Update `tests/unit/test_suite_hardening.py`.
 - Update `docs/11_coding_queue.md`.
 
 ## 6. Tests Required Per Next Ticket
@@ -665,6 +681,18 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Packaging checks cover build artifact policy and mock/dry-run app naming.
 - Safety guardrails and known limitations are documented.
 - README points to the checklist.
+
+`T-044B` tests:
+
+- FocusGuard fails closed by default and with provider errors.
+- FocusGuard supports injected focused/unfocused providers.
+- RegionGuard validates point-in-region checks and rejects invalid rectangles.
+- RegionGuard blocks unknown regions.
+- ClickPermission allows only when policy, focus, safety state, workflow state, and region constraints pass.
+- ClickPermission blocks emergency stop, unfocused targets, outside-region points, unknown action types, and incomplete inputs.
+- SafetyPolicy defaults to deny unknown actions, allows explicit mock/dry-run actions, and keeps production mode conservative.
+- Integration tests compose SafetyPolicy, FocusGuard, RegionGuard, and ClickPermission.
+- Source-safety tests verify no real automation, OCR, capture, template, popup, or anti-cheat dependency is introduced.
 
 ## 7. Commands To Run After Each Ticket
 

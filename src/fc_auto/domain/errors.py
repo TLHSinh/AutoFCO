@@ -89,5 +89,13 @@ class SafetyViolationError(FcAutoError):
     """Raised when an action violates the active safety policy."""
 
 
+class SafetyGuardError(SafetyViolationError):
+    """Raised when focus or region guard input is invalid."""
+
+
+class SafetyPolicyError(SafetyViolationError):
+    """Raised when a safety policy cannot evaluate an action."""
+
+
 class WorkflowStoppedError(FcAutoError):
     """Raised when a workflow is stopped by a configured stop condition."""
