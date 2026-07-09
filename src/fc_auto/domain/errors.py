@@ -36,6 +36,10 @@ class SafetyControllerError(FcAutoError):
 class ActionExecutorError(FcAutoError):
     """Raised when a high-level action is blocked or cannot be executed."""
 
+    def __init__(self, message: str, *, action_result: object | None = None) -> None:
+        super().__init__(message)
+        self.action_result = action_result
+
 
 class WorkflowContextError(FcAutoError):
     """Raised when workflow runtime context data is invalid."""

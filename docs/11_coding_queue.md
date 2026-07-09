@@ -2,9 +2,9 @@
 
 ## 1. Current Milestone
 
-Current milestone: production safety guard foundation.
+Current milestone: ActionExecutor safety integration.
 
-This milestone adds deterministic focus, region, click-permission, and safety-policy validation without enabling real click automation, real BUY/SELL automation, production workflow execution, popup detection, template matching, OCR calls, or screenshot capture.
+This milestone integrates deterministic focus, region, click-permission, and safety-policy decisions into the dry-run/mock ActionExecutor path without enabling real click automation, real BUY/SELL automation, production workflow execution, popup detection, template matching, OCR calls, or screenshot capture.
 
 ## 2. Ticket Status Table
 
@@ -60,6 +60,7 @@ This milestone adds deterministic focus, region, click-permission, and safety-po
 | T-073 PyInstaller Build                    | DONE    | Mock/dry-run PyInstaller spec, UI entry point, build script, and static packaging tests complete. |
 | T-074 Mock/Dry-Run Release Checklist       | DONE    | Mock/dry-run release checklist with verification, smoke-test, packaging, safety, and limitation checks complete. |
 | T-044B Production Safety Guards            | DONE    | Focus guard, region guard, click permission, and conservative safety policy foundation implemented and tested. |
+| T-075 ActionExecutor Safety Integration    | DONE    | Dry-run ActionExecutor actions are gated by SafetyController plus optional ClickPermission/SafetyPolicy decisions. |
 
 ## 3. Completed Tickets
 
@@ -113,14 +114,15 @@ Completed foundation tickets:
 - `T-073`
 - `T-074`
 - `T-044B`
+- `T-075`
 
 Current verification:
 
-- `git status`: T-044B production safety guard files modified/created.
-- `python scripts/run_tests.py`: 464 tests ran successfully, 0 skipped reported.
+- `git status`: T-075 ActionExecutor safety integration files modified/created.
+- `python scripts/run_tests.py`: 476 tests ran successfully, 0 skipped reported.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
-- PyInstaller executable build: not run for T-044B; this ticket does not change packaging.
+- PyInstaller executable build: not run for T-075; this ticket does not change packaging.
 
 ## 4. Next Recommended Tickets
 
@@ -366,6 +368,14 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Add `tests/unit/test_safety_policy.py`.
 - Add `tests/integration/test_production_safety_guards_integration.py`.
 - Update `tests/unit/test_suite_hardening.py`.
+- Update `docs/11_coding_queue.md`.
+
+`T-075 ActionExecutor Safety Integration`:
+
+- Modify `src/fc_auto/automation/action_executor.py`.
+- Modify `src/fc_auto/domain/errors.py`.
+- Update `tests/unit/test_action_executor.py`.
+- Add `tests/integration/test_action_executor_safety_integration.py`.
 - Update `docs/11_coding_queue.md`.
 
 ## 6. Tests Required Per Next Ticket
@@ -692,6 +702,17 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - ClickPermission blocks emergency stop, unfocused targets, outside-region points, unknown action types, and incomplete inputs.
 - SafetyPolicy defaults to deny unknown actions, allows explicit mock/dry-run actions, and keeps production mode conservative.
 - Integration tests compose SafetyPolicy, FocusGuard, RegionGuard, and ClickPermission.
+- Source-safety tests verify no real automation, OCR, capture, template, popup, or anti-cheat dependency is introduced.
+
+`T-075` tests:
+
+- ActionExecutor blocks click-like actions when ClickPermission denies the request.
+- Blocked click-like actions do not call injected mouse backends.
+- Safe dry-run click-like actions can proceed when policy, focus, workflow state, safety state, and region constraints pass.
+- Emergency stop, unknown regions, outside-region points, and unknown action types are blocked.
+- Keyboard-like actions can be gated by SafetyPolicy before controller delegation.
+- Blocked and allowed action results include safety-decision metadata where practical.
+- Integration tests compose SafetyPolicy, FocusGuard, RegionGuard, ClickPermission, SafetyController, and ActionExecutor.
 - Source-safety tests verify no real automation, OCR, capture, template, popup, or anti-cheat dependency is introduced.
 
 ## 7. Commands To Run After Each Ticket
