@@ -58,7 +58,8 @@ This milestone verifies existing components working together through determinist
 | T-071 Integration Test Suite               | DONE    | Mock-first integration flows cover workflow, OCR/price, automation safety, and UI wiring. |
 | T-072 Error Reporting and Log Export       | DONE    | Local-only diagnostic export for mock logs, workflow results, and error reports implemented and tested. |
 | T-073 PyInstaller Build                    | DONE    | Mock/dry-run PyInstaller spec, UI entry point, build script, and static packaging tests complete. |
-| T-074 Release Checklist                    | TODO    | Continue only after dedicated approval for release checklist hardening. |
+| T-074 Mock/Dry-Run Release Checklist       | DONE    | Mock/dry-run release checklist with verification, smoke-test, packaging, safety, and limitation checks complete. |
+| T-044B Production Safety Guards            | TODO    | Begin only after dedicated approval; real automation remains blocked.  |
 
 ## 3. Completed Tickets
 
@@ -110,22 +111,23 @@ Completed foundation tickets:
 - `T-071`
 - `T-072`
 - `T-073`
+- `T-074`
 
 Current verification:
 
-- `git status`: T-073 PyInstaller build files modified/created.
-- `python scripts/run_tests.py`: 427 tests ran successfully, 0 skipped reported.
+- `git status`: T-074 release checklist files modified/created.
+- `python scripts/run_tests.py`: 433 tests ran successfully, 0 skipped reported.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
-- PyInstaller executable build: not run because PyInstaller is not installed in this environment; static packaging checks passed.
+- PyInstaller executable build: not run because PyInstaller is not installed in this environment; static packaging and release-checklist tests passed.
 
 ## 4. Next Recommended Tickets
 
 Recommended safe order:
 
-1. Review and approve the next milestone before vision/template or safety work.
+1. `T-044B Production Safety Guards`, with a dedicated implementation request and mock-safe plan.
 2. `T-038 Template Matcher` remains blocked until template assets are real and approved.
-3. Continue with `T-074 Release Checklist` only after dedicated approval, while `T-038 Template Matcher` remains blocked.
+3. Review and approve the next milestone before any vision/template or real automation work.
 
 Do not begin `T-038` or later vision/automation work without a dedicated ticket request and mock-first plan.
 
@@ -341,6 +343,13 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Add `scripts/build_pyinstaller.py`.
 - Add `tests/unit/test_pyinstaller_config.py`.
 - Update `README.md`.
+- Update `docs/11_coding_queue.md`.
+
+`T-074 Mock/Dry-Run Release Checklist`:
+
+- Add `docs/12_release_checklist.md`.
+- Update `README.md`.
+- Add `tests/unit/test_release_checklist.py`.
 - Update `docs/11_coding_queue.md`.
 
 ## 6. Tests Required Per Next Ticket
@@ -647,6 +656,15 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Spec excludes heavy real automation, capture, and OCR packages from the mock bundle.
 - Spec does not bundle reference screenshots or template assets.
 - Mock UI entry point imports without real automation or OCR dependencies.
+
+`T-074` tests:
+
+- Release checklist exists and clearly states mock/dry-run-only scope.
+- Required verification commands are listed.
+- Manual UI smoke-test steps cover Run, Calibration, Logs, mock BUY, mock SELL, export logs, and reset.
+- Packaging checks cover build artifact policy and mock/dry-run app naming.
+- Safety guardrails and known limitations are documented.
+- README points to the checklist.
 
 ## 7. Commands To Run After Each Ticket
 

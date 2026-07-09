@@ -29,6 +29,10 @@ python scripts/build_pyinstaller.py
 
 The build uses `packaging/pyinstaller/fc_auto_mock.spec` and writes normal PyInstaller output under `build/` and `dist/`. The packaged app is named `FC Auto Mock Dry Run` and is not a real automation build.
 
+## Mock Release Checklist
+
+Before packaging or handoff, follow `docs/12_release_checklist.md`. It covers mock/dry-run verification commands, manual UI smoke tests, packaging checks, safety guardrails, and known limitations.
+
 ## Safety
 
 Before any real automation is enabled, the project must pass mock BUY and SELL workflows, emergency stop checks, focus guard checks, region guard checks, and user-confirmed calibration.
