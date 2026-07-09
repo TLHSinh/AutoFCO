@@ -121,6 +121,10 @@ class TemplateMatcherError(FcAutoError):
     """Raised when template matching input or execution is invalid."""
 
 
+class UIDetectorError(FcAutoError):
+    """Raised when supplied-image UI detection cannot be evaluated safely."""
+
+
 class SafetyPolicyError(SafetyViolationError):
     """Raised when a safety policy cannot evaluate an action."""
 

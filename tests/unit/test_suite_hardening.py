@@ -218,6 +218,14 @@ class TestSuiteHardeningTests(unittest.TestCase):
                 "pynput",
                 "pytesseract",
             },
+            "fc_auto/vision/ui_detector.py": {
+                "cv2",
+                "mss",
+                "paddleocr",
+                "pyautogui",
+                "pynput",
+                "pytesseract",
+            },
         }
 
         for relative_path, forbidden_imports in modules_to_forbidden_imports.items():
@@ -256,7 +264,6 @@ class TestSuiteHardeningTests(unittest.TestCase):
             "fc_auto/rules/success_rules.py",
             "fc_auto/rules/ui_state_rules.py",
             "fc_auto/vision/popup_detector.py",
-            "fc_auto/vision/ui_detector.py",
         ]
 
         for relative_path in placeholder_modules:

@@ -2,9 +2,9 @@
 
 ## 1. Current Milestone
 
-Current milestone: UI detector scope decision.
+Current milestone: region-constrained supplied-image UI detector foundation.
 
-This milestone defines the mock-first UI detector scope for future region-constrained window-state detection. It does not implement UI detection, popup detection, OCR calls, screenshot capture, real click automation, real BUY/SELL automation, production workflow execution, image edits, cropping, asset generation, config/assets writes, or action execution.
+This milestone implements the mock/offline UI detector foundation for supplied images using region-constrained template matching and the approved window-state scope. It does not implement popup detection, OCR calls, screenshot capture, real click automation, real BUY/SELL automation, production workflow execution, image edits, cropping, asset generation, config/assets writes, or action execution.
 
 ## 2. Ticket Status Table
 
@@ -35,7 +35,7 @@ This milestone defines the mock-first UI detector scope for future region-constr
 | T-036 Tesseract Fallback Engine            | DONE    | Mock-first Tesseract wrapper with lazy import and fake-backend tests complete. |
 | T-037 OCR Service                          | DONE    | Unified OCR service with primary/fallback routing and threshold tests complete. |
 | T-038 Template Matcher                     | DONE    | Offline region-constrained template matcher foundation implemented and tested. |
-| T-039 UI Detector                          | BLOCKED | Popup references are pending.                                        |
+| T-039 UI Detector                          | DONE    | Region-constrained supplied-image UI detector implemented for approved non-popup targets; popup detection remains future/out of scope. |
 | T-039A UI Detector Scope Decision          | DONE    | Window-state detection scope and region/template mapping documented and tested; popup detection remains future/out of scope. |
 | T-040 Mouse Controller                     | DONE    | Mock-first dry-run mouse abstraction implemented and tested.         |
 | T-041 Keyboard Controller                  | DONE    | Mock-first dry-run keyboard abstraction implemented and tested.      |
@@ -102,6 +102,7 @@ Completed foundation tickets:
 - `T-036`
 - `T-037`
 - `T-038`
+- `T-039`
 - `T-039A`
 - `T-040`
 - `T-041`
@@ -141,22 +142,22 @@ Completed foundation tickets:
 
 Current verification:
 
-- `git status`: T-039A UI detector scope files modified/created.
+- `git status`: T-039 supplied-image detector files modified/created.
 - `python scripts/check_template_assets.py`: passed and reported required core template assets ready.
-- `python scripts/run_tests.py`: 650 tests ran successfully, 0 skipped reported.
+- `python scripts/run_tests.py`: 667 tests ran successfully, 0 skipped reported.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
-- PyInstaller executable build: not run for T-039A; this ticket does not change packaging.
+- PyInstaller executable build: not run for T-039; this ticket does not change packaging.
 
 ## 4. Next Recommended Tickets
 
 Recommended safe order:
 
 1. Review and approve the next milestone before any real automation integration.
-2. `T-039 UI Detector` may proceed only as a region-constrained supplied-image window-state detector; popup detection remains blocked until popup references are approved.
+2. Popup detection remains blocked until popup references are approved and a dedicated popup-scope ticket is requested.
 3. Continue only with a dedicated ticket request and mock-first plan.
 
-Do not begin `T-039` or later vision/automation work without a dedicated ticket request and mock-first plan.
+Do not begin popup detection or later vision/automation work without a dedicated ticket request and mock-first plan.
 
 ## 5. Files To Create Or Modify Per Next Ticket
 
