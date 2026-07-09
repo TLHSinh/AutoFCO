@@ -52,6 +52,7 @@ This milestone may add PySide6 UI panels that configure and observe mock workflo
 | T-063 Log Panel                            | DONE    | Mock-mode log panel implemented with event/result/history display tests. |
 | T-064 Status Panel                         | DONE    | Mock-mode status panel implemented with workflow/safety/result display tests. |
 | T-065 Calibration Panel                    | DONE    | Mock/read-only calibration readiness panel implemented and tested.   |
+| T-066 Mock UI Layout Stabilization         | DONE    | Main window reorganized into Run, Calibration, and Logs tabs with layout tests. |
 | T-070 onward Production Readiness          | TODO    | Continue only after dedicated approval for test/release hardening.   |
 
 ## 3. Completed Tickets
@@ -98,11 +99,12 @@ Completed foundation tickets:
 - `T-063`
 - `T-064`
 - `T-065`
+- `T-066`
 
 Current verification:
 
-- `git status`: T-065 implementation files modified/created.
-- `python scripts/run_tests.py`: 385 tests ran successfully.
+- `git status`: T-066 layout stabilization files modified.
+- `python scripts/run_tests.py`: 389 tests ran successfully.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
 
@@ -282,6 +284,13 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Add `src/fc_auto/ui/calibration_panel.py`.
 - Modify `src/fc_auto/ui/main_window.py`.
 - Add `tests/unit/test_calibration_panel.py`.
+- Update `docs/11_coding_queue.md`.
+
+`T-066 Mock UI Layout Stabilization`:
+
+- Modify `src/fc_auto/ui/main_window.py`.
+- Modify `src/fc_auto/ui/calibration_panel.py` only for a small readability sizing fix.
+- Update `tests/unit/test_main_window.py`.
 - Update `docs/11_coding_queue.md`.
 
 ## 6. Tests Required Per Next Ticket
@@ -530,6 +539,15 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Region purpose, usage, configured/recommended-recalibration status, and pending popup rows are covered.
 - Read-only refresh behavior is covered.
 - Main window integrates the calibration panel.
+- Source-safety test verifies no real mouse, keyboard, OCR, capture, template, popup, or action-executor dependencies are used.
+
+`T-066` tests:
+
+- Main window exposes Run, Calibration, and Logs tabs.
+- Run tab contains ConfigPanel, ControlPanel, and StatusPanel.
+- Calibration tab contains CalibrationPanel with readable table height.
+- Logs tab contains LogPanel.
+- Existing Start Mock and Reset behavior still work through the reorganized layout.
 - Source-safety test verifies no real mouse, keyboard, OCR, capture, template, popup, or action-executor dependencies are used.
 
 ## 7. Commands To Run After Each Ticket

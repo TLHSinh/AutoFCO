@@ -13,12 +13,14 @@ from fc_auto.workflow.workflow_context import WorkflowContext
 from fc_auto.workflow.workflow_engine import WorkflowEngine, WorkflowEngineResult
 
 try:  # pragma: no cover - exercised in environments with PySide6 installed.
-    from PySide6.QtWidgets import QMainWindow, QVBoxLayout, QWidget
+    from PySide6.QtWidgets import QMainWindow, QScrollArea, QTabWidget, QVBoxLayout, QWidget
 
     PYSIDE_AVAILABLE = True
     _PYSIDE_IMPORT_ERROR: ModuleNotFoundError | None = None
 except ModuleNotFoundError as exc:  # pragma: no cover - environment dependent.
     QMainWindow = object  # type: ignore[assignment]
+    QScrollArea = object  # type: ignore[assignment]
+    QTabWidget = object  # type: ignore[assignment]
     QVBoxLayout = object  # type: ignore[assignment]
     QWidget = object  # type: ignore[assignment]
     PYSIDE_AVAILABLE = False
@@ -80,7 +82,7 @@ if PYSIDE_AVAILABLE:
             self.last_result: WorkflowEngineResult | None = None
 
             self.setWindowTitle("FC Auto Desktop Automation")
-            self.setMinimumSize(760, 680)
+            self.setMinimumSize(980, 720)
             self._build_ui()
             self._connect_signals()
             self._set_idle_state()
@@ -106,6 +108,10 @@ if PYSIDE_AVAILABLE:
         def _build_ui(self) -> None:
             central_widget = QWidget()
             root_layout = QVBoxLayout(central_widget)
+            root_layout.setContentsMargins(8, 8, 8, 8)
+            root_layout.setSpacing(8)
+
+            self.tabs = QTabWidget()
 
             self.config_panel = ConfigPanel()
             self.mode_label = self.config_panel.mode_label
@@ -117,7 +123,6 @@ if PYSIDE_AVAILABLE:
             self.retry_interval_input = self.config_panel.retry_interval_input
             self.max_retry_input = self.config_panel.max_retry_input
             self.speed_mode_combo = self.config_panel.speed_mode_combo
-            root_layout.addWidget(self.config_panel)
 
             self.control_panel = ControlPanel()
             self.start_button = self.control_panel.start_button
@@ -126,22 +131,63 @@ if PYSIDE_AVAILABLE:
             self.stop_button = self.control_panel.stop_button
             self.emergency_stop_button = self.control_panel.emergency_stop_button
             self.reset_button = self.control_panel.reset_button
-            root_layout.addWidget(self.control_panel)
 
             self.status_panel = StatusPanel()
             self.status_label = self.status_panel.status_label
-            root_layout.addWidget(self.status_panel)
 
             self.calibration_panel = CalibrationPanel()
-            root_layout.addWidget(self.calibration_panel)
 
             self.log_panel = LogPanel()
             self.result_summary = self.log_panel.result_summary
             self.history_list = self.log_panel.history_list
             self.event_log = self.log_panel.event_log
-            root_layout.addWidget(self.log_panel)
+
+            self._build_run_tab()
+            self._build_calibration_tab()
+            self._build_logs_tab()
+
+            root_layout.addWidget(self.tabs)
 
             self.setCentralWidget(central_widget)
+
+        def _build_run_tab(self) -> None:
+            self.run_section = QWidget()
+            run_layout = QVBoxLayout(self.run_section)
+            run_layout.setContentsMargins(10, 10, 10, 10)
+            run_layout.setSpacing(10)
+            run_layout.addWidget(self.config_panel)
+            run_layout.addWidget(self.control_panel)
+            run_layout.addWidget(self.status_panel)
+            run_layout.addStretch(1)
+
+            self.run_tab = self._scrollable_tab(self.run_section)
+            self.tabs.addTab(self.run_tab, "Run")
+
+        def _build_calibration_tab(self) -> None:
+            self.calibration_section = QWidget()
+            calibration_layout = QVBoxLayout(self.calibration_section)
+            calibration_layout.setContentsMargins(10, 10, 10, 10)
+            calibration_layout.setSpacing(10)
+            calibration_layout.addWidget(self.calibration_panel)
+
+            self.calibration_tab = self._scrollable_tab(self.calibration_section)
+            self.tabs.addTab(self.calibration_tab, "Calibration")
+
+        def _build_logs_tab(self) -> None:
+            self.logs_section = QWidget()
+            logs_layout = QVBoxLayout(self.logs_section)
+            logs_layout.setContentsMargins(10, 10, 10, 10)
+            logs_layout.setSpacing(10)
+            logs_layout.addWidget(self.log_panel)
+
+            self.logs_tab = self._scrollable_tab(self.logs_section)
+            self.tabs.addTab(self.logs_tab, "Logs")
+
+        def _scrollable_tab(self, content: QWidget) -> QScrollArea:
+            scroll_area = QScrollArea()
+            scroll_area.setWidgetResizable(True)
+            scroll_area.setWidget(content)
+            return scroll_area
 
         def _connect_signals(self) -> None:
             self.start_button.clicked.connect(self._on_start_mock)

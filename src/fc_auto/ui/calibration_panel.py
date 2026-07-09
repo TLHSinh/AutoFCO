@@ -300,7 +300,7 @@ if PYSIDE_AVAILABLE:
             self.region_table.setHorizontalHeaderLabels(
                 ["Code", "Group", "Region", "Display name", "Purpose", "Usage", "Status"]
             )
-            self.region_table.setMinimumHeight(210)
+            self.region_table.setMinimumHeight(360)
             self.region_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
             root_layout.addWidget(self.region_table)
 

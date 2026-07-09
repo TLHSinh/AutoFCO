@@ -68,6 +68,33 @@ class MainWindowTests(unittest.TestCase):
 
         self.assertEqual(window.windowTitle(), "FC Auto Desktop Automation")
 
+    def test_main_window_uses_readable_mock_ui_tabs(self) -> None:
+        window = self.make_window()
+
+        tab_names = [window.tabs.tabText(index) for index in range(window.tabs.count())]
+
+        self.assertEqual(tab_names, ["Run", "Calibration", "Logs"])
+        self.assertGreaterEqual(window.minimumWidth(), 980)
+        self.assertGreaterEqual(window.minimumHeight(), 720)
+
+    def test_run_tab_contains_config_control_and_status_panels(self) -> None:
+        window = self.make_window()
+
+        self.assertIs(window.config_panel.parent(), window.run_section)
+        self.assertIs(window.control_panel.parent(), window.run_section)
+        self.assertIs(window.status_panel.parent(), window.run_section)
+
+    def test_calibration_tab_contains_calibration_panel(self) -> None:
+        window = self.make_window()
+
+        self.assertIs(window.calibration_panel.parent(), window.calibration_section)
+        self.assertGreaterEqual(window.calibration_panel.region_table.minimumHeight(), 360)
+
+    def test_logs_tab_contains_log_panel(self) -> None:
+        window = self.make_window()
+
+        self.assertIs(window.log_panel.parent(), window.logs_section)
+
     def test_default_mode_clearly_indicates_mock_dry_run(self) -> None:
         window = self.make_window()
 
