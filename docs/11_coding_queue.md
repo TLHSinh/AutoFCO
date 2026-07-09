@@ -57,7 +57,8 @@ This milestone verifies existing components working together through determinist
 | T-070 Full Unit Test Suite Audit           | DONE    | Unit suite hardened with import-safety, placeholder-boundary, and UI skip-guard audit tests. |
 | T-071 Integration Test Suite               | DONE    | Mock-first integration flows cover workflow, OCR/price, automation safety, and UI wiring. |
 | T-072 Error Reporting and Log Export       | DONE    | Local-only diagnostic export for mock logs, workflow results, and error reports implemented and tested. |
-| T-073 onward Release Hardening             | TODO    | Continue only after dedicated approval for packaging/release hardening. |
+| T-073 PyInstaller Build                    | DONE    | Mock/dry-run PyInstaller spec, UI entry point, build script, and static packaging tests complete. |
+| T-074 Release Checklist                    | TODO    | Continue only after dedicated approval for release checklist hardening. |
 
 ## 3. Completed Tickets
 
@@ -108,13 +109,15 @@ Completed foundation tickets:
 - `T-070`
 - `T-071`
 - `T-072`
+- `T-073`
 
 Current verification:
 
-- `git status`: T-072 log-export files modified/created plus existing T-071 integration-test files.
-- `python scripts/run_tests.py`: 420 tests ran successfully, 0 skipped reported.
+- `git status`: T-073 PyInstaller build files modified/created.
+- `python scripts/run_tests.py`: 427 tests ran successfully, 0 skipped reported.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
+- PyInstaller executable build: not run because PyInstaller is not installed in this environment; static packaging checks passed.
 
 ## 4. Next Recommended Tickets
 
@@ -122,7 +125,7 @@ Recommended safe order:
 
 1. Review and approve the next milestone before vision/template or safety work.
 2. `T-038 Template Matcher` remains blocked until template assets are real and approved.
-3. Continue with `T-073 PyInstaller Build` only after dedicated approval, while `T-038 Template Matcher` remains blocked.
+3. Continue with `T-074 Release Checklist` only after dedicated approval, while `T-038 Template Matcher` remains blocked.
 
 Do not begin `T-038` or later vision/automation work without a dedicated ticket request and mock-first plan.
 
@@ -329,6 +332,15 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Add `tests/unit/test_log_exporter.py`.
 - Update `tests/unit/test_log_panel.py`.
 - Add `tests/integration/test_log_export_integration.py`.
+- Update `docs/11_coding_queue.md`.
+
+`T-073 PyInstaller Build`:
+
+- Add `src/fc_auto/ui/app.py`.
+- Add `packaging/pyinstaller/fc_auto_mock.spec`.
+- Add `scripts/build_pyinstaller.py`.
+- Add `tests/unit/test_pyinstaller_config.py`.
+- Update `README.md`.
 - Update `docs/11_coding_queue.md`.
 
 ## 6. Tests Required Per Next Ticket
@@ -626,6 +638,15 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - LogPanel can export current mock logs/results through the exporter.
 - MainWindow mock logs can be exported through LogPanel in an integration test.
 - Source-safety tests verify no real automation, OCR, capture, template, or popup dependencies are introduced.
+
+`T-073` tests:
+
+- PyInstaller spec exists and points to the mock UI entry point.
+- App name clearly indicates mock/dry-run mode.
+- Build script calls PyInstaller with the mock spec.
+- Spec excludes heavy real automation, capture, and OCR packages from the mock bundle.
+- Spec does not bundle reference screenshots or template assets.
+- Mock UI entry point imports without real automation or OCR dependencies.
 
 ## 7. Commands To Run After Each Ticket
 

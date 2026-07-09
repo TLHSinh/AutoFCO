@@ -19,6 +19,16 @@ python scripts/run_tests.py
 
 If `pytest` is not installed, `scripts/run_tests.py` falls back to Python's built-in `unittest` discovery so the foundation tests can still run.
 
+## Mock Desktop Build
+
+The mock/dry-run desktop UI can be packaged with PyInstaller:
+
+```bash
+python scripts/build_pyinstaller.py
+```
+
+The build uses `packaging/pyinstaller/fc_auto_mock.spec` and writes normal PyInstaller output under `build/` and `dist/`. The packaged app is named `FC Auto Mock Dry Run` and is not a real automation build.
+
 ## Safety
 
 Before any real automation is enabled, the project must pass mock BUY and SELL workflows, emergency stop checks, focus guard checks, region guard checks, and user-confirmed calibration.
