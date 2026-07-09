@@ -97,6 +97,10 @@ class SafetyGuardError(SafetyViolationError):
     """Raised when focus or region guard input is invalid."""
 
 
+class RegionConfigError(SafetyGuardError):
+    """Raised when configured screen regions cannot be loaded safely."""
+
+
 class SafetyPolicyError(SafetyViolationError):
     """Raised when a safety policy cannot evaluate an action."""
 

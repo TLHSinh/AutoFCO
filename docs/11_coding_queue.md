@@ -2,9 +2,9 @@
 
 ## 1. Current Milestone
 
-Current milestone: ActionExecutor safety integration.
+Current milestone: region config to safety-region loading.
 
-This milestone integrates deterministic focus, region, click-permission, and safety-policy decisions into the dry-run/mock ActionExecutor path without enabling real click automation, real BUY/SELL automation, production workflow execution, popup detection, template matching, OCR calls, or screenshot capture.
+This milestone converts read-only region configuration data into validated safety-layer regions for RegionGuard and ClickPermission without enabling real click automation, real BUY/SELL automation, production workflow execution, popup detection, template matching, OCR calls, screenshot capture, or config/assets writes.
 
 ## 2. Ticket Status Table
 
@@ -61,6 +61,7 @@ This milestone integrates deterministic focus, region, click-permission, and saf
 | T-074 Mock/Dry-Run Release Checklist       | DONE    | Mock/dry-run release checklist with verification, smoke-test, packaging, safety, and limitation checks complete. |
 | T-044B Production Safety Guards            | DONE    | Focus guard, region guard, click permission, and conservative safety policy foundation implemented and tested. |
 | T-075 ActionExecutor Safety Integration    | DONE    | Dry-run ActionExecutor actions are gated by SafetyController plus optional ClickPermission/SafetyPolicy decisions. |
+| T-076 Region Config SafeRegion Loader      | DONE    | Read-only region config loader converts validated YAML/dict region definitions into SafeRegion objects and RegionGuard instances. |
 
 ## 3. Completed Tickets
 
@@ -115,14 +116,15 @@ Completed foundation tickets:
 - `T-074`
 - `T-044B`
 - `T-075`
+- `T-076`
 
 Current verification:
 
-- `git status`: T-075 ActionExecutor safety integration files modified/created.
-- `python scripts/run_tests.py`: 476 tests ran successfully, 0 skipped reported.
+- `git status`: T-076 region config loader files modified/created.
+- `python scripts/run_tests.py`: 490 tests ran successfully, 0 skipped reported.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
-- PyInstaller executable build: not run for T-075; this ticket does not change packaging.
+- PyInstaller executable build: not run for T-076; this ticket does not change packaging.
 
 ## 4. Next Recommended Tickets
 
@@ -376,6 +378,14 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Modify `src/fc_auto/domain/errors.py`.
 - Update `tests/unit/test_action_executor.py`.
 - Add `tests/integration/test_action_executor_safety_integration.py`.
+- Update `docs/11_coding_queue.md`.
+
+`T-076 Region Config SafeRegion Loader`:
+
+- Add `src/fc_auto/safety/region_config_loader.py`.
+- Modify `src/fc_auto/domain/errors.py`.
+- Add `tests/unit/test_region_config_loader.py`.
+- Add `tests/integration/test_region_config_to_safety_integration.py`.
 - Update `docs/11_coding_queue.md`.
 
 ## 6. Tests Required Per Next Ticket
@@ -713,6 +723,17 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Keyboard-like actions can be gated by SafetyPolicy before controller delegation.
 - Blocked and allowed action results include safety-decision metadata where practical.
 - Integration tests compose SafetyPolicy, FocusGuard, RegionGuard, ClickPermission, SafetyController, and ActionExecutor.
+- Source-safety tests verify no real automation, OCR, capture, template, popup, or anti-cheat dependency is introduced.
+
+`T-076` tests:
+
+- RegionConfigLoader loads SafeRegion objects from in-memory dictionaries.
+- RegionConfigLoader loads SafeRegion objects from YAML file paths, including the read-only example config.
+- Required annotated region IDs `R01` through `R05`, `B01` through `B08`, and `S01` through `S08` are compatible with the loader.
+- Missing region IDs, missing bounds, invalid negative dimensions, duplicate IDs, and malformed metadata fail clearly with `RegionConfigError`.
+- Region metadata such as name, aliases, usage, description, screen ID, and source path is preserved safely.
+- Loaded SafeRegion objects can construct RegionGuard instances.
+- ClickPermission can evaluate points against a RegionGuard built from the example region config.
 - Source-safety tests verify no real automation, OCR, capture, template, popup, or anti-cheat dependency is introduced.
 
 ## 7. Commands To Run After Each Ticket
