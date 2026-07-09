@@ -2,9 +2,9 @@
 
 ## 1. Current Milestone
 
-Current milestone: mock-mode UI foundation.
+Current milestone: production-readiness test hardening.
 
-This milestone may add PySide6 UI panels that configure and observe mock workflows. It must not add real click automation, real BUY/SELL automation, production workflow execution, popup detection, template matching, OCR calls, or screenshot capture.
+This milestone hardens the existing test suite and project readiness checks. It must not add real click automation, real BUY/SELL automation, production workflow execution, popup detection, template matching, OCR calls, or screenshot capture.
 
 ## 2. Ticket Status Table
 
@@ -53,7 +53,8 @@ This milestone may add PySide6 UI panels that configure and observe mock workflo
 | T-064 Status Panel                         | DONE    | Mock-mode status panel implemented with workflow/safety/result display tests. |
 | T-065 Calibration Panel                    | DONE    | Mock/read-only calibration readiness panel implemented and tested.   |
 | T-066 Mock UI Layout Stabilization         | DONE    | Main window reorganized into Run, Calibration, and Logs tabs with layout tests. |
-| T-070 onward Production Readiness          | TODO    | Continue only after dedicated approval for test/release hardening.   |
+| T-070 Full Unit Test Suite Audit           | DONE    | Unit suite hardened with import-safety, placeholder-boundary, and UI skip-guard audit tests. |
+| T-071 onward Production Readiness          | TODO    | Continue only after dedicated approval for integration/release hardening. |
 
 ## 3. Completed Tickets
 
@@ -100,11 +101,12 @@ Completed foundation tickets:
 - `T-064`
 - `T-065`
 - `T-066`
+- `T-070`
 
 Current verification:
 
-- `git status`: T-066 layout stabilization files modified.
-- `python scripts/run_tests.py`: 389 tests ran successfully.
+- `git status`: T-070 test-hardening files modified.
+- `python scripts/run_tests.py`: 394 tests ran successfully, 0 skipped reported.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
 
@@ -114,7 +116,7 @@ Recommended safe order:
 
 1. Review and approve the next milestone before vision/template or safety work.
 2. `T-038 Template Matcher` remains blocked until template assets are real and approved.
-3. Continue with production-readiness tickets only after dedicated approval, while `T-038 Template Matcher` remains blocked.
+3. Continue with `T-071 Integration Test Suite` only after dedicated approval, while `T-038 Template Matcher` remains blocked.
 
 Do not begin `T-038` or later vision/automation work without a dedicated ticket request and mock-first plan.
 
@@ -291,6 +293,11 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Modify `src/fc_auto/ui/main_window.py`.
 - Modify `src/fc_auto/ui/calibration_panel.py` only for a small readability sizing fix.
 - Update `tests/unit/test_main_window.py`.
+- Update `docs/11_coding_queue.md`.
+
+`T-070 Full Unit Test Suite Audit`:
+
+- Add or update focused files under `tests/unit/`.
 - Update `docs/11_coding_queue.md`.
 
 ## 6. Tests Required Per Next Ticket
@@ -549,6 +556,15 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Logs tab contains LogPanel.
 - Existing Start Mock and Reset behavior still work through the reorganized layout.
 - Source-safety test verifies no real mouse, keyboard, OCR, capture, template, popup, or action-executor dependencies are used.
+
+`T-070` tests:
+
+- Current unit suite count and skip behavior are verified through the standard test runner.
+- Mock workflow and UI modules are audited for out-of-scope top-level imports.
+- Heavy dependencies such as real OCR, capture, mouse, keyboard, and vision packages remain lazy or absent at module import time.
+- Unit tests do not import real UI automation or OCR dependencies.
+- UI tests retain PySide6 skip guards and offscreen Qt setup.
+- Future-ticket placeholder modules remain unimplemented until their dedicated tickets.
 
 ## 7. Commands To Run After Each Ticket
 
