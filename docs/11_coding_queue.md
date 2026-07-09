@@ -51,7 +51,8 @@ This milestone may add PySide6 UI panels that configure and observe mock workflo
 | T-062 Control Buttons                      | DONE    | Mock-mode control panel implemented with start/pause/resume/stop/emergency/reset tests. |
 | T-063 Log Panel                            | DONE    | Mock-mode log panel implemented with event/result/history display tests. |
 | T-064 Status Panel                         | DONE    | Mock-mode status panel implemented with workflow/safety/result display tests. |
-| T-065 onward UI/Production                 | TODO    | Continue with calibration UI only after dedicated approval.          |
+| T-065 Calibration Panel                    | DONE    | Mock/read-only calibration readiness panel implemented and tested.   |
+| T-070 onward Production Readiness          | TODO    | Continue only after dedicated approval for test/release hardening.   |
 
 ## 3. Completed Tickets
 
@@ -96,11 +97,12 @@ Completed foundation tickets:
 - `T-062`
 - `T-063`
 - `T-064`
+- `T-065`
 
 Current verification:
 
-- `git status`: T-064 implementation files modified/created.
-- `python scripts/run_tests.py`: 374 tests ran successfully.
+- `git status`: T-065 implementation files modified/created.
+- `python scripts/run_tests.py`: 385 tests ran successfully.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
 
@@ -110,7 +112,7 @@ Recommended safe order:
 
 1. Review and approve the next milestone before vision/template or safety work.
 2. `T-038 Template Matcher` remains blocked until template assets are real and approved.
-3. Continue with `T-065 Calibration Panel` only after a dedicated mock/UI-only plan, while `T-038 Template Matcher` remains blocked.
+3. Continue with production-readiness tickets only after dedicated approval, while `T-038 Template Matcher` remains blocked.
 
 Do not begin `T-038` or later vision/automation work without a dedicated ticket request and mock-first plan.
 
@@ -273,6 +275,13 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Add `src/fc_auto/ui/status_panel.py`.
 - Modify `src/fc_auto/ui/main_window.py`.
 - Add `tests/unit/test_status_panel.py`.
+- Update `docs/11_coding_queue.md`.
+
+`T-065 Calibration Panel`:
+
+- Add `src/fc_auto/ui/calibration_panel.py`.
+- Modify `src/fc_auto/ui/main_window.py`.
+- Add `tests/unit/test_calibration_panel.py`.
 - Update `docs/11_coding_queue.md`.
 
 ## 6. Tests Required Per Next Ticket
@@ -510,6 +519,17 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Stop reason and failure/error summary display are covered.
 - Main window integrates the status panel.
 - Start, pause, resume, stop, emergency stop, and reset update the status panel.
+- Source-safety test verifies no real mouse, keyboard, OCR, capture, template, popup, or action-executor dependencies are used.
+
+`T-065` tests:
+
+- Calibration panel instantiation and mock/dry-run mode indicator are covered.
+- Required favorite-player region codes `R01` through `R05` are covered.
+- Required BUY region codes `B01` through `B08` are covered.
+- Required SELL region codes `S01` through `S08` are covered.
+- Region purpose, usage, configured/recommended-recalibration status, and pending popup rows are covered.
+- Read-only refresh behavior is covered.
+- Main window integrates the calibration panel.
 - Source-safety test verifies no real mouse, keyboard, OCR, capture, template, popup, or action-executor dependencies are used.
 
 ## 7. Commands To Run After Each Ticket

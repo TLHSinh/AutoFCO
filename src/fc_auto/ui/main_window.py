@@ -4,6 +4,7 @@ from typing import Any
 
 from fc_auto.automation.safety_controller import SafetyController
 from fc_auto.domain.enums import ActionType
+from fc_auto.ui.calibration_panel import CalibrationPanel
 from fc_auto.ui.config_panel import ConfigPanel, ConfigPanelValues
 from fc_auto.ui.control_panel import ControlPanel
 from fc_auto.ui.log_panel import LogPanel
@@ -130,6 +131,9 @@ if PYSIDE_AVAILABLE:
             self.status_panel = StatusPanel()
             self.status_label = self.status_panel.status_label
             root_layout.addWidget(self.status_panel)
+
+            self.calibration_panel = CalibrationPanel()
+            root_layout.addWidget(self.calibration_panel)
 
             self.log_panel = LogPanel()
             self.result_summary = self.log_panel.result_summary
