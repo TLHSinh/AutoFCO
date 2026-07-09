@@ -101,6 +101,10 @@ class RegionConfigError(SafetyGuardError):
     """Raised when configured screen regions cannot be loaded safely."""
 
 
+class ActionRegionMapError(SafetyGuardError):
+    """Raised when semantic action names cannot be mapped to safe regions."""
+
+
 class SafetyPolicyError(SafetyViolationError):
     """Raised when a safety policy cannot evaluate an action."""
 

@@ -2,9 +2,9 @@
 
 ## 1. Current Milestone
 
-Current milestone: region config to safety-region loading.
+Current milestone: semantic action-region mapping.
 
-This milestone converts read-only region configuration data into validated safety-layer regions for RegionGuard and ClickPermission without enabling real click automation, real BUY/SELL automation, production workflow execution, popup detection, template matching, OCR calls, screenshot capture, or config/assets writes.
+This milestone maps high-level semantic action names to validated safe region IDs for RegionGuard and ClickPermission without enabling real click automation, real BUY/SELL automation, production workflow execution, popup detection, template matching, OCR calls, screenshot capture, or config/assets writes.
 
 ## 2. Ticket Status Table
 
@@ -62,6 +62,7 @@ This milestone converts read-only region configuration data into validated safet
 | T-044B Production Safety Guards            | DONE    | Focus guard, region guard, click permission, and conservative safety policy foundation implemented and tested. |
 | T-075 ActionExecutor Safety Integration    | DONE    | Dry-run ActionExecutor actions are gated by SafetyController plus optional ClickPermission/SafetyPolicy decisions. |
 | T-076 Region Config SafeRegion Loader      | DONE    | Read-only region config loader converts validated YAML/dict region definitions into SafeRegion objects and RegionGuard instances. |
+| T-077 Semantic Action Region Mapping       | DONE    | High-level semantic action names resolve to validated safe region IDs for mock/dry-run safety checks. |
 
 ## 3. Completed Tickets
 
@@ -117,14 +118,15 @@ Completed foundation tickets:
 - `T-044B`
 - `T-075`
 - `T-076`
+- `T-077`
 
 Current verification:
 
-- `git status`: T-076 region config loader files modified/created.
-- `python scripts/run_tests.py`: 490 tests ran successfully, 0 skipped reported.
+- `git status`: T-077 semantic action-region mapping files modified/created.
+- `python scripts/run_tests.py`: 510 tests ran successfully, 0 skipped reported.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
-- PyInstaller executable build: not run for T-076; this ticket does not change packaging.
+- PyInstaller executable build: not run for T-077; this ticket does not change packaging.
 
 ## 4. Next Recommended Tickets
 
@@ -386,6 +388,14 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Modify `src/fc_auto/domain/errors.py`.
 - Add `tests/unit/test_region_config_loader.py`.
 - Add `tests/integration/test_region_config_to_safety_integration.py`.
+- Update `docs/11_coding_queue.md`.
+
+`T-077 Semantic Action Region Mapping`:
+
+- Add `src/fc_auto/safety/action_region_map.py`.
+- Modify `src/fc_auto/domain/errors.py`.
+- Add `tests/unit/test_action_region_map.py`.
+- Add `tests/integration/test_action_region_mapping_integration.py`.
 - Update `docs/11_coding_queue.md`.
 
 ## 6. Tests Required Per Next Ticket
@@ -734,6 +744,18 @@ Do not begin `T-038` or later vision/automation work without a dedicated ticket 
 - Region metadata such as name, aliases, usage, description, screen ID, and source path is preserved safely.
 - Loaded SafeRegion objects can construct RegionGuard instances.
 - ClickPermission can evaluate points against a RegionGuard built from the example region config.
+- Source-safety tests verify no real automation, OCR, capture, template, popup, or anti-cheat dependency is introduced.
+
+`T-077` tests:
+
+- Default semantic mapping includes favorite-list, BUY, and SELL actions.
+- Known semantic actions resolve to documented region IDs, including `favorite.select_row_2 -> R03`, `buy.open_dialog -> R04`, `buy.confirm_order -> B05`, `sell.confirm_order -> S05`, `buy.read_max_price -> B02`, and `sell.read_min_price -> S02`.
+- Unknown semantic actions fail clearly with `ActionRegionMapError`.
+- Mapped region IDs that are not loaded fail clearly.
+- Invalid and duplicate mapping definitions are rejected.
+- Mapping metadata such as action type, workflow type, description, and expected usage is preserved safely.
+- Loaded example config regions can be resolved to `SafeRegion` objects.
+- Integration tests compose RegionConfigLoader, SemanticActionRegionMapper, RegionGuard, and ClickPermission.
 - Source-safety tests verify no real automation, OCR, capture, template, popup, or anti-cheat dependency is introduced.
 
 ## 7. Commands To Run After Each Ticket
