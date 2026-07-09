@@ -20,8 +20,11 @@ from fc_auto.vision.ui_detection_alignment import (
     UiDetectionAlignmentReport,
     UiDetectionAlignmentChecker,
 )
+from fc_auto.vision.ui_detection_budget import (
+    UiDetectionBudgetReport,
+    UiDetectionBudgetChecker,
+)
 from fc_auto.vision.ui_detector import UIDetector
-from fc_auto.vision.ui_detector_scope import detection_target_by_id
 
 
 ANNOTATED_DIAGNOSTIC_NOTE = (
@@ -109,6 +112,12 @@ def run_diagnostics(
         diagnostic_budget=max_search_positions,
     ).check(region_guard)
     lines.extend(_render_alignment_report(alignment_report))
+    budget_report = UiDetectionBudgetChecker(
+        template_base_dir=template_dir,
+        budget_limit=max_search_positions,
+        skip_over_budget=True,
+    ).check(region_guard, alignment_report=alignment_report)
+    lines.extend(_render_budget_report(budget_report))
 
     detector = UIDetector(
         matcher=TemplateMatcher(template_base_dir=template_dir, default_threshold=threshold)
@@ -119,7 +128,7 @@ def run_diagnostics(
         base_dir=reference_dir,
         specs=REFERENCE_DIAGNOSTICS,
         threshold=threshold,
-        max_search_positions=max_search_positions,
+        budget_report=budget_report,
     ))
     lines.extend(_render_specs(
         detector=detector,
@@ -127,7 +136,7 @@ def run_diagnostics(
         base_dir=annotated_dir,
         specs=ANNOTATED_DIAGNOSTICS,
         threshold=threshold,
-        max_search_positions=max_search_positions,
+        budget_report=budget_report,
     ))
     return lines, True
 
@@ -157,6 +166,38 @@ def _render_alignment_report(report: UiDetectionAlignmentReport) -> list[str]:
     return lines
 
 
+def _render_budget_report(report: UiDetectionBudgetReport) -> list[str]:
+    lines = [
+        "",
+        "Search Budget Review:",
+        f"  budget limit: {report.budget_limit}",
+    ]
+    for status, count in sorted(report.status_counts().items()):
+        lines.append(f"  {status}: {count}")
+    for result in report.results:
+        region = result.selected_region_id or "-"
+        template_dimensions = (
+            f"{result.template_width}x{result.template_height}"
+            if result.template_width is not None and result.template_height is not None
+            else "unknown"
+        )
+        region_dimensions = (
+            f"{result.selected_region_width}x{result.selected_region_height}"
+            if result.selected_region_width is not None and result.selected_region_height is not None
+            else "unknown"
+        )
+        cost = result.estimated_cost if result.estimated_cost is not None else "unknown"
+        skip_note = " skip" if result.should_skip else ""
+        lines.append(
+            "  "
+            f"{result.target_id}/{result.template_filename}: "
+            f"{result.budget_status}{skip_note} template={template_dimensions} "
+            f"region={region} region_size={region_dimensions} "
+            f"cost={cost}/{result.budget_limit} - {result.recommendation}"
+        )
+    return lines
+
+
 def _render_specs(
     *,
     detector: UIDetector,
@@ -164,7 +205,7 @@ def _render_specs(
     base_dir: Path,
     specs: tuple[ScreenshotDiagnosticSpec, ...],
     threshold: float,
-    max_search_positions: int,
+    budget_report: UiDetectionBudgetReport,
 ) -> list[str]:
     lines: list[str] = ["", f"{specs[0].kind.title()} screenshots: {base_dir}"]
     for spec in specs:
@@ -183,7 +224,7 @@ def _render_specs(
                 image_path=image_path,
                 target_id=target_id,
                 threshold=threshold,
-                max_search_positions=max_search_positions,
+                budget_report=budget_report,
             ))
     return lines
 
@@ -195,14 +236,15 @@ def _render_target_detection(
     image_path: Path,
     target_id: str,
     threshold: float,
-    max_search_positions: int,
+    budget_report: UiDetectionBudgetReport,
 ) -> str:
-    estimated_positions = _estimate_search_positions(detector, region_guard, target_id)
-    if estimated_positions is not None and estimated_positions > max_search_positions:
+    budget_result = _budget_result_for_target(budget_report, target_id)
+    if budget_result is not None and budget_result.should_skip:
         return (
             f"  {target_id}: SKIPPED "
-            f"(estimated search positions {estimated_positions} exceed diagnostic budget "
-            f"{max_search_positions})"
+            f"(budget status {budget_result.budget_status}; estimated cost "
+            f"{budget_result.estimated_cost} exceeds diagnostic budget "
+            f"{budget_result.budget_limit})"
         )
     try:
         result = detector.detect(target_id, image_path, region_guard, threshold=threshold)
@@ -216,37 +258,15 @@ def _render_target_detection(
     )
 
 
-def _estimate_search_positions(detector: UIDetector, region_guard, target_id: str) -> int | None:
-    try:
-        target = detection_target_by_id(target_id)
-        estimates: list[int] = []
-        for template_name, region_id in _evidence_pairs(target):
-            template = detector.matcher.load_template(template_name)
-            region = region_guard.get_region(region_id)
-            if template.width > region.width or template.height > region.height:
-                region = _first_fitting_fallback(detector, region_guard, target, template)
-                if region is None:
-                    return None
-            estimates.append((region.width - template.width + 1) * (region.height - template.height + 1))
-        return min(estimates) if estimates else None
-    except Exception:
+def _budget_result_for_target(report: UiDetectionBudgetReport, target_id: str):
+    candidates = tuple(result for result in report.results if result.target_id == target_id)
+    if not candidates:
         return None
-
-
-def _first_fitting_fallback(detector: UIDetector, region_guard, target, template):
-    for region_id in target.fallback_region_ids:
-        region = region_guard.get_region(region_id)
-        if template.width <= region.width and template.height <= region.height:
-            return region
-    return None
-
-
-def _evidence_pairs(target) -> tuple[tuple[str, str], ...]:
-    if len(target.template_filenames) == len(target.search_region_ids):
-        return tuple(zip(target.template_filenames, target.search_region_ids, strict=True))
-    if len(target.template_filenames) == 1:
-        return tuple((target.template_filenames[0], region_id) for region_id in target.search_region_ids)
-    return ()
+    return min(
+        candidates,
+        key=lambda result: result.estimated_cost
+        if result.estimated_cost is not None else result.budget_limit + 1,
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:

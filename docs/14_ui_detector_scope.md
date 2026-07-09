@@ -70,6 +70,22 @@ The alignment checker compares each required template size with its primary sear
 
 Current supplied assets may require review because some button templates are slightly larger than the button-specific regions. The safe decision is to use explicit parent/fallback regions and report the condition; do not switch to whole-screen matching by default.
 
+## Diagnostic Search Budget Notes
+
+`T-086` adds a read-only search-budget report for offline diagnostics. The budget checker estimates the number of template positions that would be scanned inside the selected region:
+
+`(selected_region_width - template_width + 1) * (selected_region_height - template_height + 1)`
+
+Budget statuses are diagnostic-only:
+
+- `within_budget`: small constrained search.
+- `near_budget`: close to the configured diagnostic limit.
+- `over_budget`: exceeds the configured limit and needs review.
+- `skipped_by_budget`: diagnostics should skip the supplied-image match to stay fast.
+- `review_needed`: large window or incomplete mapping should be reviewed before automation-facing vision behavior.
+
+Large BUY/SELL window targets may remain `review_needed` even when they are region-constrained. Future optimization should prefer tighter supplied regions or a documented downsample strategy, not global whole-screen matching.
+
 ## Future T-039 Boundary
 
 A future `T-039 UI Detector` may:
