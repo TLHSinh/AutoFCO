@@ -132,12 +132,14 @@ class MainWindowTests(unittest.TestCase):
         window = self.make_window()
         window.result_summary.setPlainText("old result")
         window.history_list.addItem("old transition")
+        window.log_panel.append_event("old event")
 
         window._on_reset_mock()
 
         self.assertIn("Ready", window.status_label.text())
         self.assertIn("No mock workflow", window.result_summary.toPlainText())
         self.assertEqual(window.history_list.count(), 0)
+        self.assertEqual(window.event_log.toPlainText(), "")
 
     def test_invalid_row_position_is_rejected(self) -> None:
         fake_engine = FakeWorkflowEngine(make_result(ActionType.BUY))

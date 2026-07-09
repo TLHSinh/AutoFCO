@@ -6,19 +6,18 @@ from fc_auto.automation.safety_controller import SafetyController
 from fc_auto.domain.enums import ActionType
 from fc_auto.ui.config_panel import ConfigPanel, ConfigPanelValues
 from fc_auto.ui.control_panel import ControlPanel
+from fc_auto.ui.log_panel import LogPanel
 from fc_auto.workflow.workflow_context import WorkflowContext
 from fc_auto.workflow.workflow_engine import WorkflowEngine, WorkflowEngineResult
 
 try:  # pragma: no cover - exercised in environments with PySide6 installed.
-    from PySide6.QtWidgets import QLabel, QListWidget, QMainWindow, QTextEdit, QVBoxLayout, QWidget
+    from PySide6.QtWidgets import QLabel, QMainWindow, QVBoxLayout, QWidget
 
     PYSIDE_AVAILABLE = True
     _PYSIDE_IMPORT_ERROR: ModuleNotFoundError | None = None
 except ModuleNotFoundError as exc:  # pragma: no cover - environment dependent.
     QLabel = object  # type: ignore[assignment]
-    QListWidget = object  # type: ignore[assignment]
     QMainWindow = object  # type: ignore[assignment]
-    QTextEdit = object  # type: ignore[assignment]
     QVBoxLayout = object  # type: ignore[assignment]
     QWidget = object  # type: ignore[assignment]
     PYSIDE_AVAILABLE = False
@@ -132,15 +131,11 @@ if PYSIDE_AVAILABLE:
             self.status_label.setObjectName("statusLabel")
             root_layout.addWidget(self.status_label)
 
-            self.result_summary = QTextEdit()
-            self.result_summary.setReadOnly(True)
-            self.result_summary.setMinimumHeight(120)
-            root_layout.addWidget(self.result_summary)
-
-            root_layout.addWidget(QLabel("State history"))
-            self.history_list = QListWidget()
-            self.history_list.setMinimumHeight(140)
-            root_layout.addWidget(self.history_list)
+            self.log_panel = LogPanel()
+            self.result_summary = self.log_panel.result_summary
+            self.history_list = self.log_panel.history_list
+            self.event_log = self.log_panel.event_log
+            root_layout.addWidget(self.log_panel)
 
             self.setCentralWidget(central_widget)
 
@@ -162,8 +157,8 @@ if PYSIDE_AVAILABLE:
             self.safety_controller.mark_running(metadata={"mode": "mock"})
             self.status_label.setText("Running mock workflow...")
             self.control_panel.set_running()
-            self.result_summary.clear()
-            self.history_list.clear()
+            self.log_panel.clear_logs()
+            self.log_panel.append_event(f"Mock {user_input.action_type.value} workflow started.")
 
             context = WorkflowContext(
                 action_type=user_input.action_type,
@@ -187,29 +182,32 @@ if PYSIDE_AVAILABLE:
         def _on_pause_mock(self) -> None:
             self.safety_controller.pause(metadata={"source": "main_window"})
             self.status_label.setText("Mock workflow paused.")
+            self.log_panel.append_event("Mock workflow paused.")
             self.control_panel.set_paused()
 
         def _on_resume_mock(self) -> None:
             self.safety_controller.resume(metadata={"source": "main_window"})
             self.status_label.setText("Mock workflow resumed.")
+            self.log_panel.append_event("Mock workflow resumed.")
             self.control_panel.set_running()
 
         def _on_stop_mock(self) -> None:
             self.safety_controller.stop(metadata={"source": "main_window"})
             self.status_label.setText("Mock workflow stopped by user.")
+            self.log_panel.append_event("Mock workflow stopped by user.")
             self.control_panel.set_stopped()
 
         def _on_emergency_stop_mock(self) -> None:
             self.safety_controller.emergency_stop(metadata={"source": "main_window"})
             self.status_label.setText("Emergency stopped in mock mode.")
+            self.log_panel.append_event("Emergency stopped in mock mode.")
             self.control_panel.set_emergency_stopped()
 
         def _on_reset_mock(self) -> None:
             self.safety_controller.reset(metadata={"source": "main_window"})
             self.last_result = None
             self.status_label.setText("Ready for mock workflow.")
-            self.result_summary.setPlainText("No mock workflow has run yet.")
-            self.history_list.clear()
+            self.log_panel.set_idle()
             self.control_panel.set_idle()
 
         def _display_result(self, result: WorkflowEngineResult) -> None:
@@ -219,30 +217,15 @@ if PYSIDE_AVAILABLE:
                 f"Mock {result.action_type.value} finished: {result.status.value}"
             )
             self.control_panel.set_stopped()
-            self.result_summary.setPlainText(
-                "\n".join(
-                    (
-                        f"Action: {result.action_type.value}",
-                        f"Status: {result.status.value}",
-                        f"Reason: {self._value_to_text(result.reason)}",
-                        f"Attempts: {result.attempts}",
-                        f"Last price: {self._value_to_text(result.last_price)}",
-                        f"Current price: {self._value_to_text(result.current_price)}",
-                        f"Target price: {self._value_to_text(result.target_price)}",
-                    )
-                )
-            )
-            for transition in result.state_history:
-                self.history_list.addItem(
-                    f"{transition.get('from_state')} -> {transition.get('to_state')}"
-                )
+            self.log_panel.display_result(result)
 
         def _set_idle_state(self) -> None:
             self.control_panel.set_idle()
-            self.result_summary.setPlainText("No mock workflow has run yet.")
+            self.log_panel.set_idle()
 
         def _show_validation_error(self, message: str) -> None:
             self.status_label.setText(message)
+            self.log_panel.append_event(f"Validation error: {message}")
             self.control_panel.set_idle()
 
         def _value_to_text(self, value: Any) -> str:
