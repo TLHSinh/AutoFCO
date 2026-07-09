@@ -113,6 +113,14 @@ class ActionPlanBuildError(SafetyGuardError):
     """Raised when a semantic action plan cannot be built safely."""
 
 
+class AssetValidationError(FcAutoError):
+    """Raised when expected reference or template assets are missing or invalid."""
+
+
+class TemplateMatcherError(FcAutoError):
+    """Raised when template matching input or execution is invalid."""
+
+
 class SafetyPolicyError(SafetyViolationError):
     """Raised when a safety policy cannot evaluate an action."""
 
