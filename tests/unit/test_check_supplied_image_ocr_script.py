@@ -90,6 +90,58 @@ class CheckSuppliedImageOcrScriptTests(unittest.TestCase):
         self.assertIn("buy.max_price: OK", text)
         self.assertIn("parsed=140000000000000", text)
 
+    def test_preprocess_option_works_with_fake_backend(self) -> None:
+        script = load_script()
+        with tempfile.TemporaryDirectory() as temp_dir:
+            image_path = Path(temp_dir) / "generated.bmp"
+            write_large_bmp(image_path)
+            output = StringIO()
+
+            with redirect_stdout(output):
+                exit_code = script.main(
+                    [
+                        "--engine",
+                        "fake",
+                        "--image",
+                        str(image_path),
+                        "--target",
+                        "buy.max_price",
+                        "--preprocess",
+                        "grayscale",
+                    ]
+                )
+
+        text = output.getvalue()
+        self.assertEqual(exit_code, 0)
+        self.assertIn("Preprocessing modes: grayscale", text)
+        self.assertIn("preprocess=grayscale", text)
+
+    def test_compare_preprocessing_works_with_fake_backend(self) -> None:
+        script = load_script()
+        with tempfile.TemporaryDirectory() as temp_dir:
+            image_path = Path(temp_dir) / "generated.bmp"
+            write_large_bmp(image_path)
+            output = StringIO()
+
+            with redirect_stdout(output):
+                exit_code = script.main(
+                    [
+                        "--engine",
+                        "fake",
+                        "--image",
+                        str(image_path),
+                        "--target",
+                        "buy.max_price",
+                        "--compare-preprocessing",
+                    ]
+                )
+
+        text = output.getvalue()
+        self.assertEqual(exit_code, 0)
+        self.assertIn("preprocessing comparison", text)
+        self.assertIn("preprocess=none", text)
+        self.assertIn("preprocess=grayscale_threshold", text)
+
     def test_source_safety_has_no_real_automation_dependencies(self) -> None:
         source = Path("scripts/check_supplied_image_ocr.py").read_text(encoding="utf-8")
         forbidden = (

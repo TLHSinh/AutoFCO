@@ -71,6 +71,22 @@ class SuppliedImageOcrIntegrationTests(unittest.TestCase):
             self.assertEqual(report.results[1].region_id, "S02")
             self.assertEqual(report.results[1].parsed_price, 114_000_000_000_000)
 
+    def test_pipeline_compares_preprocessing_modes_with_generated_image(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            image_path = Path(temp_dir) / "generated.bmp"
+            write_large_bmp(image_path)
+            pipeline = SuppliedImageOcrPipeline(ocr_service=RegionAwareFakeOcrService())  # type: ignore[arg-type]
+
+            report = pipeline.compare_preprocessing(
+                image_path,
+                "buy.max_price",
+                preprocessing_modes=("none", "scale_2x"),
+            )
+
+            self.assertTrue(report.success)
+            self.assertEqual([result.metadata["preprocessing"]["mode"] for result in report.results], ["none", "scale_2x"])
+            self.assertEqual(report.results[1].metadata["preprocessing"]["output_width"], 284)
+
     def test_script_is_importable_and_no_image_mode_is_non_failing(self) -> None:
         script_path = PROJECT_ROOT / "scripts" / "check_supplied_image_ocr.py"
         spec = importlib.util.spec_from_file_location("check_supplied_image_ocr", script_path)
@@ -94,6 +110,7 @@ class SuppliedImageOcrIntegrationTests(unittest.TestCase):
 
     def test_source_safety_has_no_real_automation_or_capture_dependencies(self) -> None:
         sources = (
+            Path("src/fc_auto/ocr/ocr_preprocessing.py"),
             Path("src/fc_auto/ocr/supplied_image_ocr.py"),
             Path("scripts/check_supplied_image_ocr.py"),
         )

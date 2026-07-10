@@ -12,6 +12,7 @@ if str(SRC_DIR) not in sys.path:
 
 from fc_auto.domain.errors import SuppliedImageOcrError
 from fc_auto.ocr.ocr_backend_factory import OcrBackendFactory, SUPPORTED_OCR_BACKENDS
+from fc_auto.ocr.ocr_preprocessing import SUPPORTED_OCR_PREPROCESSING_MODES, expand_preprocessing_modes
 from fc_auto.ocr.read_contracts import OcrReadContractRegistry
 from fc_auto.ocr.supplied_image_ocr import SuppliedImageOcrPipeline
 
@@ -31,6 +32,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("images", nargs="*", help="Optional supplied image paths to inspect.")
     parser.add_argument("--image", action="append", dest="image_options", help="Supplied image path to inspect.")
     parser.add_argument("--target", action="append", dest="targets", help="OCR contract target to read.")
+    parser.add_argument("--all-targets", action="store_true", help="Read all supported OCR targets.")
     parser.add_argument(
         "--engine",
         choices=SUPPORTED_OCR_BACKENDS,
@@ -43,6 +45,17 @@ def main(argv: list[str] | None = None) -> int:
         default=str(REPO_ROOT / "configs" / "regions" / "fc_online_regions.example.yaml"),
         help="Read-only region config path.",
     )
+    parser.add_argument(
+        "--preprocess",
+        choices=SUPPORTED_OCR_PREPROCESSING_MODES + ("all",),
+        default="none",
+        help="In-memory OCR preprocessing mode. Use all to compare every mode.",
+    )
+    parser.add_argument(
+        "--compare-preprocessing",
+        action="store_true",
+        help="Run every preprocessing mode for each selected target.",
+    )
     args = parser.parse_args(argv)
 
     registry = OcrReadContractRegistry()
@@ -53,7 +66,8 @@ def main(argv: list[str] | None = None) -> int:
     option_images = tuple(Path(path) for path in (args.image_options or ()))
     positional_images = tuple(Path(path) for path in args.images)
     image_paths = option_images + positional_images
-    targets = tuple(args.targets) if args.targets else DEFAULT_TARGETS
+    targets = DEFAULT_TARGETS if args.all_targets or not args.targets else tuple(args.targets)
+    preprocessing_modes = expand_preprocessing_modes(args.preprocess, compare=args.compare_preprocessing)
     backend_factory = OcrBackendFactory()
     backend_result = backend_factory.create_service(args.engine)
     pipeline = SuppliedImageOcrPipeline(
@@ -62,6 +76,7 @@ def main(argv: list[str] | None = None) -> int:
         registry=registry,
         selected_engine=backend_result.selected_engine,
         engine_status=backend_result.status.to_dict(),
+        preprocessing_mode=preprocessing_modes[0],
     )
 
     print("Supplied-Image OCR Calibration Diagnostic")
@@ -70,6 +85,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Selected engine: {backend_result.selected_engine}")
     print(f"Engine availability: {'available' if backend_result.available else 'unavailable'}")
     print(f"Engine message: {backend_result.status.message}")
+    print(f"Preprocessing modes: {', '.join(preprocessing_modes)}")
     print("Backend status:")
     for status in backend_factory.list_statuses().values():
         selected = " (selected)" if status.engine == backend_result.status.engine else ""
@@ -80,6 +96,7 @@ def main(argv: list[str] | None = None) -> int:
         print("\nNo supplied image path was provided.")
         print("Use --image <path> or a positional image path to run local-image OCR calibration.")
         print("Use --list-targets to see supported OCR read targets.")
+        print("Use --preprocess all or --compare-preprocessing to compare OCR preprocessing modes.")
         return 0
 
     any_present = False
@@ -91,19 +108,10 @@ def main(argv: list[str] | None = None) -> int:
             continue
         any_present = True
         for target in targets:
-            try:
-                result = pipeline.read_target(image_path, target)
-            except SuppliedImageOcrError as exc:
-                print(f"  {target}: ERROR - {exc}")
-                continue
-            status = "OK" if result.success else "NOT READY"
-            parsed = f" parsed={result.parsed_price}" if result.parsed_price is not None else ""
-            confidence = f" confidence={result.confidence:.3f}" if result.confidence is not None else ""
-            normalized = f" normalized={result.normalized_text!r}" if result.normalized_text else ""
-            print(
-                f"  {target}: {status} region={result.region_id}{parsed}{confidence}{normalized} "
-                f"- {result.message}"
-            )
+            if len(preprocessing_modes) > 1:
+                _print_compare_results(pipeline, image_path, target, preprocessing_modes)
+            else:
+                _print_single_result(pipeline, image_path, target, preprocessing_modes[0])
 
     if not any_present:
         print("\nNo supplied images were present. This is non-blocking for diagnostics.")
@@ -117,6 +125,53 @@ def _print_targets(registry: OcrReadContractRegistry) -> None:
             f"  {contract.key}: region={contract.region_id} "
             f"workflow={contract.workflow_type} value_type={contract.value_type}"
         )
+
+
+def _print_single_result(
+    pipeline: SuppliedImageOcrPipeline,
+    image_path: Path,
+    target: str,
+    preprocessing_mode: str,
+) -> None:
+    try:
+        result = pipeline.read_target(image_path, target, preprocessing_mode=preprocessing_mode)
+    except SuppliedImageOcrError as exc:
+        print(f"  {target}: ERROR - {exc}")
+        return
+    print(f"  {_format_result_line(result)}")
+
+
+def _print_compare_results(
+    pipeline: SuppliedImageOcrPipeline,
+    image_path: Path,
+    target: str,
+    preprocessing_modes: tuple[str, ...],
+) -> None:
+    try:
+        report = pipeline.compare_preprocessing(
+            image_path,
+            target,
+            preprocessing_modes=preprocessing_modes,
+        )
+    except SuppliedImageOcrError as exc:
+        print(f"  {target}: ERROR - {exc}")
+        return
+    print(f"  {target}: preprocessing comparison ({len(report.results)} modes)")
+    for result in report.results:
+        print(f"    {_format_result_line(result)}")
+
+
+def _format_result_line(result) -> str:  # type: ignore[no-untyped-def]
+    status = "OK" if result.success else "NOT READY"
+    parsed = f" parsed={result.parsed_price}" if result.parsed_price is not None else ""
+    confidence = f" confidence={result.confidence:.3f}" if result.confidence is not None else ""
+    normalized = f" normalized={result.normalized_text!r}" if result.normalized_text else ""
+    preprocessing = result.metadata.get("preprocessing", {})
+    mode = preprocessing.get("mode", "unknown") if isinstance(preprocessing, dict) else "unknown"
+    return (
+        f"{result.target_id}: {status} preprocess={mode} region={result.region_id}"
+        f"{parsed}{confidence}{normalized} - {result.message}"
+    )
 
 
 def _display_path(path: Path) -> Path | str:

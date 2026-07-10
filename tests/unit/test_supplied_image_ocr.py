@@ -194,6 +194,39 @@ class SuppliedImageOcrPipelineTests(unittest.TestCase):
             self.assertEqual(result.metadata["selected_engine"], "fake")
             self.assertEqual(result.metadata["engine_names"], ("fake",))
 
+    def test_selected_preprocessing_mode_is_applied_and_reported(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            image_path = write_dummy_file(Path(temp_dir))
+            service = FakeOcrService({"B02": "140,000B"})
+            pipeline = self.make_pipeline(service)
+
+            result = pipeline.read_target(image_path, "buy.max_price", preprocessing_mode="scale_2x")
+
+            self.assertTrue(result.success)
+            self.assertEqual(service.calls, [("B02", 10, 10)])
+            self.assertEqual(result.metadata["preprocessing"]["mode"], "scale_2x")
+            self.assertEqual(result.metadata["preprocessing"]["output_width"], 10)
+
+    def test_compare_preprocessing_returns_multiple_results(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            image_path = write_dummy_file(Path(temp_dir))
+            service = FakeOcrService({"B02": "140,000B"})
+            pipeline = self.make_pipeline(service)
+
+            report = pipeline.compare_preprocessing(
+                image_path,
+                "buy.max_price",
+                preprocessing_modes=("none", "grayscale", "scale_2x"),
+            )
+
+            self.assertTrue(report.success)
+            self.assertEqual(len(report.results), 3)
+            self.assertEqual(
+                [result.metadata["preprocessing"]["mode"] for result in report.results],
+                ["none", "grayscale", "scale_2x"],
+            )
+            self.assertEqual(report.metadata["compare_preprocessing"], True)
+
     def test_ocr_service_error_is_reported(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             service = FakeOcrService({}, error=OcrEngineError("backend missing"))
@@ -218,6 +251,8 @@ class SuppliedImageOcrPipelineTests(unittest.TestCase):
             self.assertEqual(data["region_bounds"], {"x": 1, "y": 1, "width": 5, "height": 5})
             self.assertEqual(data["metadata"]["selected_engine"], "none")
             self.assertEqual(data["metadata"]["engine_names"], ("fake",))
+            self.assertEqual(data["metadata"]["preprocessing"]["mode"], "none")
+            self.assertEqual(data["metadata"]["parse_success"], True)
 
     def test_load_supplied_image_supports_uncompressed_bmp_without_pillow(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

@@ -17,6 +17,12 @@ from fc_auto.domain.errors import (
 )
 from fc_auto.ocr.ocr_result import OcrResult
 from fc_auto.ocr.ocr_service import OcrService
+from fc_auto.ocr.ocr_preprocessing import (
+    OcrPreprocessor,
+    SUPPORTED_OCR_PREPROCESSING_MODES,
+    expand_preprocessing_modes,
+    normalize_preprocessing_mode,
+)
 from fc_auto.ocr.price_parser import PriceParser
 from fc_auto.ocr.read_contracts import OcrReadContract, OcrReadContractRegistry
 from fc_auto.safety.region_config_loader import RegionConfigLoader
@@ -114,6 +120,8 @@ class SuppliedImageOcrPipeline:
         image_loader: ImageLoader | None = None,
         selected_engine: str = "none",
         engine_status: dict[str, Any] | None = None,
+        preprocessing_mode: str = "none",
+        preprocessor: OcrPreprocessor | None = None,
     ) -> None:
         self._ocr_service = ocr_service
         self._region_config_path = Path(region_config_path)
@@ -123,29 +131,81 @@ class SuppliedImageOcrPipeline:
         self._image_loader = image_loader or load_supplied_image
         self._selected_engine = selected_engine
         self._engine_status = deepcopy(engine_status or {})
+        self._preprocessing_mode = normalize_preprocessing_mode(preprocessing_mode)
+        self._preprocessor = preprocessor or OcrPreprocessor()
         self._regions: dict[str, SafeRegion] | None = None
 
-    def read_target(self, image_path: Path | str, target_id: str) -> SuppliedImageOcrReadResult:
+    def read_target(
+        self,
+        image_path: Path | str,
+        target_id: str,
+        *,
+        preprocessing_mode: str | None = None,
+    ) -> SuppliedImageOcrReadResult:
         image_file = self._validate_image_path(image_path)
         contract = self._registry.get(target_id)
         frame = self._load_image(image_file)
         region = self._get_region(contract.region_id)
         cropped = self._crop_region(frame, region)
-        return self._recognize(cropped, image_file=image_file, contract=contract, region=region)
+        preprocessed = self._preprocess(cropped, preprocessing_mode or self._preprocessing_mode)
+        return self._recognize(
+            preprocessed.frame,
+            image_file=image_file,
+            contract=contract,
+            region=region,
+            preprocessing=preprocessed.to_dict(),
+        )
 
     def read_targets(
         self,
         image_path: Path | str,
         target_ids: tuple[str, ...] | list[str] | None = None,
+        *,
+        preprocessing_mode: str | None = None,
     ) -> SuppliedImageOcrCalibrationReport:
         image_file = self._validate_image_path(image_path)
         targets = tuple(target_ids) if target_ids is not None else tuple(contract.key for contract in self._registry.all())
-        results = tuple(self.read_target(image_file, target) for target in targets)
+        clean_mode = preprocessing_mode or self._preprocessing_mode
+        results = tuple(self.read_target(image_file, target, preprocessing_mode=clean_mode) for target in targets)
         return SuppliedImageOcrCalibrationReport(
             image_path=str(image_file),
             success=all(result.success for result in results),
             results=results,
-            metadata={"target_count": len(results), "supplied_image_only": True},
+            metadata={
+                "target_count": len(results),
+                "supplied_image_only": True,
+                "preprocessing_mode": normalize_preprocessing_mode(clean_mode),
+            },
+        )
+
+    def compare_preprocessing(
+        self,
+        image_path: Path | str,
+        target_id: str,
+        *,
+        preprocessing_modes: tuple[str, ...] | list[str] | None = None,
+    ) -> SuppliedImageOcrCalibrationReport:
+        image_file = self._validate_image_path(image_path)
+        modes = tuple(preprocessing_modes) if preprocessing_modes is not None else SUPPORTED_OCR_PREPROCESSING_MODES
+        expanded_modes: list[str] = []
+        for mode in modes:
+            expanded_modes.extend(expand_preprocessing_modes(mode))
+        deduped_modes = tuple(dict.fromkeys(expanded_modes))
+        results = tuple(
+            self.read_target(image_file, target_id, preprocessing_mode=mode)
+            for mode in deduped_modes
+        )
+        return SuppliedImageOcrCalibrationReport(
+            image_path=str(image_file),
+            success=any(result.success for result in results),
+            results=results,
+            metadata={
+                "target_id": target_id,
+                "mode_count": len(results),
+                "preprocessing_modes": deduped_modes,
+                "compare_preprocessing": True,
+                "supplied_image_only": True,
+            },
         )
 
     def _recognize(
@@ -155,6 +215,7 @@ class SuppliedImageOcrPipeline:
         image_file: Path,
         contract: OcrReadContract,
         region: SafeRegion,
+        preprocessing: dict[str, Any],
     ) -> SuppliedImageOcrReadResult:
         if self._ocr_service is None:
             return self._failure_result(
@@ -162,6 +223,7 @@ class SuppliedImageOcrPipeline:
                 contract=contract,
                 region=region,
                 message=self._unconfigured_message(),
+                preprocessing=preprocessing,
                 metadata={"ocr_unavailable": True},
             )
 
@@ -173,6 +235,7 @@ class SuppliedImageOcrPipeline:
                 contract=contract,
                 region=region,
                 message=f"OCR service failed: {exc}",
+                preprocessing=preprocessing,
                 metadata={"ocr_error": type(exc).__name__},
             )
 
@@ -186,6 +249,7 @@ class SuppliedImageOcrPipeline:
                 raw_text=raw_text,
                 normalized_text=normalized_text,
                 confidence=confidence,
+                preprocessing=preprocessing,
                 metadata={"engine_names": engine_names},
             )
 
@@ -199,6 +263,7 @@ class SuppliedImageOcrPipeline:
                 raw_text=raw_text,
                 normalized_text=normalized_text,
                 confidence=confidence,
+                preprocessing=preprocessing,
                 metadata={"engine_names": engine_names},
             )
 
@@ -221,6 +286,8 @@ class SuppliedImageOcrPipeline:
                 "selected_engine": self._selected_engine,
                 "engine_status": deepcopy(self._engine_status),
                 "engine_names": engine_names,
+                "preprocessing": deepcopy(preprocessing),
+                "parse_success": parsed_price is not None if contract.value_type in {"price", "price_input"} else None,
             },
         )
 
@@ -261,6 +328,7 @@ class SuppliedImageOcrPipeline:
         raw_text: str = "",
         normalized_text: str | None = None,
         confidence: float | None = None,
+        preprocessing: dict[str, Any] | None = None,
         metadata: dict[str, Any] | None = None,
     ) -> SuppliedImageOcrReadResult:
         return SuppliedImageOcrReadResult(
@@ -280,6 +348,8 @@ class SuppliedImageOcrPipeline:
                 "supplied_image_only": True,
                 "selected_engine": self._selected_engine,
                 "engine_status": deepcopy(self._engine_status),
+                "preprocessing": deepcopy(preprocessing or {}),
+                "parse_success": False if contract.value_type in {"price", "price_input"} else None,
                 **deepcopy(metadata or {}),
             },
         )
@@ -308,6 +378,14 @@ class SuppliedImageOcrPipeline:
             return self._crop_service.crop_frame(frame, self._region_capture_mapping(region))
         except RegionCaptureError as exc:
             raise SuppliedImageOcrError(f"Could not crop supplied image region {region.region_id!r}: {exc}") from exc
+
+    def _preprocess(self, frame: ImageFrame, mode: str):
+        try:
+            return self._preprocessor.apply(frame, mode)
+        except SuppliedImageOcrError:
+            raise
+        except Exception as exc:
+            raise SuppliedImageOcrError(f"Could not preprocess supplied image crop: {exc}") from exc
 
     def _load_image(self, path: Path) -> ImageFrame:
         try:
