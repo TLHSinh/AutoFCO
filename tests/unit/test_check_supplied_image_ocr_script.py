@@ -7,6 +7,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from fc_auto.ocr.ocr_backend_factory import OcrBackendFactory
+
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -141,6 +143,115 @@ class CheckSuppliedImageOcrScriptTests(unittest.TestCase):
         self.assertIn("preprocessing comparison", text)
         self.assertIn("preprocess=none", text)
         self.assertIn("preprocess=grayscale_threshold", text)
+
+    def test_report_works_with_fake_backend_for_buy_workflow(self) -> None:
+        script = load_script()
+        with tempfile.TemporaryDirectory() as temp_dir:
+            image_path = Path(temp_dir) / "generated.bmp"
+            write_large_bmp(image_path)
+            output = StringIO()
+
+            with redirect_stdout(output):
+                exit_code = script.main(
+                    [
+                        "--engine",
+                        "fake",
+                        "--image",
+                        str(image_path),
+                        "--report",
+                        "--workflow",
+                        "buy",
+                    ]
+                )
+
+        text = output.getvalue()
+        self.assertEqual(exit_code, 0)
+        self.assertIn("report: READY workflow=buy backend=fake targets=3", text)
+        self.assertIn("buy.max_price: best=none", text)
+        self.assertIn("buy.order_table_last_row", text)
+        self.assertNotIn("sell.min_price", text)
+
+    def test_report_works_with_fake_backend_for_sell_workflow(self) -> None:
+        script = load_script()
+        with tempfile.TemporaryDirectory() as temp_dir:
+            image_path = Path(temp_dir) / "generated.bmp"
+            write_large_bmp(image_path)
+            output = StringIO()
+
+            with redirect_stdout(output):
+                exit_code = script.main(
+                    [
+                        "--engine",
+                        "fake",
+                        "--image",
+                        str(image_path),
+                        "--report",
+                        "--workflow",
+                        "sell",
+                    ]
+                )
+
+        text = output.getvalue()
+        self.assertEqual(exit_code, 0)
+        self.assertIn("report: READY workflow=sell backend=fake targets=3", text)
+        self.assertIn("sell.min_price: best=none", text)
+        self.assertIn("sell.order_table_first_row", text)
+
+    def test_report_works_with_fake_backend_for_all_workflows_and_preprocess_all(self) -> None:
+        script = load_script()
+        with tempfile.TemporaryDirectory() as temp_dir:
+            image_path = Path(temp_dir) / "generated.bmp"
+            write_large_bmp(image_path)
+            output = StringIO()
+
+            with redirect_stdout(output):
+                exit_code = script.main(
+                    [
+                        "--engine",
+                        "fake",
+                        "--image",
+                        str(image_path),
+                        "--report",
+                        "--workflow",
+                        "all",
+                        "--preprocess",
+                        "all",
+                    ]
+                )
+
+        text = output.getvalue()
+        self.assertEqual(exit_code, 0)
+        self.assertIn("report: READY workflow=all backend=fake targets=6", text)
+        self.assertIn("buy.max_price: best=none", text)
+        self.assertIn("sell.min_price: best=none", text)
+        self.assertIn("candidates:", text)
+        self.assertIn("grayscale_threshold", text)
+
+    def test_report_with_unavailable_real_backend_is_safe(self) -> None:
+        script = load_script()
+        script.OcrBackendFactory = lambda: OcrBackendFactory(module_checker=lambda name: False)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            image_path = Path(temp_dir) / "generated.bmp"
+            write_large_bmp(image_path)
+            output = StringIO()
+
+            with redirect_stdout(output):
+                exit_code = script.main(
+                    [
+                        "--engine",
+                        "paddle",
+                        "--image",
+                        str(image_path),
+                        "--report",
+                        "--workflow",
+                        "buy",
+                    ]
+                )
+
+        text = output.getvalue()
+        self.assertEqual(exit_code, 0)
+        self.assertIn("Requested engine: paddle", text)
+        self.assertIn("report: REVIEW workflow=buy backend=paddle targets=3", text)
 
     def test_source_safety_has_no_real_automation_dependencies(self) -> None:
         source = Path("scripts/check_supplied_image_ocr.py").read_text(encoding="utf-8")

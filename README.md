@@ -66,9 +66,12 @@ python scripts/check_supplied_image_ocr.py
 python scripts/check_supplied_image_ocr.py --list-targets
 python scripts/check_supplied_image_ocr.py --engine fake --image path/to/local_image.png --target buy.max_price
 python scripts/check_supplied_image_ocr.py --engine fake --image path/to/local_image.png --target buy.max_price --preprocess all
+python scripts/check_supplied_image_ocr.py --engine fake --image path/to/local_image.png --report --workflow all --preprocess all
 ```
 
 This diagnostic reads local image files only. By default it prints backend dependency status and guidance without requiring an image. Real OCR backends are selected explicitly with `--engine paddle`, `--engine tesseract`, or `--engine auto`; missing OCR dependencies are reported without failing normal tests. OCR crops can be tested with in-memory preprocessing modes such as `grayscale`, `scale_2x`, `threshold`, or `--preprocess all`. It does not capture the screen, click, type, write generated images into assets, or execute workflows.
+
+Use `--report --workflow buy|sell|all` to produce a multi-target calibration summary across the official OCR read regions. Price targets prefer preprocessing results that parse successfully; order-table targets keep raw OCR text for review.
 
 ## Workflow Start Precondition
 

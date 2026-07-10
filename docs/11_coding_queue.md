@@ -2,9 +2,9 @@
 
 ## 1. Current Milestone
 
-Current milestone: supplied-image OCR calibration quality review.
+Current milestone: supplied-image OCR multi-target calibration reporting.
 
-This milestone continues the fake-to-real OCR bridge by reading supplied/local image files, cropping configured OCR regions, selecting OCR backends explicitly, applying optional in-memory preprocessing to OCR crops, comparing calibration quality, reporting missing OCR dependencies safely, and parsing price-like regions. It does not implement popup detection, live screen capture, click automation, keyboard automation, real BUY/SELL automation, production workflow execution, image edits, cropping into assets, asset generation, config/assets writes, or action execution.
+This milestone continues the fake-to-real OCR bridge by reading supplied/local image files, cropping configured OCR regions, selecting OCR backends explicitly, applying optional in-memory preprocessing to OCR crops, comparing calibration quality across multiple workflow OCR targets, reporting missing OCR dependencies safely, and parsing price-like regions. It does not implement popup detection, live screen capture, click automation, keyboard automation, real BUY/SELL automation, production workflow execution, image edits, cropping into assets, asset generation, config/assets writes, or action execution.
 
 ## 2. Ticket Status Table
 
@@ -87,6 +87,7 @@ This milestone continues the fake-to-real OCR bridge by reading supplied/local i
 | T-096 Supplied-Image OCR Calibration       | DONE    | Offline supplied-image OCR pipeline crops configured OCR regions, supports injected OCR services, parses price targets, and reports unavailable OCR dependencies clearly. |
 | T-097 OCR Backend Calibration Wiring       | DONE    | Supplied-image OCR diagnostics now select fake, Paddle, Tesseract, auto, or none backends explicitly with lazy dependency checks and fail-soft unavailable status. |
 | T-098 OCR Calibration Quality Review       | DONE    | Supplied-image OCR crops can now run in-memory preprocessing modes and compare calibration results without writing generated images or requiring real OCR dependencies. |
+| T-099 OCR Multi-Target Calibration Report  | DONE    | Supplied-image OCR diagnostics can now report BUY, SELL, or all OCR targets with deterministic best-preprocessing selection. |
 
 ## 3. Completed Tickets
 
@@ -169,10 +170,11 @@ Completed foundation tickets:
 - `T-096`
 - `T-097`
 - `T-098`
+- `T-099`
 
 Current verification:
 
-- `git status`: T-098 supplied-image OCR preprocessing and calibration-quality files modified/created.
+- `git status`: T-099 supplied-image OCR multi-target calibration report files modified/created.
 - `python scripts/check_template_assets.py`: passed; template readiness is READY.
 - `python scripts/check_ui_detection.py`: passed; diagnostics remain read-only with known ROI/search-budget review notes.
 - `python scripts/check_mock_readiness.py`: passed; mock completion readiness is READY.
@@ -181,10 +183,13 @@ Current verification:
 - `python scripts/check_supplied_image_ocr.py --engine fake`: passed; fake backend availability is reported without requiring an image.
 - `python scripts/check_supplied_image_ocr.py --engine fake --preprocess all`: passed; all preprocessing modes are listed without requiring an image.
 - `python scripts/check_supplied_image_ocr.py --engine fake --compare-preprocessing`: passed; comparison mode is listed without requiring an image.
-- `python scripts/run_tests.py`: passed; 819 tests ran successfully.
+- `python scripts/check_supplied_image_ocr.py --engine fake --report --workflow buy`: passed; no-image report mode remains safe and prints guidance.
+- `python scripts/check_supplied_image_ocr.py --engine fake --report --workflow sell`: passed; no-image report mode remains safe and prints guidance.
+- `python scripts/check_supplied_image_ocr.py --engine fake --report --workflow all --preprocess all`: passed; multi-target report mode accepts all preprocessing modes without requiring an image.
+- `python scripts/run_tests.py`: passed; 835 tests ran successfully.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
-- PyInstaller executable build: not run for T-098; this ticket does not change packaging.
+- PyInstaller executable build: not run for T-099; this ticket does not change packaging.
 
 ## 4. Next Recommended Tickets
 

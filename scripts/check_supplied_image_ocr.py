@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from argparse import ArgumentParser
+import json
 from pathlib import Path
 import sys
 
@@ -11,6 +12,10 @@ if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
 from fc_auto.domain.errors import SuppliedImageOcrError
+from fc_auto.ocr.ocr_calibration_report import (
+    OcrCalibrationReportService,
+    targets_for_workflow,
+)
 from fc_auto.ocr.ocr_backend_factory import OcrBackendFactory, SUPPORTED_OCR_BACKENDS
 from fc_auto.ocr.ocr_preprocessing import SUPPORTED_OCR_PREPROCESSING_MODES, expand_preprocessing_modes
 from fc_auto.ocr.read_contracts import OcrReadContractRegistry
@@ -56,6 +61,17 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Run every preprocessing mode for each selected target.",
     )
+    parser.add_argument("--report", action="store_true", help="Build a multi-target OCR calibration report.")
+    parser.add_argument(
+        "--workflow",
+        choices=("buy", "sell", "all"),
+        default="all",
+        help="Workflow target group to include when --report is used.",
+    )
+    parser.add_argument(
+        "--output-json",
+        help="Optional path for writing the calibration report JSON. No file is written unless this is provided.",
+    )
     args = parser.parse_args(argv)
 
     registry = OcrReadContractRegistry()
@@ -66,7 +82,10 @@ def main(argv: list[str] | None = None) -> int:
     option_images = tuple(Path(path) for path in (args.image_options or ()))
     positional_images = tuple(Path(path) for path in args.images)
     image_paths = option_images + positional_images
-    targets = DEFAULT_TARGETS if args.all_targets or not args.targets else tuple(args.targets)
+    if args.report and not args.targets and not args.all_targets:
+        targets = targets_for_workflow(args.workflow)
+    else:
+        targets = DEFAULT_TARGETS if args.all_targets or not args.targets else tuple(args.targets)
     preprocessing_modes = expand_preprocessing_modes(args.preprocess, compare=args.compare_preprocessing)
     backend_factory = OcrBackendFactory()
     backend_result = backend_factory.create_service(args.engine)
@@ -78,6 +97,7 @@ def main(argv: list[str] | None = None) -> int:
         engine_status=backend_result.status.to_dict(),
         preprocessing_mode=preprocessing_modes[0],
     )
+    report_service = OcrCalibrationReportService(pipeline=pipeline, registry=registry)
 
     print("Supplied-Image OCR Calibration Diagnostic")
     print("Mode: supplied/local images only; no live capture, clicks, keyboard input, or workflow execution.")
@@ -97,9 +117,11 @@ def main(argv: list[str] | None = None) -> int:
         print("Use --image <path> or a positional image path to run local-image OCR calibration.")
         print("Use --list-targets to see supported OCR read targets.")
         print("Use --preprocess all or --compare-preprocessing to compare OCR preprocessing modes.")
+        print("Use --report --workflow buy|sell|all to run a multi-target calibration report.")
         return 0
 
     any_present = False
+    reports = []
     for image_path in image_paths:
         label = _display_path(image_path)
         print(f"\nImage: {label}")
@@ -107,6 +129,22 @@ def main(argv: list[str] | None = None) -> int:
             print("  status: missing optional supplied image")
             continue
         any_present = True
+        if args.report:
+            try:
+                report = report_service.build_report(
+                    image_path,
+                    workflow=args.workflow,
+                    target_ids=targets,
+                    preprocessing_modes=preprocessing_modes,
+                    backend=backend_result.selected_engine,
+                    metadata={"backend": backend_result.to_dict()},
+                )
+            except SuppliedImageOcrError as exc:
+                print(f"  report: ERROR - {exc}")
+                continue
+            reports.append(report)
+            _print_multi_target_report(report)
+            continue
         for target in targets:
             if len(preprocessing_modes) > 1:
                 _print_compare_results(pipeline, image_path, target, preprocessing_modes)
@@ -115,6 +153,14 @@ def main(argv: list[str] | None = None) -> int:
 
     if not any_present:
         print("\nNo supplied images were present. This is non-blocking for diagnostics.")
+    if args.output_json and reports:
+        output_path = Path(args.output_json)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(
+            json.dumps({"reports": [report.to_dict() for report in reports]}, indent=2),
+            encoding="utf-8",
+        )
+        print(f"\nWrote calibration report JSON: {_display_path(output_path)}")
     return 0
 
 
@@ -159,6 +205,30 @@ def _print_compare_results(
     print(f"  {target}: preprocessing comparison ({len(report.results)} modes)")
     for result in report.results:
         print(f"    {_format_result_line(result)}")
+
+
+def _print_multi_target_report(report) -> None:  # type: ignore[no-untyped-def]
+    status = "READY" if report.success else "REVIEW"
+    print(
+        f"  report: {status} workflow={report.workflow} backend={report.backend} "
+        f"targets={len(report.target_reports)}"
+    )
+    for target_report in report.target_reports:
+        best = target_report.best_candidate
+        parsed = f" parsed={best.result.parsed_price}" if best.result.parsed_price is not None else ""
+        confidence = f" confidence={best.result.confidence:.3f}" if best.result.confidence is not None else ""
+        raw_text = f" raw={best.result.raw_text!r}" if best.result.raw_text else ""
+        print(
+            f"    {target_report.target_id}: best={best.preprocessing_mode} "
+            f"score={best.score} status={'OK' if target_report.success else 'NOT READY'} "
+            f"region={target_report.region_id}{parsed}{confidence}{raw_text}"
+        )
+        if len(target_report.candidates) > 1:
+            modes = ", ".join(
+                f"{candidate.preprocessing_mode}:{candidate.score}"
+                for candidate in sorted(target_report.candidates, key=lambda item: item.rank)
+            )
+            print(f"      candidates: {modes}")
 
 
 def _format_result_line(result) -> str:  # type: ignore[no-untyped-def]
