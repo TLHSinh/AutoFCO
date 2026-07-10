@@ -2,9 +2,9 @@
 
 ## 1. Current Milestone
 
-Current milestone: manual favorite-page start and region-first workflow specification.
+Current milestone: mock workflow and dry-run plan alignment with the official region-first specification.
 
-This milestone clarifies the official BUY/SELL workflow specification: the user manually starts from the prepared favorite-player page, workflow actions are region-first, and template matching is supporting evidence. It does not implement popup detection, OCR calls, screenshot capture, real click automation, real BUY/SELL automation, production workflow execution, image edits, cropping, asset generation, config/assets writes, or action execution.
+This milestone aligns mock BUY/SELL workflow traces and dry-run semantic action plans with the official manual favorite-page start, region-first workflow specification. It does not implement popup detection, OCR calls, screenshot capture, real click automation, real BUY/SELL automation, production workflow execution, image edits, cropping, asset generation, config/assets writes, or action execution.
 
 ## 2. Ticket Status Table
 
@@ -78,6 +78,7 @@ This milestone clarifies the official BUY/SELL workflow specification: the user 
 | T-087 UI Detection ROI Strategy            | DONE    | Read-only ROI checker classifies targets as automation-ready, diagnostic-only, fallback-required, needs-review, or not-ready. |
 | T-088 Region-Tolerant ROI Strategy         | DONE    | Expanded primary ROI diagnostics tolerate manually cropped templates while staying parent-clamped and read-only. |
 | T-089 Manual Favorite-Page Workflow Spec   | DONE    | Official BUY/SELL workflow docs now require manual favorite-page start and region-first future click semantics. |
+| T-090 Mock Workflow / Plan Alignment       | DONE    | Mock BUY/SELL traces and dry-run plans now expose manual-start, region-first, evidence-only, and OCR-future metadata. |
 
 ## 3. Completed Tickets
 
@@ -151,16 +152,17 @@ Completed foundation tickets:
 - `T-087`
 - `T-088`
 - `T-089`
+- `T-090`
 
 Current verification:
 
-- `git status`: T-089 workflow specification docs/tests modified/created.
+- `git status`: T-090 mock workflow, dry-run plan, tests, and queue files modified.
 - `python scripts/check_template_assets.py`: passed and reported required core template assets ready.
-- `python scripts/check_ui_detection.py`: passed and reported expanded ROI findings, alignment findings, search-budget findings, ROI strategy findings, and supplied screenshot diagnostics without modifying assets.
-- `python scripts/run_tests.py`: 726 tests ran successfully, 0 skipped reported.
+- `python scripts/check_ui_detection.py`: passed and reported diagnostic-only UI detection, alignment, budget, and ROI findings without modifying assets.
+- `python scripts/run_tests.py`: 730 tests ran successfully, 0 skipped reported.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
-- PyInstaller executable build: not run for T-089; this ticket does not change packaging.
+- PyInstaller executable build: not run for T-090; this ticket does not change packaging.
 
 ## 4. Next Recommended Tickets
 

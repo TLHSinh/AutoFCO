@@ -15,27 +15,36 @@ from fc_auto.safety.region_guard import RegionGuard, SafeRegion
 
 
 BUY_PLAN_ACTIONS = (
-    ("buy.open_dialog", "Open the BUY dialog."),
-    ("buy.read_max_price", "Read the base BUY maximum price."),
+    ("buy.open_dialog", "Open the BUY dialog from the manually prepared favorite page."),
+    ("buy.read_max_price", "Read LastMaxPrice from the BUY maximum price region."),
     ("buy.cancel_order", "Cancel/reopen path when BUY max price is unchanged."),
     ("buy.open_dialog", "Reopen the BUY dialog for monitoring."),
-    ("buy.read_max_price", "Read the current BUY maximum price."),
-    ("buy.price_input", "Target the BUY price input after a price change."),
+    ("buy.read_max_price", "Read CurrentMaxPrice from the BUY maximum price region."),
+    ("buy.price_input", "Verify or target the BUY price input after a Max Price reset."),
     ("buy.quantity_input", "Target the BUY quantity input if quantity adjustment is needed."),
     ("buy.confirm_order", "Confirm the BUY order."),
     ("buy.verify_order_table_last_row", "Verify the BUY pending-order table last row."),
 )
 SELL_PLAN_ACTIONS = (
-    ("sell.open_dialog", "Open the SELL dialog."),
-    ("sell.read_min_price", "Read the base SELL minimum price."),
+    ("sell.open_dialog", "Open the SELL dialog from the manually prepared favorite page."),
+    ("sell.read_min_price", "Read LastMinPrice from the SELL minimum price region."),
     ("sell.cancel_order", "Cancel/reopen path when SELL min price is unchanged."),
     ("sell.open_dialog", "Reopen the SELL dialog for monitoring."),
-    ("sell.read_min_price", "Read the current SELL minimum price."),
-    ("sell.price_input", "Target the SELL price input after a price change."),
+    ("sell.read_min_price", "Read CurrentMinPrice from the SELL minimum price region."),
+    ("sell.price_input", "Verify or target the SELL price input after a Min Price reset."),
     ("sell.quantity_input", "Target the SELL quantity input if quantity adjustment is needed."),
     ("sell.confirm_order", "Confirm the SELL order."),
     ("sell.verify_order_table_first_row", "Verify the SELL pending-order table first row."),
 )
+REGION_FIRST_PLAN_METADATA = {
+    "user_precondition": "favorite_page_already_open",
+    "manual_start": True,
+    "does_not_navigate_to_favorite_page": True,
+    "does_not_search_players": True,
+    "click_source": "semantic_region_center",
+    "template_role": "evidence_only",
+    "ocr_role": "future_price_data",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,7 +166,7 @@ class SemanticActionPlanBuilder:
         clean_workflow_type = _normalize_workflow_type(workflow_type)
         clean_row = self._validate_favorite_row(favorite_row)
         action_specs = self._action_specs(clean_workflow_type, clean_row)
-        plan_metadata = deepcopy(metadata) if metadata is not None else {}
+        plan_metadata = self._build_plan_metadata(clean_workflow_type, clean_row, metadata)
         steps = tuple(
             self._build_step(index, action, purpose, regions, plan_metadata)
             for index, (action, purpose) in enumerate(action_specs, start=1)
@@ -183,6 +192,9 @@ class SemanticActionPlanBuilder:
         step_metadata = {
             "step_index": index,
             "plan_metadata": deepcopy(plan_metadata),
+            "click_source": plan_metadata["click_source"],
+            "template_role": plan_metadata["template_role"],
+            "ocr_role": plan_metadata["ocr_role"],
         }
         try:
             request = self.request_builder.build(
@@ -201,6 +213,43 @@ class SemanticActionPlanBuilder:
             request=request,
             metadata=step_metadata,
         )
+
+    def _build_plan_metadata(
+        self,
+        workflow_type: str,
+        favorite_row: int,
+        metadata: dict[str, Any] | None,
+    ) -> dict[str, Any]:
+        plan_metadata = deepcopy(REGION_FIRST_PLAN_METADATA)
+        plan_metadata["workflow_type"] = workflow_type
+        plan_metadata["favorite_row"] = favorite_row
+        if workflow_type == "BUY":
+            plan_metadata["price_tracking"] = {
+                "last_price_label": "LastMaxPrice",
+                "current_price_label": "CurrentMaxPrice",
+                "comparison": "CurrentMaxPrice != LastMaxPrice",
+                "read_region_id": "B02",
+            }
+            plan_metadata["success_verification"] = {
+                "table_row": "last",
+                "region_id": "B08",
+                "condition": "price == CurrentMaxPrice and quantity < 5",
+            }
+        else:
+            plan_metadata["price_tracking"] = {
+                "last_price_label": "LastMinPrice",
+                "current_price_label": "CurrentMinPrice",
+                "comparison": "CurrentMinPrice != LastMinPrice",
+                "read_region_id": "S02",
+            }
+            plan_metadata["success_verification"] = {
+                "table_row": "first",
+                "region_id": "S08",
+                "condition": "price == CurrentMinPrice and quantity < 3",
+            }
+        if metadata:
+            plan_metadata.update(deepcopy(metadata))
+        return plan_metadata
 
     def _action_specs(self, workflow_type: str, favorite_row: int) -> tuple[tuple[str, str], ...]:
         favorite_action = (

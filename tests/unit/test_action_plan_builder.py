@@ -98,7 +98,12 @@ class SemanticActionPlanBuilderTests(unittest.TestCase):
             self.assertEqual(step.index, expected_index)
             self.assertEqual(step.request.semantic_action, step.semantic_action)
             self.assertIn("step_index", step.metadata)
-            self.assertEqual(step.metadata["plan_metadata"], {"source": "unit"})
+            self.assertEqual(step.metadata["plan_metadata"]["source"], "unit")
+            self.assertEqual(step.metadata["click_source"], "semantic_region_center")
+            self.assertEqual(step.metadata["template_role"], "evidence_only")
+            self.assertEqual(step.metadata["ocr_role"], "future_price_data")
+            self.assertEqual(step.request.metadata["click_source"], "semantic_region_center")
+            self.assertEqual(step.request.metadata["template_role"], "evidence_only")
 
     def test_read_steps_do_not_have_click_points(self) -> None:
         plan = self.builder.build_buy_plan(self.regions, favorite_row=1)
@@ -116,6 +121,48 @@ class SemanticActionPlanBuilderTests(unittest.TestCase):
             self.assertIsNotNone(step.request.click_point)
             region = self.regions[step.request.region_id]
             self.assertTrue(region.contains_point(step.request.click_point.x, step.request.click_point.y))
+
+    def test_buy_plan_uses_official_region_first_metadata_and_regions(self) -> None:
+        plan = self.builder.build_buy_plan(self.regions, favorite_row=2)
+        regions_by_action = {step.semantic_action: step.request.region_id for step in plan.steps}
+
+        self.assertEqual(plan.metadata["user_precondition"], "favorite_page_already_open")
+        self.assertEqual(plan.metadata["click_source"], "semantic_region_center")
+        self.assertEqual(plan.metadata["template_role"], "evidence_only")
+        self.assertEqual(plan.metadata["ocr_role"], "future_price_data")
+        self.assertEqual(plan.metadata["price_tracking"]["last_price_label"], "LastMaxPrice")
+        self.assertEqual(plan.metadata["price_tracking"]["current_price_label"], "CurrentMaxPrice")
+        self.assertEqual(
+            plan.metadata["success_verification"]["condition"],
+            "price == CurrentMaxPrice and quantity < 5",
+        )
+        self.assertEqual(regions_by_action["favorite.select_row_2"], "R03")
+        self.assertEqual(regions_by_action["buy.open_dialog"], "R04")
+        self.assertEqual(regions_by_action["buy.read_max_price"], "B02")
+        self.assertEqual(regions_by_action["buy.cancel_order"], "B06")
+        self.assertEqual(regions_by_action["buy.confirm_order"], "B05")
+        self.assertEqual(regions_by_action["buy.verify_order_table_last_row"], "B08")
+
+    def test_sell_plan_uses_official_region_first_metadata_and_regions(self) -> None:
+        plan = self.builder.build_sell_plan(self.regions, favorite_row=1)
+        regions_by_action = {step.semantic_action: step.request.region_id for step in plan.steps}
+
+        self.assertEqual(plan.metadata["user_precondition"], "favorite_page_already_open")
+        self.assertEqual(plan.metadata["click_source"], "semantic_region_center")
+        self.assertEqual(plan.metadata["template_role"], "evidence_only")
+        self.assertEqual(plan.metadata["ocr_role"], "future_price_data")
+        self.assertEqual(plan.metadata["price_tracking"]["last_price_label"], "LastMinPrice")
+        self.assertEqual(plan.metadata["price_tracking"]["current_price_label"], "CurrentMinPrice")
+        self.assertEqual(
+            plan.metadata["success_verification"]["condition"],
+            "price == CurrentMinPrice and quantity < 3",
+        )
+        self.assertEqual(regions_by_action["favorite.select_row_1"], "R02")
+        self.assertEqual(regions_by_action["sell.open_dialog"], "R05")
+        self.assertEqual(regions_by_action["sell.read_min_price"], "S02")
+        self.assertEqual(regions_by_action["sell.cancel_order"], "S06")
+        self.assertEqual(regions_by_action["sell.confirm_order"], "S05")
+        self.assertEqual(regions_by_action["sell.verify_order_table_first_row"], "S08")
 
     def test_unknown_workflow_type_raises_clear_error(self) -> None:
         with self.assertRaisesRegex(ActionPlanBuildError, "Unknown workflow type"):
@@ -173,7 +220,10 @@ class SemanticActionPlanBuilderTests(unittest.TestCase):
         self.assertEqual(data["created_at"], FIXED_NOW.isoformat())
         self.assertEqual(data["steps"][0]["semantic_action"], "favorite.select_row_1")
         self.assertEqual(data["steps"][0]["request"]["region_id"], "R02")
-        self.assertEqual(data["metadata"], {"profile": "mock"})
+        self.assertEqual(data["metadata"]["profile"], "mock")
+        self.assertEqual(data["metadata"]["user_precondition"], "favorite_page_already_open")
+        self.assertEqual(data["metadata"]["click_source"], "semantic_region_center")
+        self.assertEqual(data["metadata"]["template_role"], "evidence_only")
 
     def test_source_safety_has_no_real_automation_or_ocr_dependencies(self) -> None:
         source = Path("src/fc_auto/safety/action_plan_builder.py").read_text(encoding="utf-8")

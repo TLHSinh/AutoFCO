@@ -63,6 +63,38 @@ class BuyWorkflowMockTests(unittest.TestCase):
         self.assertEqual(result.target_price, 150000)
         self.assertEqual(submitter.submitted_prices, [150000])
 
+    def test_official_region_first_trace_metadata_is_reported(self) -> None:
+        result = BuyWorkflowMock(
+            make_context(),
+            FakeMaxPriceSource(base_price=140000, current_prices=[140000, 150000]),
+            FakeBuySubmitter(),
+        ).run()
+
+        official = result.metadata["official_workflow"]
+
+        self.assertIn("MANUAL_FAVORITE_PAGE_PRECONDITION", result.events)
+        self.assertIn("LAST_MAX_PRICE_READ", result.events)
+        self.assertIn("CURRENT_MAX_PRICE_READ", result.events)
+        self.assertIn("BUY_CANCEL_REOPEN_LOOP", result.events)
+        self.assertIn("PRICE_INPUT_VERIFIED", result.events)
+        self.assertIn("BUY_ORDER_TABLE_LAST_ROW_VERIFIED", result.events)
+        self.assertIn("BUY_SUCCESS_RULE_PRICE_EQ_CURRENT_MAX_PRICE_AND_QUANTITY_LT_5", result.events)
+        self.assertEqual(official["user_precondition"], "favorite_page_already_open")
+        self.assertEqual(official["click_source"], "semantic_region_center")
+        self.assertEqual(official["template_role"], "evidence_only")
+        self.assertEqual(official["ocr_role"], "future_price_data")
+        self.assertEqual(official["price_tracking"]["last_price_label"], "LastMaxPrice")
+        self.assertEqual(official["price_tracking"]["current_price_label"], "CurrentMaxPrice")
+        self.assertEqual(official["unchanged_price_loop"]["cancel_region_id"], "B06")
+        self.assertEqual(official["unchanged_price_loop"]["reopen_region_id"], "R04")
+        self.assertEqual(official["success_verification"]["table_row"], "last")
+        self.assertEqual(official["success_verification"]["region_id"], "B08")
+        self.assertEqual(
+            official["success_verification"]["condition"],
+            "price == CurrentMaxPrice and quantity < 5",
+        )
+        self.assertIn("compare_CurrentMaxPrice_to_LastMaxPrice", official["trace_labels"])
+
     def test_retry_when_price_remains_unchanged(self) -> None:
         context = make_context()
         price_source = FakeMaxPriceSource(

@@ -63,6 +63,38 @@ class SellWorkflowMockTests(unittest.TestCase):
         self.assertEqual(result.target_price, 110000)
         self.assertEqual(submitter.submitted_prices, [110000])
 
+    def test_official_region_first_trace_metadata_is_reported(self) -> None:
+        result = SellWorkflowMock(
+            make_context(),
+            FakeMinPriceSource(base_price=114000, current_prices=[114000, 110000]),
+            FakeSellSubmitter(),
+        ).run()
+
+        official = result.metadata["official_workflow"]
+
+        self.assertIn("MANUAL_FAVORITE_PAGE_PRECONDITION", result.events)
+        self.assertIn("LAST_MIN_PRICE_READ", result.events)
+        self.assertIn("CURRENT_MIN_PRICE_READ", result.events)
+        self.assertIn("SELL_CANCEL_REOPEN_LOOP", result.events)
+        self.assertIn("PRICE_INPUT_VERIFIED", result.events)
+        self.assertIn("SELL_ORDER_TABLE_FIRST_ROW_VERIFIED", result.events)
+        self.assertIn("SELL_SUCCESS_RULE_PRICE_EQ_CURRENT_MIN_PRICE_AND_QUANTITY_LT_3", result.events)
+        self.assertEqual(official["user_precondition"], "favorite_page_already_open")
+        self.assertEqual(official["click_source"], "semantic_region_center")
+        self.assertEqual(official["template_role"], "evidence_only")
+        self.assertEqual(official["ocr_role"], "future_price_data")
+        self.assertEqual(official["price_tracking"]["last_price_label"], "LastMinPrice")
+        self.assertEqual(official["price_tracking"]["current_price_label"], "CurrentMinPrice")
+        self.assertEqual(official["unchanged_price_loop"]["cancel_region_id"], "S06")
+        self.assertEqual(official["unchanged_price_loop"]["reopen_region_id"], "R05")
+        self.assertEqual(official["success_verification"]["table_row"], "first")
+        self.assertEqual(official["success_verification"]["region_id"], "S08")
+        self.assertEqual(
+            official["success_verification"]["condition"],
+            "price == CurrentMinPrice and quantity < 3",
+        )
+        self.assertIn("compare_CurrentMinPrice_to_LastMinPrice", official["trace_labels"])
+
     def test_retry_when_price_remains_unchanged(self) -> None:
         context = make_context()
         price_source = FakeMinPriceSource(

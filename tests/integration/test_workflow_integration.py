@@ -91,6 +91,12 @@ class WorkflowIntegrationTests(unittest.TestCase):
         self.assertEqual(result.state_history[-1]["to_state"], "SUCCESS")
         self.assertEqual(result.metadata["mode"], "integration")
         self.assertEqual(result.metadata["run"], "buy")
+        self.assertEqual(result.metadata["official_workflow"]["user_precondition"], "favorite_page_already_open")
+        self.assertEqual(result.metadata["official_workflow"]["click_source"], "semantic_region_center")
+        self.assertEqual(
+            result.metadata["official_workflow"]["success_verification"]["condition"],
+            "price == CurrentMaxPrice and quantity < 5",
+        )
 
     def test_workflow_engine_sell_mock_flow_integrates_context_state_and_history(self) -> None:
         context = make_context(ActionType.SELL)
@@ -110,6 +116,12 @@ class WorkflowIntegrationTests(unittest.TestCase):
         self.assertEqual(submitter.submitted_prices, [110000])
         self.assertEqual(context.state, WorkflowState.SUCCESS)
         self.assertEqual(result.state_history[-1]["to_state"], "SUCCESS")
+        self.assertEqual(result.metadata["official_workflow"]["user_precondition"], "favorite_page_already_open")
+        self.assertEqual(result.metadata["official_workflow"]["template_role"], "evidence_only")
+        self.assertEqual(
+            result.metadata["official_workflow"]["success_verification"]["condition"],
+            "price == CurrentMinPrice and quantity < 3",
+        )
 
     def test_max_retry_stop_condition_stops_workflow_through_state_machine(self) -> None:
         context = make_context(ActionType.BUY, max_retry=2)

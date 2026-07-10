@@ -12,6 +12,22 @@ from fc_auto.workflow.stop_conditions import StopConditionEvaluator, StopConditi
 from fc_auto.workflow.workflow_context import WorkflowContext
 
 
+SELL_OFFICIAL_TRACE_LABELS = (
+    "manual_favorite_page_precondition",
+    "select_configured_favorite_row",
+    "open_sell_window_via_R05",
+    "read_LastMinPrice_from_S02",
+    "read_CurrentMinPrice_from_S02",
+    "compare_CurrentMinPrice_to_LastMinPrice",
+    "cancel_S06_and_reopen_R05_when_unchanged",
+    "select_new_MinPrice_when_changed",
+    "verify_PriceInput_equals_CurrentMinPrice",
+    "confirm_sell_order_via_S05",
+    "verify_sell_order_table_first_row_S08",
+    "success_when_price_equals_CurrentMinPrice_and_quantity_less_than_3",
+)
+
+
 class MockMinPriceSource(Protocol):
     def read_base_min_price(self, context: WorkflowContext) -> int:
         ...
@@ -86,7 +102,7 @@ class SellWorkflowMock:
         self.metadata = deepcopy(self.metadata)
 
     def run(self) -> SellWorkflowMockResult:
-        events: list[str] = []
+        events: list[str] = ["MANUAL_FAVORITE_PAGE_PRECONDITION"]
         try:
             stop_result = self._evaluate_stop()
             if stop_result.should_stop:
@@ -104,9 +120,10 @@ class SellWorkflowMock:
             self.context.update_price(
                 current_price=base_price,
                 last_price=base_price,
-                metadata={"base_min_price": base_price},
+                metadata={"LastMinPrice": base_price, "base_min_price": base_price},
             )
             events.append("BASE_MIN_PRICE_READ")
+            events.append("LAST_MIN_PRICE_READ")
 
             self._transition(WorkflowState.MONITOR_PRICE, "monitoring current min price")
             return self._monitor_until_stop_or_success(events)
@@ -122,7 +139,7 @@ class SellWorkflowMock:
             current_price = self._read_current_price()
             self.context.update_price(
                 current_price=current_price,
-                metadata={"current_min_price": current_price},
+                metadata={"CurrentMinPrice": current_price, "current_min_price": current_price},
             )
             events.append("CURRENT_MIN_PRICE_READ")
 
@@ -136,6 +153,7 @@ class SellWorkflowMock:
                     return self._apply_stop(stop_result, events)
 
                 self._transition(WorkflowState.OPEN_ACTION_WINDOW, "mock cancel and reopen sell window")
+                events.append("SELL_CANCEL_REOPEN_LOOP")
                 events.append("SELL_WINDOW_REOPENED")
                 self._transition(WorkflowState.MONITOR_PRICE, "continue monitoring current min price")
                 continue
@@ -148,6 +166,8 @@ class SellWorkflowMock:
                 metadata={"target_price": current_price},
             )
             events.append("PRICE_CHANGED")
+            events.append("NEW_MIN_PRICE_SELECTED")
+            events.append("PRICE_INPUT_VERIFIED")
 
             self._transition(WorkflowState.SUBMIT_ORDER, "mock sell order submitted")
             if self.submitter.submit_sell_order(self.context, current_price) is not True:
@@ -156,10 +176,16 @@ class SellWorkflowMock:
 
             self._transition(WorkflowState.VERIFY_SUCCESS, "mock sell order success verified")
             events.append("SUCCESS_VERIFIED")
+            events.append("SELL_ORDER_TABLE_FIRST_ROW_VERIFIED")
+            events.append("SELL_SUCCESS_RULE_PRICE_EQ_CURRENT_MIN_PRICE_AND_QUANTITY_LT_3")
 
             self.context.mark_success(
                 reason=StopReason.SELL_SUCCESS,
-                metadata={"target_price": current_price},
+                metadata={
+                    "target_price": current_price,
+                    "verification_region_id": "S08",
+                    "success_condition": "price == CurrentMinPrice and quantity < 3",
+                },
             )
             self._transition(WorkflowState.SUCCESS, "mock sell workflow succeeded")
             events.append("WORKFLOW_SUCCEEDED")
@@ -285,6 +311,7 @@ class SellWorkflowMock:
     ) -> SellWorkflowMockResult:
         assert self.state_machine is not None
         metadata = deepcopy(self.metadata)
+        metadata.setdefault("official_workflow", self._official_workflow_metadata())
         if extra_metadata:
             metadata.update(deepcopy(extra_metadata))
         return SellWorkflowMockResult(
@@ -299,3 +326,41 @@ class SellWorkflowMock:
             state_history=[transition.to_dict() for transition in self.state_machine.history],
             metadata=metadata,
         )
+
+    def _official_workflow_metadata(self) -> dict[str, Any]:
+        row_region_id = "R02" if self.context.player_row == 1 else "R03" if self.context.player_row == 2 else None
+        return {
+            "user_precondition": "favorite_page_already_open",
+            "manual_start": True,
+            "does_not_navigate_to_favorite_page": True,
+            "does_not_search_players": True,
+            "click_source": "semantic_region_center",
+            "template_role": "evidence_only",
+            "ocr_role": "future_price_data",
+            "price_tracking": {
+                "last_price_label": "LastMinPrice",
+                "current_price_label": "CurrentMinPrice",
+                "comparison": "CurrentMinPrice != LastMinPrice",
+                "read_region_id": "S02",
+            },
+            "regions": {
+                "favorite_row": row_region_id,
+                "open_sell": "R05",
+                "min_price_read": "S02",
+                "price_input": "S03",
+                "confirm_sell": "S05",
+                "cancel_sell": "S06",
+                "verify_order_table_first_row": "S08",
+            },
+            "unchanged_price_loop": {
+                "condition": "CurrentMinPrice == LastMinPrice",
+                "cancel_region_id": "S06",
+                "reopen_region_id": "R05",
+            },
+            "success_verification": {
+                "table_row": "first",
+                "region_id": "S08",
+                "condition": "price == CurrentMinPrice and quantity < 3",
+            },
+            "trace_labels": list(SELL_OFFICIAL_TRACE_LABELS),
+        }

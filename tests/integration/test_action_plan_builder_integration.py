@@ -33,6 +33,16 @@ class SemanticActionPlanBuilderIntegrationTests(unittest.TestCase):
         self.assertEqual(sell_plan.steps[0].request.region_id, "R03")
         self.assertEqual(buy_plan.steps[-1].semantic_action, "buy.verify_order_table_last_row")
         self.assertEqual(sell_plan.steps[-1].semantic_action, "sell.verify_order_table_first_row")
+        self.assertEqual(buy_plan.metadata["click_source"], "semantic_region_center")
+        self.assertEqual(sell_plan.metadata["template_role"], "evidence_only")
+        self.assertEqual(
+            buy_plan.metadata["success_verification"]["condition"],
+            "price == CurrentMaxPrice and quantity < 5",
+        )
+        self.assertEqual(
+            sell_plan.metadata["success_verification"]["condition"],
+            "price == CurrentMinPrice and quantity < 3",
+        )
 
     def test_region_guard_validates_all_click_steps(self) -> None:
         plan = self.plan_builder.build_buy_plan(self.region_guard, favorite_row=1)

@@ -12,6 +12,22 @@ from fc_auto.workflow.stop_conditions import StopConditionEvaluator, StopConditi
 from fc_auto.workflow.workflow_context import WorkflowContext
 
 
+BUY_OFFICIAL_TRACE_LABELS = (
+    "manual_favorite_page_precondition",
+    "select_configured_favorite_row",
+    "open_buy_window_via_R04",
+    "read_LastMaxPrice_from_B02",
+    "read_CurrentMaxPrice_from_B02",
+    "compare_CurrentMaxPrice_to_LastMaxPrice",
+    "cancel_B06_and_reopen_R04_when_unchanged",
+    "select_new_MaxPrice_when_changed",
+    "verify_PriceInput_equals_CurrentMaxPrice",
+    "confirm_buy_order_via_B05",
+    "verify_buy_order_table_last_row_B08",
+    "success_when_price_equals_CurrentMaxPrice_and_quantity_less_than_5",
+)
+
+
 class MockMaxPriceSource(Protocol):
     def read_base_max_price(self, context: WorkflowContext) -> int:
         ...
@@ -86,7 +102,7 @@ class BuyWorkflowMock:
         self.metadata = deepcopy(self.metadata)
 
     def run(self) -> BuyWorkflowMockResult:
-        events: list[str] = []
+        events: list[str] = ["MANUAL_FAVORITE_PAGE_PRECONDITION"]
         try:
             stop_result = self._evaluate_stop()
             if stop_result.should_stop:
@@ -104,9 +120,10 @@ class BuyWorkflowMock:
             self.context.update_price(
                 current_price=base_price,
                 last_price=base_price,
-                metadata={"base_max_price": base_price},
+                metadata={"LastMaxPrice": base_price, "base_max_price": base_price},
             )
             events.append("BASE_MAX_PRICE_READ")
+            events.append("LAST_MAX_PRICE_READ")
 
             self._transition(WorkflowState.MONITOR_PRICE, "monitoring current max price")
             return self._monitor_until_stop_or_success(events)
@@ -122,7 +139,7 @@ class BuyWorkflowMock:
             current_price = self._read_current_price()
             self.context.update_price(
                 current_price=current_price,
-                metadata={"current_max_price": current_price},
+                metadata={"CurrentMaxPrice": current_price, "current_max_price": current_price},
             )
             events.append("CURRENT_MAX_PRICE_READ")
 
@@ -136,6 +153,7 @@ class BuyWorkflowMock:
                     return self._apply_stop(stop_result, events)
 
                 self._transition(WorkflowState.OPEN_ACTION_WINDOW, "mock cancel and reopen buy window")
+                events.append("BUY_CANCEL_REOPEN_LOOP")
                 events.append("BUY_WINDOW_REOPENED")
                 self._transition(WorkflowState.MONITOR_PRICE, "continue monitoring current max price")
                 continue
@@ -148,6 +166,8 @@ class BuyWorkflowMock:
                 metadata={"target_price": current_price},
             )
             events.append("PRICE_CHANGED")
+            events.append("NEW_MAX_PRICE_SELECTED")
+            events.append("PRICE_INPUT_VERIFIED")
 
             self._transition(WorkflowState.SUBMIT_ORDER, "mock buy order submitted")
             if self.submitter.submit_buy_order(self.context, current_price) is not True:
@@ -156,10 +176,16 @@ class BuyWorkflowMock:
 
             self._transition(WorkflowState.VERIFY_SUCCESS, "mock buy order success verified")
             events.append("SUCCESS_VERIFIED")
+            events.append("BUY_ORDER_TABLE_LAST_ROW_VERIFIED")
+            events.append("BUY_SUCCESS_RULE_PRICE_EQ_CURRENT_MAX_PRICE_AND_QUANTITY_LT_5")
 
             self.context.mark_success(
                 reason=StopReason.BUY_SUCCESS,
-                metadata={"target_price": current_price},
+                metadata={
+                    "target_price": current_price,
+                    "verification_region_id": "B08",
+                    "success_condition": "price == CurrentMaxPrice and quantity < 5",
+                },
             )
             self._transition(WorkflowState.SUCCESS, "mock buy workflow succeeded")
             events.append("WORKFLOW_SUCCEEDED")
@@ -285,6 +311,7 @@ class BuyWorkflowMock:
     ) -> BuyWorkflowMockResult:
         assert self.state_machine is not None
         metadata = deepcopy(self.metadata)
+        metadata.setdefault("official_workflow", self._official_workflow_metadata())
         if extra_metadata:
             metadata.update(deepcopy(extra_metadata))
         return BuyWorkflowMockResult(
@@ -299,3 +326,41 @@ class BuyWorkflowMock:
             state_history=[transition.to_dict() for transition in self.state_machine.history],
             metadata=metadata,
         )
+
+    def _official_workflow_metadata(self) -> dict[str, Any]:
+        row_region_id = "R02" if self.context.player_row == 1 else "R03" if self.context.player_row == 2 else None
+        return {
+            "user_precondition": "favorite_page_already_open",
+            "manual_start": True,
+            "does_not_navigate_to_favorite_page": True,
+            "does_not_search_players": True,
+            "click_source": "semantic_region_center",
+            "template_role": "evidence_only",
+            "ocr_role": "future_price_data",
+            "price_tracking": {
+                "last_price_label": "LastMaxPrice",
+                "current_price_label": "CurrentMaxPrice",
+                "comparison": "CurrentMaxPrice != LastMaxPrice",
+                "read_region_id": "B02",
+            },
+            "regions": {
+                "favorite_row": row_region_id,
+                "open_buy": "R04",
+                "max_price_read": "B02",
+                "price_input": "B03",
+                "confirm_buy": "B05",
+                "cancel_buy": "B06",
+                "verify_order_table_last_row": "B08",
+            },
+            "unchanged_price_loop": {
+                "condition": "CurrentMaxPrice == LastMaxPrice",
+                "cancel_region_id": "B06",
+                "reopen_region_id": "R04",
+            },
+            "success_verification": {
+                "table_row": "last",
+                "region_id": "B08",
+                "condition": "price == CurrentMaxPrice and quantity < 5",
+            },
+            "trace_labels": list(BUY_OFFICIAL_TRACE_LABELS),
+        }
