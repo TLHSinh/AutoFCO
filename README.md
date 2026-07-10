@@ -47,6 +47,16 @@ python scripts/check_ui_detection.py
 
 This diagnostic uses existing templates, region config, and supplied screenshots only. Annotated screenshot results are informational because labels and borders can interfere with matching.
 
+## Mock Completion Readiness
+
+To run the mock-only readiness gate for fake OCR contracts, reset detection, fake data scenarios, and BUY/SELL dry-run E2E scenarios:
+
+```bash
+python scripts/check_mock_readiness.py
+```
+
+This check is read-only and does not call real OCR engines, screen capture, ActionExecutor, mouse, or keyboard automation.
+
 ## Workflow Start Precondition
 
 BUY/SELL workflows start from the manually prepared FC Online favorite-player page. The app does not open the game, navigate to TTCN, navigate to the favorite-player page, search for players, select season/upgrade, or prepare the favorite list. Future real clicks should use semantic region centers or calibrated safe click points; template matching is supporting UI evidence, not the default click source.

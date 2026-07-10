@@ -65,6 +65,18 @@ class WorkflowEngineError(FcAutoError):
     """Raised when workflow engine dispatch or mock execution fails."""
 
 
+class ResetDetectionError(FcAutoError):
+    """Raised when mock reset detection input is invalid."""
+
+
+class MockScenarioError(FcAutoError):
+    """Raised when a fake workflow scenario cannot provide required data."""
+
+
+class MockReadinessError(FcAutoError):
+    """Raised when mock completion readiness cannot be evaluated."""
+
+
 class ResetExpressionError(FcAutoError):
     """Raised when a reset expression cannot be parsed."""
 
@@ -79,6 +91,10 @@ class OcrEngineError(OcrReadError):
 
 class OcrServiceError(OcrEngineError):
     """Raised when OCR service orchestration cannot produce a reliable result."""
+
+
+class OcrReadContractError(OcrReadError):
+    """Raised when a mock OCR read contract or supplied read value is invalid."""
 
 
 class PriceParseError(FcAutoError):
