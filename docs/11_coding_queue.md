@@ -2,9 +2,9 @@
 
 ## 1. Current Milestone
 
-Current milestone: UI detection ROI/search-region strategy.
+Current milestone: manual favorite-page start and region-first workflow specification.
 
-This milestone adds read-only ROI strategy reporting for supplied UI detection templates and configured regions. It does not implement popup detection, OCR calls, screenshot capture, real click automation, real BUY/SELL automation, production workflow execution, image edits, cropping, asset generation, config/assets writes, or action execution.
+This milestone clarifies the official BUY/SELL workflow specification: the user manually starts from the prepared favorite-player page, workflow actions are region-first, and template matching is supporting evidence. It does not implement popup detection, OCR calls, screenshot capture, real click automation, real BUY/SELL automation, production workflow execution, image edits, cropping, asset generation, config/assets writes, or action execution.
 
 ## 2. Ticket Status Table
 
@@ -76,6 +76,8 @@ This milestone adds read-only ROI strategy reporting for supplied UI detection t
 | T-085 UI Detection Alignment Review        | DONE    | Read-only alignment checker reports template/region fit, fallback recommendations, and diagnostic search-budget review items. |
 | T-086 UI Detection Budget Review           | DONE    | Read-only budget checker estimates region-constrained search cost and reports within/near/over/skipped/review statuses. |
 | T-087 UI Detection ROI Strategy            | DONE    | Read-only ROI checker classifies targets as automation-ready, diagnostic-only, fallback-required, needs-review, or not-ready. |
+| T-088 Region-Tolerant ROI Strategy         | DONE    | Expanded primary ROI diagnostics tolerate manually cropped templates while staying parent-clamped and read-only. |
+| T-089 Manual Favorite-Page Workflow Spec   | DONE    | Official BUY/SELL workflow docs now require manual favorite-page start and region-first future click semantics. |
 
 ## 3. Completed Tickets
 
@@ -147,23 +149,25 @@ Completed foundation tickets:
 - `T-085`
 - `T-086`
 - `T-087`
+- `T-088`
+- `T-089`
 
 Current verification:
 
-- `git status`: T-087 UI detection ROI files modified/created.
+- `git status`: T-089 workflow specification docs/tests modified/created.
 - `python scripts/check_template_assets.py`: passed and reported required core template assets ready.
-- `python scripts/check_ui_detection.py`: passed and reported alignment findings, search-budget findings, ROI strategy findings, and supplied screenshot diagnostics without modifying assets.
-- `python scripts/run_tests.py`: 713 tests ran successfully, 0 skipped reported.
+- `python scripts/check_ui_detection.py`: passed and reported expanded ROI findings, alignment findings, search-budget findings, ROI strategy findings, and supplied screenshot diagnostics without modifying assets.
+- `python scripts/run_tests.py`: 726 tests ran successfully, 0 skipped reported.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
-- PyInstaller executable build: not run for T-087; this ticket does not change packaging.
+- PyInstaller executable build: not run for T-089; this ticket does not change packaging.
 
 ## 4. Next Recommended Tickets
 
 Recommended safe order:
 
 1. Review and approve the next milestone before any real automation integration.
-2. Review current UI detection alignment, budget, and ROI output; diagnostic-only, fallback-required, and needs-review targets should be resolved or explicitly accepted before automation-facing vision behavior.
+2. Implement the next safe spec or mock-first bridge only after confirming the manual favorite-page precondition, semantic region click source, OCR price/table reads, and safety gates remain explicit.
 3. Popup detection remains blocked until popup references are approved and a dedicated popup-scope ticket is requested.
 4. Continue only with a dedicated ticket request and mock-first plan.
 

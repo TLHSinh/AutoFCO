@@ -22,6 +22,8 @@ Stop safely when any stop condition occurs. 2. Common Concepts
 The user manually prepares the favorite player list inside FC Online.
 
 The app does not search for players.
+The app does not open FC Online, navigate to TTCN, navigate to the favorite-player page, select season, select upgrade level, or prepare the favorite list.
+The favorite-player page is a manual start precondition: the user must already have the favorite-player page visible before clicking Start in the app.
 
 The app only clicks the configured row position.
 
@@ -66,7 +68,34 @@ Normalized numeric price.
 Region name.
 OCR confidence.
 Timestamp.
-Screenshot reference if available. 3. Common Workflow States
+Screenshot reference if available.
+
+2.5 Region-First Action Principle
+
+Region/config is the source of truth for approximate action locations.
+Future real clicks should use semantic region centers or calibrated safe click points by default.
+Template matching confirms that the expected UI state or control is present when useful.
+Template centers must not be the default click source.
+OCR reads price and order-table data.
+The workflow must not rely on perfect template/region size matching and must not use global full-screen matching as the default solution.
+
+Official semantic region implications:
+
+- Select configured favorite row: `R02` / `R03` row semantics and derived calibrated row positions.
+- Open BUY: `R04`.
+- Open SELL: `R05`.
+- BUY Max Price OCR: `B02`.
+- BUY price input: `B03`.
+- BUY confirm: `B05`.
+- BUY cancel: `B06`.
+- BUY order-table last-row verification: `B08`.
+- SELL Min Price OCR: `S02`.
+- SELL price input: `S03`.
+- SELL confirm: `S05`.
+- SELL cancel: `S06`.
+- SELL order-table first-row verification: `S08`.
+
+3. Common Workflow States
 
 All workflows should use these states when possible:
 
@@ -119,12 +148,14 @@ General loop:
 9. If changed, submit order.
 10. Verify success.
 11. Stop when success or another stop condition occurs.
-12. Buy Workflow
-    6.1 Goal
+6. Buy Workflow
+
+6.1 Goal
 
 Detect when the maximum price changes.
 
 When a new maximum price is detected, immediately place a buy order at the new maximum price.
+Then verify the order was registered successfully and stop the workflow.
 
 6.2 User Preparation
 
@@ -138,6 +169,9 @@ Select the correct upgrade level.
 Keep the favorite player list visible.
 
 The app does not search for the player.
+The app does not navigate to TTCN or the favorite-player page.
+The app does not select season or upgrade level.
+The user should start the app workflow around 1 minute before the configured reset window with the favorite-player page already prepared.
 
 The app only uses the configured row position.
 
@@ -166,6 +200,7 @@ Click Mua cầu thủ.
 Open the buy window.
 Read the Giá tối đa region.
 Store this value as LastMaxPrice.
+Keep the workflow ready for reset monitoring.
 
 Example:
 
@@ -207,21 +242,22 @@ The reset has occurred.
 
 Required immediate actions:
 
-Click the price input area.
 Click/select the new maximum price.
-Ensure the maximum price is filled into the price input.
+Verify PriceInput == CurrentMaxPrice.
+If the price input is not filled, input manually through the configured price input strategy later.
 Click Mua cầu thủ.
 Move to success verification.
 6.8 Buy Success Verification
 
 After submitting a buy order:
 
-Click Mua cầu thủ to open the buy window.
+Open or reopen the buy window if needed.
 Read the pending order table.
 Read the last row.
 Read the price column.
 Read the quantity column.
-If the last row price matches the new reset price and quantity is less than 5, consider the buy order successful.
+If the last row price matches CurrentMaxPrice and quantity is less than 5, consider the buy order successful.
+Formal BUY success rule: price == CurrentMaxPrice and quantity < 5.
 Optionally read the success popup.
 
 Success popup example:
@@ -230,6 +266,9 @@ Success popup example:
 
 If success:
 
+Log reset time.
+Log new reset price.
+Log placed buy price.
 Stop workflow.
 Set stop reason to BUY_SUCCESS.
 Log success.
@@ -260,6 +299,9 @@ Select the correct upgrade level.
 Keep the favorite player list visible.
 
 The app does not search for the player.
+The app does not navigate to TTCN or the favorite-player page.
+The app does not select season or upgrade level.
+The user should start the app workflow around 1 minute before the configured reset window with the favorite-player page already prepared.
 
 The app only uses the configured row position.
 
@@ -284,10 +326,11 @@ Example config:
 When the configured reset window is about to start, preferably 1 minute before the reset window:
 
 Click the configured player row.
-Click Bán cầu thủ.
+Click Bán cầu thủ or Bán.
 Open the sell window.
 Read the Giá tối thiểu region.
 Store this value as LastMinPrice.
+Keep the workflow ready for reset monitoring.
 
 Example:
 
@@ -314,7 +357,7 @@ Required actions:
 
 Click Hủy.
 Delay based on configured speed mode.
-Click Bán cầu thủ again.
+Click Bán cầu thủ or Bán again.
 Read minimum price again.
 Continue loop.
 7.7 Case: Price Has Reset
@@ -330,19 +373,21 @@ The reset has occurred.
 Required immediate actions:
 
 Click/select the new minimum price.
-Ensure the minimum price is filled into the price input.
-Click Bán cầu thủ.
+Verify PriceInput == CurrentMinPrice.
+If the price input is not filled, input manually through the configured price input strategy later.
+Click Bán.
 Move to success verification.
 7.8 Sell Success Verification
 
 After submitting a sell order:
 
-Click Bán to open the sell window.
+Open or reopen the sell window if needed.
 Read the pending order table.
 Read the first row.
 Read the price column.
 Read the quantity column.
-If the first row price matches the new reset price and quantity is less than 3, consider the sell order successful.
+If the first row price matches CurrentMinPrice and quantity is less than 3, consider the sell order successful.
+Formal SELL success rule: price == CurrentMinPrice and quantity < 3.
 Optionally read the success popup.
 
 Success popup example:
@@ -351,6 +396,9 @@ Success popup example:
 
 If success:
 
+Log reset time.
+Log new reset price.
+Log placed sell price.
 Stop workflow.
 Set stop reason to SELL_SUCCESS.
 Log success.

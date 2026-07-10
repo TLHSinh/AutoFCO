@@ -77,6 +77,9 @@ Single next ticket to implement: `T-030 Screen Capture Service`.
 
 Real automation remains blocked until all gates pass:
 
+- The user-facing workflow spec treats the favorite-player page as a manual start precondition.
+- Workflow specs do not require the app to open FC Online, navigate to TTCN, navigate to the favorite-player page, search for players, select season, select upgrade, or prepare the favorite list.
+- Future action coordinates come from semantic regions and safety-checked click points by default; template matching is evidence of UI presence, not the default click source.
 - Mock BUY workflow passes.
 - Mock SELL workflow passes.
 - Emergency stop works.

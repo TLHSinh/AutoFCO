@@ -8,6 +8,8 @@ The application must use configured regions or user calibration. Workflow code m
 
 Real automation must not be enabled until the user confirms calibrated regions, focus guard, region guard, emergency stop, mock BUY workflow, and mock SELL workflow.
 
+The favorite-player page is a manual workflow start precondition. The user opens FC Online, opens TTCN, prepares the favorite-player list, selects the correct season/upgrade, and keeps the favorite-player page visible before starting the app workflow. The app does not navigate to the favorite-player page and does not search for players.
+
 ## 2. Reference Assets
 
 | Screen | Reference screenshot | Annotated screenshot | Reference size |
@@ -63,6 +65,8 @@ Row-click rule:
 - Use `row_start_y`, `row_height`, and `safe_row_click_x` from region config or calibration.
 - Do not click the far-left star/favorite icon area.
 - Do not search for player names, seasons, or upgrade levels.
+- Future real clicks should use semantic region centers or calibrated safe click points by default; template centers are only visual evidence and are not the default click source.
+- `R04` and `R05` are open-button regions from the already visible favorite-player page, not navigation targets for opening TTCN or preparing the favorite list.
 
 ## 5. Buy Player Window
 

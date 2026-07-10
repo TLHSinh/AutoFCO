@@ -5,6 +5,7 @@ import unittest
 
 from fc_auto.vision.ui_detection_roi import (
     DIAGNOSTIC_ONLY_ROI,
+    EXPANDED_ROI_READY,
     NEEDS_MANUAL_REVIEW,
     UiDetectionRoiChecker,
 )
@@ -37,6 +38,7 @@ class UiDetectionRoiIntegrationTests(unittest.TestCase):
         self.assertEqual(stats_before, stats_after)
         self.assertFalse(report.automation_ready)
         self.assertIn(DIAGNOSTIC_ONLY_ROI, report.status_counts())
+        self.assertIn(EXPANDED_ROI_READY, report.status_counts())
         self.assertIn(NEEDS_MANUAL_REVIEW, report.status_counts())
 
     def test_project_roi_classifies_windows_and_fallback_buttons(self) -> None:
@@ -48,9 +50,12 @@ class UiDetectionRoiIntegrationTests(unittest.TestCase):
 
         self.assertEqual(NEEDS_MANUAL_REVIEW, by_target["buy_window"].roi_status)
         self.assertEqual(NEEDS_MANUAL_REVIEW, by_target["sell_window"].roi_status)
-        self.assertEqual(DIAGNOSTIC_ONLY_ROI, by_target["buy_cancel_button"].roi_status)
+        self.assertEqual(EXPANDED_ROI_READY, by_target["buy_cancel_button"].roi_status)
         self.assertEqual("B01", by_target["buy_cancel_button"].selected_region_id)
-        self.assertIn("tighter ROI", by_target["buy_cancel_button"].recommendation)
+        self.assertIsNotNone(by_target["buy_cancel_button"].expanded_roi)
+        self.assertTrue(by_target["buy_cancel_button"].expanded_roi.template_fits)
+        self.assertEqual(DIAGNOSTIC_ONLY_ROI, by_target["buy_open_button"].roi_status)
+        self.assertTrue(by_target["buy_open_button"].expanded_roi.fallback_parent_required)
 
     def test_diagnostic_script_output_includes_roi_strategy(self) -> None:
         lines, ready = check_ui_detection.run_diagnostics(
@@ -66,8 +71,10 @@ class UiDetectionRoiIntegrationTests(unittest.TestCase):
         self.assertTrue(ready)
         self.assertIn("ROI Strategy Review:", output)
         self.assertIn("automation ready: NO", output)
+        self.assertIn("expanded_roi_ready", output)
         self.assertIn("diagnostic_only_roi", output)
         self.assertIn("needs_manual_review", output)
+        self.assertIn("expanded=", output)
 
 
 if __name__ == "__main__":

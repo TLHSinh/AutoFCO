@@ -223,15 +223,31 @@ def _render_roi_report(report: UiDetectionRoiReport) -> list[str]:
         selected = result.selected_region_id or "-"
         fallback = result.fallback_region_id or "-"
         readiness = "ready" if result.automation_ready else "not-ready"
+        expanded = _expanded_roi_text(result)
         lines.append(
             "  "
             f"{result.target_id}/{result.template_filename}: "
             f"{result.roi_status} {readiness} primary={result.primary_region_id} "
             f"selected={selected} fallback={fallback} "
-            f"alignment={result.alignment_status} budget={result.budget_status} - "
+            f"alignment={result.alignment_status} budget={result.budget_status} "
+            f"{expanded}- "
             f"{result.recommendation}"
         )
     return lines
+
+
+def _expanded_roi_text(result) -> str:
+    expanded = result.expanded_roi
+    if expanded is None:
+        return ""
+    parent = expanded.parent_region_id or "-"
+    cost = expanded.estimated_cost if expanded.estimated_cost is not None else "n/a"
+    fit = "fits" if expanded.template_fits else "no-fit"
+    clamp = "clamped" if expanded.parent_clamped else "local"
+    return (
+        f"expanded={expanded.width}x{expanded.height} "
+        f"parent={parent} {clamp} {fit} cost={cost} "
+    )
 
 
 def _render_specs(

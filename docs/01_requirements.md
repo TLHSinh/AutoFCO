@@ -15,6 +15,8 @@ Configure profiles without editing source code.
 
 The app does not search for players automatically.
 The user manually prepares the favorite player list inside the game.
+The user manually opens the FC Online transfer-market favorite-player page before starting a workflow.
+The app does not open the game, navigate to TTCN, navigate to the favorite-player page, search for players, select season, select upgrade level, or prepare the favorite list.
 
 2. Business Context
 
@@ -46,6 +48,8 @@ Select the correct upgrade level.
 Keep the favorite list visible.
 Configure the app with the row position of the target player.
 
+The favorite-player page is a manual start precondition. The app starts from that prepared page and only uses the configured favorite-list row position.
+
 Example favorite list:
 
 Row Player
@@ -62,6 +66,7 @@ If the app config has:
 
 Then the app clicks row 2.
 The app does not search for Ronaldo, Kaka, season, or upgrade level.
+The app does not navigate to the favorite-player page for the user.
 
 4. Main User Workflow
 
@@ -166,9 +171,11 @@ Goal:
 
 Detect when maximum price changes.
 When maximum price changes, place a buy order at the new maximum price.
+Verify that the buy order was registered successfully, then stop.
 
 Required steps:
 
+Start from the manually prepared favorite-player page.
 Before reset, click configured player row.
 Click Mua cầu thủ.
 Read Giá tối đa.
@@ -179,7 +186,8 @@ Compare with LastMaxPrice.
 If unchanged, cancel and retry.
 If changed, select new maximum price.
 Submit buy order.
-Verify success.
+Verify success using the buy order-table last row.
+Success means price == CurrentMaxPrice and quantity < 5.
 Stop workflow.
 F-004: Sell Workflow
 
@@ -189,9 +197,11 @@ Goal:
 
 Detect when minimum price changes.
 When minimum price changes, place a sell order at the new minimum price.
+Verify that the sell order was registered successfully, then stop.
 
 Required steps:
 
+Start from the manually prepared favorite-player page.
 Before reset, click configured player row.
 Click Bán cầu thủ.
 Read Giá tối thiểu.
@@ -202,7 +212,8 @@ Compare with LastMinPrice.
 If unchanged, cancel and retry.
 If changed, select new minimum price.
 Submit sell order.
-Verify success.
+Verify success using the sell order-table first row.
+Success means price == CurrentMinPrice and quantity < 3.
 Stop workflow.
 F-005: OCR Price Reading
 
@@ -240,6 +251,8 @@ Detecting error popup.
 Detecting price regions.
 Detecting table regions.
 Optional template matching for stable UI elements.
+
+For future real actions, click coordinates must come from semantic region centers or calibrated safe click points by default. Template matching is supporting evidence that the expected UI/control is present; template centers are not the default click source.
 F-007: Scheduler
 
 The scheduler must:
@@ -350,6 +363,7 @@ App crash recovery through logs. 9. Out of Scope
 The app must not implement:
 
 Automatic player search.
+Automatic navigation to the favorite-player page.
 Account login automation.
 Multi-account operation.
 Game memory reading.

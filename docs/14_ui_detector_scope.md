@@ -10,6 +10,8 @@ The first UI detector implementation should be region-constrained and window-con
 
 The detector must not use global whole-screen matching by default. Some FC Online controls can look visually identical while having different semantic roles. For example, `buy_button.png` opens the BUY window from the favorite-player page, while `buy_confirm_button.png` confirms a BUY order inside the BUY window. Likewise, `sell_button.png` opens the SELL window, while `sell_confirm_button.png` confirms a SELL order. The semantic meaning comes from the expected template filename plus the expected region/window context.
 
+The favorite-player page is a manual start precondition for workflow specs. The user opens FC Online, opens TTCN, prepares the favorite-player list, selects the target season/upgrade, and keeps the favorite-player page visible before starting. UI detection for `favorite_page`, `buy_open_button`, and `sell_open_button` is diagnostic or preflight evidence that the expected prepared page/control is visible; it is not a requirement to automate navigation to the favorite-player page.
+
 Popup detection is future/out of scope for this decision. `success_popup.png` and `error_popup.png` remain optional/future assets and must not be required for window-state detection.
 
 ## Required Detection Targets
@@ -105,8 +107,37 @@ Current ROI guidance for the supplied assets:
 - `buy_confirm_button` is the only current target with a small within-budget ROI.
 - `buy_window` and `sell_window` remain `needs_manual_review` because their region-constrained searches are still large.
 - Open-button and cancel/SELL-confirm detections that require parent fallback regions remain diagnostic-only until tighter ROIs are available or explicitly accepted.
+- Favorite-page and open-button ROI readiness is preflight evidence only. It does not block the workflow specification because the user manually starts on the favorite-player page and future clicks should use `R04` / `R05` semantic regions, subject to safety gates.
 
 Do not use global whole-screen matching as the default way to make a target ready.
+
+## Region-Tolerant ROI Rules
+
+`T-088` adds conservative expansion for manually cropped templates. Manual crops are allowed to include a little border, padding, shadow, or nearby background. A template does not need to match the annotated/configured region dimensions exactly.
+
+The region config remains the source of truth for approximate UI location. The template is visual evidence inside or near that region.
+
+Tolerant ROI selection uses this order:
+
+1. Try the primary region.
+2. If the template is larger than the primary region, expand the primary region with conservative padding.
+3. Clamp the expanded region inside the configured parent/fallback region when that parent contains the primary region.
+4. Use the full fallback parent only when expanded primary ROI is still insufficient.
+5. Keep large full-parent fallback searches diagnostic-only unless they are explicitly reviewed and accepted.
+6. Never default to global whole-screen matching.
+
+Default diagnostic expansion policy:
+
+- Pixel padding: `20 px`.
+- Ratio padding: `15%` of primary region width/height.
+- Effective padding: the larger of pixel and ratio padding, capped conservatively.
+- Expansion without a parent remains local to the primary region and must not become a global search.
+
+ROI reports may use `expanded_roi_ready` when a manually cropped template is larger than the primary region but fits the expanded, parent-clamped ROI within the diagnostic budget.
+
+Large BUY/SELL window templates remain `needs_manual_review` when the full window search is large. They should use a future landmark-based or tighter supplied-region strategy rather than global matching.
+
+For future real clicks, click coordinates should come from semantic regions and safety-checked click points, not from template centers by default. Template matching should confirm that the expected UI state/control exists; it must not become the source of unreviewed click coordinates.
 
 ## Future T-039 Boundary
 
