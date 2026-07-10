@@ -6,6 +6,7 @@ from pathlib import Path
 
 from fc_auto.capture.image_frame import ImageFrame
 from fc_auto.domain.errors import OcrEngineError, SuppliedImageOcrError
+from fc_auto.ocr.ocr_backend_factory import OcrBackendFactory
 from fc_auto.ocr.ocr_result import OcrResult
 from fc_auto.ocr.supplied_image_ocr import SuppliedImageOcrPipeline, load_supplied_image
 
@@ -157,6 +158,42 @@ class SuppliedImageOcrPipelineTests(unittest.TestCase):
             self.assertFalse(result.success)
             self.assertIn("not configured", result.message)
 
+    def test_unavailable_selected_backend_is_reported_clearly(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            backend = OcrBackendFactory(module_checker=lambda name: False).create_service("paddle")
+            pipeline = SuppliedImageOcrPipeline(
+                ocr_service=backend.ocr_service,
+                region_loader=StaticRegionLoader(make_region_config()),  # type: ignore[arg-type]
+                image_loader=lambda path: make_frame(),
+                selected_engine=backend.selected_engine,
+                engine_status=backend.status.to_dict(),
+            )
+
+            result = pipeline.read_target(write_dummy_file(Path(temp_dir)), "buy.max_price")
+
+            self.assertFalse(result.success)
+            self.assertIn("unavailable", result.message)
+            self.assertEqual(result.metadata["selected_engine"], "paddle")
+            self.assertFalse(result.metadata["engine_status"]["available"])
+
+    def test_pipeline_uses_fake_backend_from_factory(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            backend = OcrBackendFactory().create_service("fake")
+            pipeline = SuppliedImageOcrPipeline(
+                ocr_service=backend.ocr_service,
+                region_loader=StaticRegionLoader(make_region_config()),  # type: ignore[arg-type]
+                image_loader=lambda path: make_frame(),
+                selected_engine=backend.selected_engine,
+                engine_status=backend.status.to_dict(),
+            )
+
+            result = pipeline.read_target(write_dummy_file(Path(temp_dir)), "buy.max_price")
+
+            self.assertTrue(result.success)
+            self.assertEqual(result.parsed_price, 140_000_000_000_000)
+            self.assertEqual(result.metadata["selected_engine"], "fake")
+            self.assertEqual(result.metadata["engine_names"], ("fake",))
+
     def test_ocr_service_error_is_reported(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             service = FakeOcrService({}, error=OcrEngineError("backend missing"))
@@ -179,6 +216,8 @@ class SuppliedImageOcrPipelineTests(unittest.TestCase):
             self.assertEqual(data["region_id"], "B02")
             self.assertEqual(data["parsed_price"], 140_000_000_000_000)
             self.assertEqual(data["region_bounds"], {"x": 1, "y": 1, "width": 5, "height": 5})
+            self.assertEqual(data["metadata"]["selected_engine"], "none")
+            self.assertEqual(data["metadata"]["engine_names"], ("fake",))
 
     def test_load_supplied_image_supports_uncompressed_bmp_without_pillow(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

@@ -112,6 +112,8 @@ class SuppliedImageOcrPipeline:
         registry: OcrReadContractRegistry | None = None,
         crop_service: RegionCaptureService | None = None,
         image_loader: ImageLoader | None = None,
+        selected_engine: str = "none",
+        engine_status: dict[str, Any] | None = None,
     ) -> None:
         self._ocr_service = ocr_service
         self._region_config_path = Path(region_config_path)
@@ -119,6 +121,8 @@ class SuppliedImageOcrPipeline:
         self._registry = registry or OcrReadContractRegistry()
         self._crop_service = crop_service or RegionCaptureService(screen_capture_service=None)
         self._image_loader = image_loader or load_supplied_image
+        self._selected_engine = selected_engine
+        self._engine_status = deepcopy(engine_status or {})
         self._regions: dict[str, SafeRegion] | None = None
 
     def read_target(self, image_path: Path | str, target_id: str) -> SuppliedImageOcrReadResult:
@@ -157,7 +161,7 @@ class SuppliedImageOcrPipeline:
                 image_file=image_file,
                 contract=contract,
                 region=region,
-                message="OCR service is not configured; install/configure OCR dependencies or inject a fake service.",
+                message=self._unconfigured_message(),
                 metadata={"ocr_unavailable": True},
             )
 
@@ -172,7 +176,7 @@ class SuppliedImageOcrPipeline:
                 metadata={"ocr_error": type(exc).__name__},
             )
 
-        raw_text, normalized_text, confidence = self._summarize_ocr_results(ocr_results)
+        raw_text, normalized_text, confidence, engine_names = self._summarize_ocr_results(ocr_results)
         if not raw_text.strip():
             return self._failure_result(
                 image_file=image_file,
@@ -182,6 +186,7 @@ class SuppliedImageOcrPipeline:
                 raw_text=raw_text,
                 normalized_text=normalized_text,
                 confidence=confidence,
+                metadata={"engine_names": engine_names},
             )
 
         parsed_price = self._parse_price_if_applicable(contract, raw_text)
@@ -194,6 +199,7 @@ class SuppliedImageOcrPipeline:
                 raw_text=raw_text,
                 normalized_text=normalized_text,
                 confidence=confidence,
+                metadata={"engine_names": engine_names},
             )
 
         return SuppliedImageOcrReadResult(
@@ -212,6 +218,9 @@ class SuppliedImageOcrPipeline:
                 "value_type": contract.value_type,
                 "result_count": len(ocr_results),
                 "supplied_image_only": True,
+                "selected_engine": self._selected_engine,
+                "engine_status": deepcopy(self._engine_status),
+                "engine_names": engine_names,
             },
         )
 
@@ -223,7 +232,7 @@ class SuppliedImageOcrPipeline:
         except PriceParseError:
             return None
 
-    def _summarize_ocr_results(self, results: list[OcrResult]) -> tuple[str, str | None, float | None]:
+    def _summarize_ocr_results(self, results: list[OcrResult]) -> tuple[str, str | None, float | None, tuple[str, ...]]:
         raw_parts = [result.raw_text.strip() for result in results if result.raw_text.strip()]
         normalized_parts = [
             result.normalized_text.strip()
@@ -231,9 +240,16 @@ class SuppliedImageOcrPipeline:
             if result.normalized_text is not None and result.normalized_text.strip()
         ]
         confidence = max((result.confidence for result in results), default=None)
+        engine_names = tuple(
+            dict.fromkeys(
+                result.engine_name
+                for result in results
+                if result.engine_name is not None and result.engine_name.strip()
+            )
+        )
         raw_text = " ".join(raw_parts)
         normalized_text = " ".join(normalized_parts) if normalized_parts else (raw_text or None)
-        return raw_text, normalized_text, confidence
+        return raw_text, normalized_text, confidence, engine_names
 
     def _failure_result(
         self,
@@ -262,9 +278,17 @@ class SuppliedImageOcrPipeline:
             metadata={
                 "value_type": contract.value_type,
                 "supplied_image_only": True,
+                "selected_engine": self._selected_engine,
+                "engine_status": deepcopy(self._engine_status),
                 **deepcopy(metadata or {}),
             },
         )
+
+    def _unconfigured_message(self) -> str:
+        status_message = self._engine_status.get("message")
+        if isinstance(status_message, str) and status_message.strip():
+            return status_message.strip()
+        return "OCR service is not configured; choose an OCR backend or inject a fake service."
 
     def _get_region(self, region_id: str) -> SafeRegion:
         if self._regions is None:

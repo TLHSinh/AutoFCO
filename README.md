@@ -63,9 +63,11 @@ To run the offline supplied-image OCR calibration diagnostic:
 
 ```bash
 python scripts/check_supplied_image_ocr.py
+python scripts/check_supplied_image_ocr.py --list-targets
+python scripts/check_supplied_image_ocr.py --engine fake --image path/to/local_image.png --target buy.max_price
 ```
 
-This diagnostic reads local image files only. By default it reports OCR as not configured unless an OCR service/backend is explicitly provided by a future calibration path; it does not capture the screen, click, type, or execute workflows.
+This diagnostic reads local image files only. By default it prints backend dependency status and guidance without requiring an image. Real OCR backends are selected explicitly with `--engine paddle`, `--engine tesseract`, or `--engine auto`; missing OCR dependencies are reported without failing normal tests. It does not capture the screen, click, type, or execute workflows.
 
 ## Workflow Start Precondition
 

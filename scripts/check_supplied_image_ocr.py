@@ -11,15 +11,10 @@ if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
 from fc_auto.domain.errors import SuppliedImageOcrError
+from fc_auto.ocr.ocr_backend_factory import OcrBackendFactory, SUPPORTED_OCR_BACKENDS
+from fc_auto.ocr.read_contracts import OcrReadContractRegistry
 from fc_auto.ocr.supplied_image_ocr import SuppliedImageOcrPipeline
 
-
-DEFAULT_IMAGES = (
-    REPO_ROOT / "assets" / "screenshots" / "reference" / "buy_player_window.png",
-    REPO_ROOT / "assets" / "screenshots" / "reference" / "sell_player_window.png",
-    REPO_ROOT / "assets" / "screenshots" / "annotated" / "buy_player_window_annotated.png",
-    REPO_ROOT / "assets" / "screenshots" / "annotated" / "sell_player_window_annotated.png",
-)
 
 DEFAULT_TARGETS = (
     "buy.max_price",
@@ -34,20 +29,62 @@ DEFAULT_TARGETS = (
 def main(argv: list[str] | None = None) -> int:
     parser = ArgumentParser(description="Run supplied-image OCR calibration diagnostics.")
     parser.add_argument("images", nargs="*", help="Optional supplied image paths to inspect.")
+    parser.add_argument("--image", action="append", dest="image_options", help="Supplied image path to inspect.")
     parser.add_argument("--target", action="append", dest="targets", help="OCR contract target to read.")
+    parser.add_argument(
+        "--engine",
+        choices=SUPPORTED_OCR_BACKENDS,
+        default="none",
+        help="OCR backend to use. Defaults to none/unconfigured.",
+    )
+    parser.add_argument("--list-targets", action="store_true", help="List supported OCR target IDs and exit.")
+    parser.add_argument(
+        "--region-config",
+        default=str(REPO_ROOT / "configs" / "regions" / "fc_online_regions.example.yaml"),
+        help="Read-only region config path.",
+    )
     args = parser.parse_args(argv)
 
-    image_paths = tuple(Path(path) for path in args.images) if args.images else DEFAULT_IMAGES
+    registry = OcrReadContractRegistry()
+    if args.list_targets:
+        _print_targets(registry)
+        return 0
+
+    option_images = tuple(Path(path) for path in (args.image_options or ()))
+    positional_images = tuple(Path(path) for path in args.images)
+    image_paths = option_images + positional_images
     targets = tuple(args.targets) if args.targets else DEFAULT_TARGETS
-    pipeline = SuppliedImageOcrPipeline()
+    backend_factory = OcrBackendFactory()
+    backend_result = backend_factory.create_service(args.engine)
+    pipeline = SuppliedImageOcrPipeline(
+        ocr_service=backend_result.ocr_service,
+        region_config_path=args.region_config,
+        registry=registry,
+        selected_engine=backend_result.selected_engine,
+        engine_status=backend_result.status.to_dict(),
+    )
 
     print("Supplied-Image OCR Calibration Diagnostic")
-    print("Mode: supplied/local images only; no screen capture, clicks, keyboard input, or workflow execution.")
-    print("OCR service: not configured by default; inject/configure OCR to perform real recognition.")
+    print("Mode: supplied/local images only; no live capture, clicks, keyboard input, or workflow execution.")
+    print(f"Requested engine: {backend_result.requested_engine}")
+    print(f"Selected engine: {backend_result.selected_engine}")
+    print(f"Engine availability: {'available' if backend_result.available else 'unavailable'}")
+    print(f"Engine message: {backend_result.status.message}")
+    print("Backend status:")
+    for status in backend_factory.list_statuses().values():
+        selected = " (selected)" if status.engine == backend_result.status.engine else ""
+        availability = "available" if status.available else "unavailable"
+        print(f"  {status.engine}: {availability}{selected} - {status.message}")
+
+    if not image_paths:
+        print("\nNo supplied image path was provided.")
+        print("Use --image <path> or a positional image path to run local-image OCR calibration.")
+        print("Use --list-targets to see supported OCR read targets.")
+        return 0
 
     any_present = False
     for image_path in image_paths:
-        label = image_path.relative_to(REPO_ROOT) if image_path.is_absolute() and image_path.exists() else image_path
+        label = _display_path(image_path)
         print(f"\nImage: {label}")
         if not image_path.exists():
             print("  status: missing optional supplied image")
@@ -61,11 +98,34 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             status = "OK" if result.success else "NOT READY"
             parsed = f" parsed={result.parsed_price}" if result.parsed_price is not None else ""
-            print(f"  {target}: {status} region={result.region_id}{parsed} - {result.message}")
+            confidence = f" confidence={result.confidence:.3f}" if result.confidence is not None else ""
+            normalized = f" normalized={result.normalized_text!r}" if result.normalized_text else ""
+            print(
+                f"  {target}: {status} region={result.region_id}{parsed}{confidence}{normalized} "
+                f"- {result.message}"
+            )
 
     if not any_present:
-        print("\nNo optional supplied screenshots were present. This is non-blocking for tests.")
+        print("\nNo supplied images were present. This is non-blocking for diagnostics.")
     return 0
+
+
+def _print_targets(registry: OcrReadContractRegistry) -> None:
+    print("Supported supplied-image OCR targets:")
+    for contract in registry.all():
+        print(
+            f"  {contract.key}: region={contract.region_id} "
+            f"workflow={contract.workflow_type} value_type={contract.value_type}"
+        )
+
+
+def _display_path(path: Path) -> Path | str:
+    if not path.is_absolute() or not path.exists():
+        return path
+    try:
+        return path.relative_to(REPO_ROOT)
+    except ValueError:
+        return str(path)
 
 
 if __name__ == "__main__":
