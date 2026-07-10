@@ -2,9 +2,9 @@
 
 ## 1. Current Milestone
 
-Current milestone: mock completion sprint for fake OCR/data and dry-run E2E readiness.
+Current milestone: supplied-image OCR calibration.
 
-This milestone completes the remaining fake/mock/dry-run layers around OCR read contracts, reset detection, fake scenario data, mock BUY/SELL E2E scenario execution, and a readiness gate. It does not implement popup detection, real OCR calls, screenshot capture, real click automation, real BUY/SELL automation, production workflow execution, image edits, cropping, asset generation, config/assets writes, or action execution.
+This milestone starts the first fake-to-real bridge by reading supplied/local image files, cropping configured OCR regions, passing cropped frames through an injected/configured OCR service when available, and parsing price-like regions. It does not implement popup detection, live screen capture, click automation, keyboard automation, real BUY/SELL automation, production workflow execution, image edits, cropping into assets, asset generation, config/assets writes, or action execution.
 
 ## 2. Ticket Status Table
 
@@ -84,6 +84,7 @@ This milestone completes the remaining fake/mock/dry-run layers around OCR read 
 | T-093 Fake OCR/Data Scenario Provider      | DONE    | Deterministic fake BUY/SELL success and failure scenarios provide supplied text and quantities. |
 | T-094 Mock E2E Scenario Runner             | DONE    | Trace-only BUY/SELL scenario runner simulates official workflows with fake data and no execution. |
 | T-095 Mock Completion Readiness Gate       | DONE    | Read-only readiness checker and script verify contracts, reset logic, scenarios, E2E success, and failures. |
+| T-096 Supplied-Image OCR Calibration       | DONE    | Offline supplied-image OCR pipeline crops configured OCR regions, supports injected OCR services, parses price targets, and reports unavailable OCR dependencies clearly. |
 
 ## 3. Completed Tickets
 
@@ -163,17 +164,19 @@ Completed foundation tickets:
 - `T-093`
 - `T-094`
 - `T-095`
+- `T-096`
 
 Current verification:
 
-- `git status`: T-091 through T-095 mock completion sprint files modified/created.
+- `git status`: T-096 supplied-image OCR calibration files modified/created.
 - `python scripts/check_template_assets.py`: passed; template readiness is READY.
 - `python scripts/check_ui_detection.py`: passed; diagnostics remain read-only with known ROI/search-budget review notes.
 - `python scripts/check_mock_readiness.py`: passed; mock completion readiness is READY.
-- `python scripts/run_tests.py`: passed; 774 tests ran successfully.
+- `python scripts/check_supplied_image_ocr.py`: passed; supplied-image diagnostic reports OCR service not configured by default without failing.
+- `python scripts/run_tests.py`: passed; 790 tests ran successfully.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
-- PyInstaller executable build: not run for mock completion sprint; this sprint does not change packaging.
+- PyInstaller executable build: not run for T-096; this ticket does not change packaging.
 
 ## 4. Next Recommended Tickets
 

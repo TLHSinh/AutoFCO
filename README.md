@@ -57,6 +57,16 @@ python scripts/check_mock_readiness.py
 
 This check is read-only and does not call real OCR engines, screen capture, ActionExecutor, mouse, or keyboard automation.
 
+## Supplied-Image OCR Calibration
+
+To run the offline supplied-image OCR calibration diagnostic:
+
+```bash
+python scripts/check_supplied_image_ocr.py
+```
+
+This diagnostic reads local image files only. By default it reports OCR as not configured unless an OCR service/backend is explicitly provided by a future calibration path; it does not capture the screen, click, type, or execute workflows.
+
 ## Workflow Start Precondition
 
 BUY/SELL workflows start from the manually prepared FC Online favorite-player page. The app does not open the game, navigate to TTCN, navigate to the favorite-player page, search for players, select season/upgrade, or prepare the favorite list. Future real clicks should use semantic region centers or calibrated safe click points; template matching is supporting UI evidence, not the default click source.

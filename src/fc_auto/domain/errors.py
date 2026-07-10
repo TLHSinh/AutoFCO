@@ -97,6 +97,10 @@ class OcrReadContractError(OcrReadError):
     """Raised when a mock OCR read contract or supplied read value is invalid."""
 
 
+class SuppliedImageOcrError(OcrReadError):
+    """Raised when supplied-image OCR calibration input cannot be processed."""
+
+
 class PriceParseError(FcAutoError):
     """Raised when OCR text cannot be normalized into a price."""
 
