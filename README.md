@@ -67,11 +67,44 @@ python scripts/check_supplied_image_ocr.py --list-targets
 python scripts/check_supplied_image_ocr.py --engine fake --image path/to/local_image.png --target buy.max_price
 python scripts/check_supplied_image_ocr.py --engine fake --image path/to/local_image.png --target buy.max_price --preprocess all
 python scripts/check_supplied_image_ocr.py --engine fake --image path/to/local_image.png --report --workflow all --preprocess all
+python scripts/check_supplied_image_ocr.py --engine fake --image path/to/local_image.png --workflow buy --compare-ground-truth --ground-truth path/to/ground_truth.json
 ```
 
 This diagnostic reads local image files only. By default it prints backend dependency status and guidance without requiring an image. Real OCR backends are selected explicitly with `--engine paddle`, `--engine tesseract`, or `--engine auto`; missing OCR dependencies are reported without failing normal tests. OCR crops can be tested with in-memory preprocessing modes such as `grayscale`, `scale_2x`, `threshold`, or `--preprocess all`. It does not capture the screen, click, type, write generated images into assets, or execute workflows.
 
 Use `--report --workflow buy|sell|all` to produce a multi-target calibration summary across the official OCR read regions. Price targets prefer preprocessing results that parse successfully; order-table targets keep raw OCR text for review.
+
+Use `--compare-ground-truth --ground-truth <json>` to compare the best OCR results against user-provided expected raw text, parsed prices, or conservative order-table text fragments. Inline checks can also be supplied with `--expected-target target=value`.
+
+## Capture-to-OCR Dry-Run Diagnostic
+
+Live capture diagnostics are opt-in only:
+
+```bash
+python scripts/check_capture_to_ocr.py
+python scripts/check_capture_to_ocr.py --dry-run-info
+python scripts/check_capture_to_ocr.py --live-capture --workflow buy --engine auto --preprocess all
+python scripts/check_capture_to_ocr.py --live-capture --workflow sell --engine auto --preprocess all
+python scripts/check_capture_to_ocr.py --live-capture --workflow buy --engine fake --dynamic-regions --anchor-mode manual --live-parent B01:x,y,width,height --save-crops --save-overlay
+python scripts/check_capture_to_ocr.py --live-capture --workflow sell --engine fake --dynamic-regions --anchor-mode manual --live-parent S01:x,y,width,height --save-crops --save-overlay
+```
+
+Without `--live-capture`, the script prints safety guidance and supported OCR targets without capturing the screen. With `--live-capture`, the user must manually prepare the target FC Online screen first; the script captures, crops configured OCR regions, and runs OCR diagnostics only. It never clicks, types, executes workflows, modifies assets, or writes crops unless `--save-crops` is explicitly provided.
+
+Use `--dynamic-regions` when the game window has moved or scaled. The diagnostic resolves child OCR regions such as `B02`, `B03`, `B08`, `S02`, `S03`, and `S08` from a live parent anchor (`B01` or `S01`) instead of treating example YAML coordinates as fixed runtime screen coordinates. Overlays and crops are written only under `exports/` when explicitly requested.
+
+## Game Window Discovery Diagnostic
+
+To find the manually opened FC Online game window by title:
+
+```bash
+python scripts/check_game_window.py
+python scripts/check_game_window.py --dry-run-info
+python scripts/check_game_window.py --find-window --title-contains "FC ONLINE"
+python scripts/check_game_window.py --list-windows
+```
+
+The finder uses ordinary Windows top-level window metadata and reports HWND, title, class name, process id/name when available, window rectangle, client origin, and client size. It does not move, resize, capture, click, type, or execute workflows. Client-area coordinates are the basis for the next fixed-window normalization step.
 
 ## Workflow Start Precondition
 

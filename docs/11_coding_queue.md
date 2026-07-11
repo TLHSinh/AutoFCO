@@ -2,9 +2,9 @@
 
 ## 1. Current Milestone
 
-Current milestone: supplied-image OCR multi-target calibration reporting.
+Current milestone: fixed-window discovery and normalization diagnostics.
 
-This milestone continues the fake-to-real OCR bridge by reading supplied/local image files, cropping configured OCR regions, selecting OCR backends explicitly, applying optional in-memory preprocessing to OCR crops, comparing calibration quality across multiple workflow OCR targets, reporting missing OCR dependencies safely, and parsing price-like regions. It does not implement popup detection, live screen capture, click automation, keyboard automation, real BUY/SELL automation, production workflow execution, image edits, cropping into assets, asset generation, config/assets writes, or action execution.
+This milestone safely prepares fixed-coordinate profiles by first finding the manually opened FC Online game window, reporting its Windows metadata and client-area bounds, and keeping all follow-up normalization steps explicit. It does not implement popup detection, click automation, keyboard automation, real BUY/SELL automation, production workflow execution, image edits, cropping into assets, asset generation, config/assets writes, action execution, or automatic game navigation.
 
 ## 2. Ticket Status Table
 
@@ -88,6 +88,9 @@ This milestone continues the fake-to-real OCR bridge by reading supplied/local i
 | T-097 OCR Backend Calibration Wiring       | DONE    | Supplied-image OCR diagnostics now select fake, Paddle, Tesseract, auto, or none backends explicitly with lazy dependency checks and fail-soft unavailable status. |
 | T-098 OCR Calibration Quality Review       | DONE    | Supplied-image OCR crops can now run in-memory preprocessing modes and compare calibration results without writing generated images or requiring real OCR dependencies. |
 | T-099 OCR Multi-Target Calibration Report  | DONE    | Supplied-image OCR diagnostics can now report BUY, SELL, or all OCR targets with deterministic best-preprocessing selection. |
+| T-100 Capture-to-OCR Dry-Run Pipeline      | DONE    | Explicit live-capture diagnostics can crop configured OCR regions and run OCR reports without clicks, typing, workflow execution, or asset writes. |
+| T-100C Dynamic Capture Region Resolver     | DONE    | Dynamic capture diagnostics can resolve BUY/SELL OCR child regions from live parent anchors for moved/scaled game windows. |
+| T-101F-A Find FC Online Game Window        | DONE    | Read-only Windows top-level window discovery reports FC Online HWND/title/rect/client bounds without move, resize, capture, or input actions. |
 
 ## 3. Completed Tickets
 
@@ -171,10 +174,13 @@ Completed foundation tickets:
 - `T-097`
 - `T-098`
 - `T-099`
+- `T-100`
+- `T-100C`
+- `T-101F-A`
 
 Current verification:
 
-- `git status`: T-099 supplied-image OCR multi-target calibration report files modified/created.
+- `git status`: T-101F-A game-window discovery files modified/created, with prior capture-to-OCR and supplied-image ground-truth files still present.
 - `python scripts/check_template_assets.py`: passed; template readiness is READY.
 - `python scripts/check_ui_detection.py`: passed; diagnostics remain read-only with known ROI/search-budget review notes.
 - `python scripts/check_mock_readiness.py`: passed; mock completion readiness is READY.
@@ -186,10 +192,15 @@ Current verification:
 - `python scripts/check_supplied_image_ocr.py --engine fake --report --workflow buy`: passed; no-image report mode remains safe and prints guidance.
 - `python scripts/check_supplied_image_ocr.py --engine fake --report --workflow sell`: passed; no-image report mode remains safe and prints guidance.
 - `python scripts/check_supplied_image_ocr.py --engine fake --report --workflow all --preprocess all`: passed; multi-target report mode accepts all preprocessing modes without requiring an image.
-- `python scripts/run_tests.py`: passed; 835 tests ran successfully.
+- `python scripts/check_capture_to_ocr.py`: passed; default mode prints safety guidance and does not capture.
+- `python scripts/check_capture_to_ocr.py --dry-run-info`: passed; target and safety guidance prints without capture.
+- `python scripts/check_game_window.py`: passed; default mode prints safety guidance and does not enumerate windows.
+- `python scripts/check_game_window.py --dry-run-info`: passed; client-area coordinate guidance prints without enumeration.
+- `python scripts/run_tests.py`: passed; 913 tests ran successfully, including game-window finder, script wiring, and provider integration coverage.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
-- PyInstaller executable build: not run for T-099; this ticket does not change packaging.
+- Manual live window discovery commands were not run for automated verification; live discovery remains explicit via `--find-window` or `--list-windows`.
+- PyInstaller executable build: not run for T-101F-A; this ticket does not change packaging.
 
 ## 4. Next Recommended Tickets
 

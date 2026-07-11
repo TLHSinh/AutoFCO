@@ -10,6 +10,10 @@ Real automation must not be enabled until the user confirms calibrated regions, 
 
 The favorite-player page is a manual workflow start precondition. The user opens FC Online, opens TTCN, prepares the favorite-player list, selects the correct season/upgrade, and keeps the favorite-player page visible before starting the app workflow. The app does not navigate to the favorite-player page and does not search for players.
 
+For live capture diagnostics, the example coordinates are a reference coordinate system rather than fixed runtime truth. When the game window moves or scales, runtime OCR/action regions should be resolved from a live parent anchor such as `B01` for BUY or `S01` for SELL, then child regions such as `B02`, `B03`, `B08`, `S02`, `S03`, and `S08` should be transformed relative to that live parent and clamped inside it.
+
+The fixed-window strategy starts by finding the manually opened `FC ONLINE` top-level window and reporting its client-area origin and size. Client-area coordinates, not the title-bar-inclusive window rectangle, are the future coordinate source of truth for fixed profiles. Finding the window is diagnostic only; moving or resizing belongs to a separate normalization ticket.
+
 ## 2. Reference Assets
 
 | Screen | Reference screenshot | Annotated screenshot | Reference size |
