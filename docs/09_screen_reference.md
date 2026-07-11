@@ -12,7 +12,9 @@ The favorite-player page is a manual workflow start precondition. The user opens
 
 For live capture diagnostics, the example coordinates are a reference coordinate system rather than fixed runtime truth. When the game window moves or scales, runtime OCR/action regions should be resolved from a live parent anchor such as `B01` for BUY or `S01` for SELL, then child regions such as `B02`, `B03`, `B08`, `S02`, `S03`, and `S08` should be transformed relative to that live parent and clamped inside it.
 
-The fixed-window strategy starts by finding the manually opened `FC ONLINE` top-level window and reporting its client-area origin and size. Client-area coordinates, not the title-bar-inclusive window rectangle, are the future coordinate source of truth for fixed profiles. Finding the window is diagnostic only; moving or resizing belongs to a separate normalization ticket.
+The fixed-window strategy starts by finding the manually opened `FC ONLINE` top-level window and reporting its client-area origin and size. Client-area coordinates, not the title-bar-inclusive window rectangle, are the future coordinate source of truth for fixed profiles.
+
+Fixed-window normalization is explicit and uses the outer Windows window only to obtain a stable game-client size. The first supported profile is `fc_online_1280x720_fixed`, with desired client size `1280x720`, desired outer window position `(0, 0)`, and a default tolerance of `5px`. The Windows title bar and border mean `client_origin` is not expected to be `(0, 0)`. Future fixed-coordinate capture/click conversion must use `screen_x = client_origin_x + local_x` and `screen_y = client_origin_y + local_y`.
 
 ## 2. Reference Assets
 

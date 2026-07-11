@@ -47,9 +47,22 @@ class FakeWindowProvider:
     def __init__(self, windows: Iterable[GameWindowCandidate]) -> None:
         self.windows = tuple(windows)
         self.calls: list[dict[str, bool]] = []
+        self.move_resize_calls: list[dict[str, int]] = []
 
     def enumerate_windows(self, *, include_hidden: bool = False) -> tuple[GameWindowCandidate, ...]:
         self.calls.append({"include_hidden": include_hidden})
         if include_hidden:
             return self.windows
         return tuple(window for window in self.windows if window.visible)
+
+    def get_window(self, hwnd: int) -> GameWindowCandidate | None:
+        for window in self.windows:
+            if window.hwnd == hwnd:
+                return window
+        return None
+
+    def move_resize_window(self, hwnd: int, left: int, top: int, width: int, height: int) -> bool:
+        self.move_resize_calls.append(
+            {"hwnd": hwnd, "left": left, "top": top, "width": width, "height": height}
+        )
+        return False

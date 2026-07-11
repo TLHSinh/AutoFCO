@@ -102,9 +102,12 @@ python scripts/check_game_window.py
 python scripts/check_game_window.py --dry-run-info
 python scripts/check_game_window.py --find-window --title-contains "FC ONLINE"
 python scripts/check_game_window.py --list-windows
+python scripts/check_game_window.py --normalize-window --title-contains "FC ONLINE" --desired-client-width 1280 --desired-client-height 720 --desired-window-left 0 --desired-window-top 0 --tolerance-px 5
 ```
 
-The finder uses ordinary Windows top-level window metadata and reports HWND, title, class name, process id/name when available, window rectangle, client origin, and client size. It does not move, resize, capture, click, type, or execute workflows. Client-area coordinates are the basis for the next fixed-window normalization step.
+The finder uses ordinary Windows top-level window metadata and reports HWND, title, class name, process id/name when available, window rectangle, client origin, and client size. Default, dry-run-info, find, and list modes do not move, resize, capture, click, type, or execute workflows.
+
+Fixed-window normalization is explicit through `--normalize-window`. It finds exactly one matching FC Online window, computes the outer size required for the requested game-client size, moves/resizes the outer window, re-reads the client bounds, and reports READY only when the client size is within tolerance. Future fixed coordinates use `screen_x = client_origin_x + local_x` and `screen_y = client_origin_y + local_y`; the client origin does not need to be `(0, 0)`.
 
 ## Workflow Start Precondition
 

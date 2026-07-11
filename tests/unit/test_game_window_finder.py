@@ -145,8 +145,6 @@ class GameWindowFinderTests(unittest.TestCase):
             "ScreenCaptureService",
             "mss",
             "packet",
-            "SetWindowPos",
-            "MoveWindow",
         )
         for path in source_paths:
             source = path.read_text(encoding="utf-8")

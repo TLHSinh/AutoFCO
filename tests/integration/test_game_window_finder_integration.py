@@ -47,8 +47,6 @@ class GameWindowFinderIntegrationTests(unittest.TestCase):
             "pynput",
             "ScreenCaptureService",
             "mss",
-            "SetWindowPos",
-            "MoveWindow",
             "packet",
         )
         for path in source_paths:

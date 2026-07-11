@@ -14,6 +14,7 @@ from fc_auto.window.game_window import (
     GameWindowRect,
     GameWindowSearchResult,
 )
+from fc_auto.window.window_normalizer import WindowGeometrySnapshot, WindowNormalizationResult
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -71,6 +72,38 @@ class FakeGameWindowFinder:
         )
 
 
+class FakeWindowNormalizer:
+    instances: list["FakeWindowNormalizer"] = []
+
+    def __init__(self) -> None:
+        self.calls: list[dict[str, object]] = []
+        FakeWindowNormalizer.instances.append(self)
+
+    def normalize(self, query, profile):
+        self.calls.append({"query": query, "profile": profile})
+        before = WindowGeometrySnapshot.from_candidate(make_candidate())
+        after = WindowGeometrySnapshot.from_candidate(
+            make_candidate(hwnd=123456, title="FC ONLINE")
+        )
+        return WindowNormalizationResult(
+            profile=profile,
+            status="ready",
+            ready=True,
+            message="fake normalized",
+            before=before,
+            after=after,
+            requested_outer_width=1295,
+            requested_outer_height=757,
+            moved_resized=True,
+            candidates=(after.candidate,),
+        )
+
+
+class ExplodingWindowNormalizer:
+    def __init__(self) -> None:
+        raise AssertionError("Normalizer should only be constructed in explicit normalize mode.")
+
+
 class ExplodingGameWindowFinder:
     def __init__(self) -> None:
         raise AssertionError("Finder should not be constructed in default guidance mode.")
@@ -79,10 +112,12 @@ class ExplodingGameWindowFinder:
 class CheckGameWindowScriptTests(unittest.TestCase):
     def setUp(self) -> None:
         FakeGameWindowFinder.instances = []
+        FakeWindowNormalizer.instances = []
 
     def test_default_cli_mode_does_not_construct_finder(self) -> None:
         script = load_script()
         script.GameWindowFinder = ExplodingGameWindowFinder
+        script.WindowNormalizer = ExplodingWindowNormalizer
         output = StringIO()
 
         with redirect_stdout(output):
@@ -96,6 +131,7 @@ class CheckGameWindowScriptTests(unittest.TestCase):
     def test_dry_run_info_does_not_construct_finder(self) -> None:
         script = load_script()
         script.GameWindowFinder = ExplodingGameWindowFinder
+        script.WindowNormalizer = ExplodingWindowNormalizer
         output = StringIO()
 
         with redirect_stdout(output):
@@ -107,6 +143,7 @@ class CheckGameWindowScriptTests(unittest.TestCase):
     def test_find_window_works_with_fake_finder(self) -> None:
         script = load_script()
         script.GameWindowFinder = FakeGameWindowFinder
+        script.WindowNormalizer = ExplodingWindowNormalizer
         output = StringIO()
 
         with redirect_stdout(output):
@@ -117,10 +154,12 @@ class CheckGameWindowScriptTests(unittest.TestCase):
         self.assertIn("Status: FOUND", text)
         self.assertIn("hwnd: 123456", text)
         self.assertEqual(FakeGameWindowFinder.instances[0].calls[0]["method"], "find")
+        self.assertEqual(FakeWindowNormalizer.instances, [])
 
     def test_list_windows_works_with_fake_finder(self) -> None:
         script = load_script()
         script.GameWindowFinder = FakeGameWindowFinder
+        script.WindowNormalizer = ExplodingWindowNormalizer
         output = StringIO()
 
         with redirect_stdout(output):
@@ -145,6 +184,41 @@ class CheckGameWindowScriptTests(unittest.TestCase):
             data = json.loads(output_path.read_text(encoding="utf-8"))
             self.assertEqual(data["search_result"]["status"], "found")
 
+    def test_normalize_window_works_only_with_explicit_flag(self) -> None:
+        script = load_script()
+        script.GameWindowFinder = ExplodingGameWindowFinder
+        script.WindowNormalizer = FakeWindowNormalizer
+        output = StringIO()
+
+        with redirect_stdout(output):
+            exit_code = script.main(
+                [
+                    "--normalize-window",
+                    "--title-contains",
+                    "FC ONLINE",
+                    "--desired-client-width",
+                    "1280",
+                    "--desired-client-height",
+                    "720",
+                    "--desired-window-left",
+                    "0",
+                    "--desired-window-top",
+                    "0",
+                    "--tolerance-px",
+                    "5",
+                ]
+            )
+
+        text = output.getvalue()
+        self.assertEqual(exit_code, 0)
+        self.assertIn("Mode: fixed-window normalization", text)
+        self.assertIn("Status: READY", text)
+        self.assertIn("Ready: true", text)
+        self.assertEqual(len(FakeWindowNormalizer.instances), 1)
+        profile = FakeWindowNormalizer.instances[0].calls[0]["profile"]
+        self.assertEqual(profile.desired_client_width, 1280)
+        self.assertEqual(profile.desired_client_height, 720)
+
     def test_source_safety_has_no_real_automation_dependencies(self) -> None:
         source = Path("scripts/check_game_window.py").read_text(encoding="utf-8")
         forbidden = (
@@ -153,8 +227,6 @@ class CheckGameWindowScriptTests(unittest.TestCase):
             "pynput",
             "ScreenCaptureService",
             "mss",
-            "SetWindowPos",
-            "MoveWindow",
             "packet",
         )
         for token in forbidden:

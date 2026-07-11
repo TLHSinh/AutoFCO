@@ -91,6 +91,7 @@ This milestone safely prepares fixed-coordinate profiles by first finding the ma
 | T-100 Capture-to-OCR Dry-Run Pipeline      | DONE    | Explicit live-capture diagnostics can crop configured OCR regions and run OCR reports without clicks, typing, workflow execution, or asset writes. |
 | T-100C Dynamic Capture Region Resolver     | DONE    | Dynamic capture diagnostics can resolve BUY/SELL OCR child regions from live parent anchors for moved/scaled game windows. |
 | T-101F-A Find FC Online Game Window        | DONE    | Read-only Windows top-level window discovery reports FC Online HWND/title/rect/client bounds without move, resize, capture, or input actions. |
+| T-101F-B Fixed Window Normalization        | DONE    | Explicit fixed-window normalization can resize/move the FC Online outer window to a verified 1280x720 client profile and convert client-local coordinates to screen coordinates. |
 
 ## 3. Completed Tickets
 
@@ -177,10 +178,11 @@ Completed foundation tickets:
 - `T-100`
 - `T-100C`
 - `T-101F-A`
+- `T-101F-B`
 
 Current verification:
 
-- `git status`: T-101F-A game-window discovery files modified/created, with prior capture-to-OCR and supplied-image ground-truth files still present.
+- `git status`: T-101F-B fixed-window normalization files modified/created, with prior capture-to-OCR and supplied-image ground-truth files still present.
 - `python scripts/check_template_assets.py`: passed; template readiness is READY.
 - `python scripts/check_ui_detection.py`: passed; diagnostics remain read-only with known ROI/search-budget review notes.
 - `python scripts/check_mock_readiness.py`: passed; mock completion readiness is READY.
@@ -194,13 +196,14 @@ Current verification:
 - `python scripts/check_supplied_image_ocr.py --engine fake --report --workflow all --preprocess all`: passed; multi-target report mode accepts all preprocessing modes without requiring an image.
 - `python scripts/check_capture_to_ocr.py`: passed; default mode prints safety guidance and does not capture.
 - `python scripts/check_capture_to_ocr.py --dry-run-info`: passed; target and safety guidance prints without capture.
-- `python scripts/check_game_window.py`: passed; default mode prints safety guidance and does not enumerate windows.
-- `python scripts/check_game_window.py --dry-run-info`: passed; client-area coordinate guidance prints without enumeration.
-- `python scripts/run_tests.py`: passed; 913 tests ran successfully, including game-window finder, script wiring, and provider integration coverage.
+- `python scripts/check_game_window.py`: passed; default mode prints safety guidance and does not enumerate or normalize windows.
+- `python scripts/check_game_window.py --dry-run-info`: passed; client-area coordinate and explicit normalization guidance prints without enumeration or normalization.
+- `python scripts/check_game_window.py --find-window --title-contains "FC ONLINE"`: passed; returned NOT_FOUND in this environment without moving/resizing/capturing/clicking/typing.
+- `python scripts/run_tests.py`: passed; 932 tests ran successfully, including fixed-window normalization, fixed-coordinate transformer, script wiring, and provider integration coverage.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
-- Manual live window discovery commands were not run for automated verification; live discovery remains explicit via `--find-window` or `--list-windows`.
-- PyInstaller executable build: not run for T-101F-A; this ticket does not change packaging.
+- Manual live normalization was not run for automated verification; live normalization remains explicit via `--normalize-window`.
+- PyInstaller executable build: not run for T-101F-B; this ticket does not change packaging.
 
 ## 4. Next Recommended Tickets
 

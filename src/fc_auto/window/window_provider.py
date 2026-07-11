@@ -12,6 +12,12 @@ class WindowProvider(Protocol):
     def enumerate_windows(self, *, include_hidden: bool = False) -> Iterable[GameWindowCandidate]:
         ...
 
+    def get_window(self, hwnd: int) -> GameWindowCandidate | None:
+        ...
+
+    def move_resize_window(self, hwnd: int, left: int, top: int, width: int, height: int) -> bool:
+        ...
+
 
 class WindowsWindowProvider:
     """Read-only top-level window enumerator using ordinary Windows user32 APIs."""
@@ -39,6 +45,28 @@ class WindowsWindowProvider:
         if not user32.EnumWindows(enum_proc(callback), 0):
             return candidates
         return candidates
+
+    def get_window(self, hwnd: int) -> GameWindowCandidate | None:
+        if sys.platform != "win32":
+            return None
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        title = _get_window_text(user32, hwnd)
+        if not title:
+            return None
+        return _candidate_from_hwnd(
+            user32,
+            hwnd,
+            title=title,
+            visible=bool(user32.IsWindowVisible(hwnd)),
+        )
+
+    def move_resize_window(self, hwnd: int, left: int, top: int, width: int, height: int) -> bool:
+        if sys.platform != "win32":
+            return False
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        swp_no_zorder = 0x0004
+        swp_no_activate = 0x0010
+        return bool(user32.SetWindowPos(hwnd, 0, left, top, width, height, swp_no_zorder | swp_no_activate))
 
 
 def _candidate_from_hwnd(user32: ctypes.WinDLL, hwnd: int, *, title: str, visible: bool) -> GameWindowCandidate | None:
