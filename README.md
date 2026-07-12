@@ -103,11 +103,35 @@ python scripts/check_game_window.py --dry-run-info
 python scripts/check_game_window.py --find-window --title-contains "FC ONLINE"
 python scripts/check_game_window.py --list-windows
 python scripts/check_game_window.py --normalize-window --title-contains "FC ONLINE" --desired-client-width 1280 --desired-client-height 720 --desired-window-left 0 --desired-window-top 0 --tolerance-px 5
+python scripts/check_game_window.py --find-window --title-contains "FC ONLINE" --dpi-info
 ```
 
 The finder uses ordinary Windows top-level window metadata and reports HWND, title, class name, process id/name when available, window rectangle, client origin, and client size. Default, dry-run-info, find, and list modes do not move, resize, capture, click, type, or execute workflows.
 
 Fixed-window normalization is explicit through `--normalize-window`. It finds exactly one matching FC Online window, computes the outer size required for the requested game-client size, moves/resizes the outer window, re-reads the client bounds, and reports READY only when the client size is within tolerance. Future fixed coordinates use `screen_x = client_origin_x + local_x` and `screen_y = client_origin_y + local_y`; the client origin does not need to be `(0, 0)`.
+
+## Fixed-Coordinate OCR Diagnostic
+
+Fixed-coordinate OCR diagnostics use `configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json` as the production physical-pixel profile. At 150% Windows scale, the stable normalization command remains a logical `1280x720` request; DPI diagnostics may then validate its estimated physical size as `1920x1080`. Production profile coordinates are never scaled or silently corrected:
+
+```bash
+python scripts/check_fixed_coordinate_ocr.py
+python scripts/check_fixed_coordinate_ocr.py --dry-run-info
+python scripts/check_fixed_coordinate_ocr.py --validate-profile --fixed-profile configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json
+python scripts/check_fixed_coordinate_ocr.py --live-capture --verify-window --title-contains "FC ONLINE" --fixed-profile configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json --coordinate-mode physical --workflow buy --engine fake --preprocess all --print-resolved-regions
+python scripts/check_fixed_coordinate_ocr.py --live-capture --verify-window --title-contains "FC ONLINE" --fixed-profile configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json --coordinate-mode physical --workflow sell --engine fake --preprocess all --save-crops
+```
+
+Default and `--validate-profile` modes do not capture, move, resize, OCR, click, or type. The corrected physical profile validates `buy.confirm_button` inside its bounding box and `sell.price_input_focus` at `y=640`. Dynamic table scanning stays disabled by design; direct calibrated row regions are used for OCR calibration instead. A DPI-virtualized logical `1280x720` window is accepted only when 150% DPI estimates `1920x1080` and physical capture coordinates are confirmed. Click targets are stored and validated only; this diagnostic never executes them.
+
+Direct-row OCR calibration is explicit and diagnostic-only. BUY rows parse as `price quantity`; SELL rows parse as `quantity price`. B-suffix and full numeric prices normalize to base values before comparison:
+
+```bash
+python scripts/check_fixed_coordinate_ocr.py --ocr-calibration --live-capture --verify-window --fixed-profile configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json --coordinate-mode physical --workflow buy --engine fake --preprocess from-profile --save-crops --print-parsed-values
+python scripts/check_fixed_coordinate_ocr.py --ocr-calibration --live-capture --verify-window --fixed-profile configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json --coordinate-mode physical --workflow sell --engine fake --preprocess from-profile --save-crops --print-parsed-values
+```
+
+Real Tesseract selection now requires both `pytesseract` and the native executable. Use `--tesseract-cmd <path>` when it is not on `PATH`; nothing is installed automatically.
 
 ## Workflow Start Precondition
 

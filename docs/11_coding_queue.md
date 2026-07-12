@@ -2,9 +2,9 @@
 
 ## 1. Current Milestone
 
-Current milestone: fixed-window discovery and normalization diagnostics.
+Current milestone: physical 1920x1080 OCR calibration with direct order-row parsing.
 
-This milestone safely prepares fixed-coordinate profiles by first finding the manually opened FC Online game window, reporting its Windows metadata and client-area bounds, and keeping all follow-up normalization steps explicit. It does not implement popup detection, click automation, keyboard automation, real BUY/SELL automation, production workflow execution, image edits, cropping into assets, asset generation, config/assets writes, action execution, or automatic game navigation.
+This milestone safely prepares fixed-coordinate OCR diagnostics by finding/verifying the manually opened FC Online game window, requiring the live game client to match the fixed `1920x1080` profile within tolerance, and capturing/cropping OCR regions only when explicitly requested. It does not scale coordinates, silently adapt coordinates, implement popup detection, click automation, keyboard automation, real BUY/SELL automation, production workflow execution, image edits, cropping into assets, asset generation, config/assets writes, action execution, or automatic game navigation.
 
 ## 2. Ticket Status Table
 
@@ -91,7 +91,11 @@ This milestone safely prepares fixed-coordinate profiles by first finding the ma
 | T-100 Capture-to-OCR Dry-Run Pipeline      | DONE    | Explicit live-capture diagnostics can crop configured OCR regions and run OCR reports without clicks, typing, workflow execution, or asset writes. |
 | T-100C Dynamic Capture Region Resolver     | DONE    | Dynamic capture diagnostics can resolve BUY/SELL OCR child regions from live parent anchors for moved/scaled game windows. |
 | T-101F-A Find FC Online Game Window        | DONE    | Read-only Windows top-level window discovery reports FC Online HWND/title/rect/client bounds without move, resize, capture, or input actions. |
-| T-101F-B Fixed Window Normalization        | DONE    | Explicit fixed-window normalization can resize/move the FC Online outer window to a verified 1280x720 client profile and convert client-local coordinates to screen coordinates. |
+| T-101F-B Fixed Window Normalization        | DONE    | Explicit fixed-window normalization can resize/move the FC Online outer window to a verified requested client size and convert client-local coordinates to screen coordinates. |
+| T-102 Fixed 1920x1080 Coordinate OCR       | DONE    | Explicit fixed-coordinate OCR diagnostics require a 1920x1080 client, convert local regions by client origin without scaling, crop OCR regions, and run OCR reports without clicks or typing. |
+| T-102C Calibrated Fixed Profile / Crop QA  | DONE    | User-calibrated OCR regions, disabled invalid click data, bbox/table review findings, profile validation, and stable crop QA reports are implemented without action execution. |
+| T-102F DPI-Safe Physical Fixed Profile     | DONE    | Physical 1920x1080 profile, DPI-awareness diagnostics, logical-to-physical validation, and fail-closed physical crop compatibility are implemented without changing logical normalization defaults. |
+| T-102G Physical OCR / Direct Row Parser    | DONE    | Corrected fixed metadata, strict BUY/SELL direct-row parsing, normalized price comparisons, diagnostic summaries, profile preprocessing, and native Tesseract checks are implemented without actions. |
 
 ## 3. Completed Tickets
 
@@ -179,31 +183,31 @@ Completed foundation tickets:
 - `T-100C`
 - `T-101F-A`
 - `T-101F-B`
+- `T-102`
+- `T-102C`
+- `T-102F`
+- `T-102G`
 
 Current verification:
 
-- `git status`: T-101F-B fixed-window normalization files modified/created, with prior capture-to-OCR and supplied-image ground-truth files still present.
+- `git status`: T-102G physical OCR calibration/direct-row parser files modified, with unrelated prior working-tree changes preserved.
 - `python scripts/check_template_assets.py`: passed; template readiness is READY.
 - `python scripts/check_ui_detection.py`: passed; diagnostics remain read-only with known ROI/search-budget review notes.
 - `python scripts/check_mock_readiness.py`: passed; mock completion readiness is READY.
 - `python scripts/check_supplied_image_ocr.py`: passed; default mode prints backend/preprocessing status and no-image guidance without failing.
-- `python scripts/check_supplied_image_ocr.py --list-targets`: passed; supported OCR read contracts are listed.
-- `python scripts/check_supplied_image_ocr.py --engine fake`: passed; fake backend availability is reported without requiring an image.
-- `python scripts/check_supplied_image_ocr.py --engine fake --preprocess all`: passed; all preprocessing modes are listed without requiring an image.
-- `python scripts/check_supplied_image_ocr.py --engine fake --compare-preprocessing`: passed; comparison mode is listed without requiring an image.
-- `python scripts/check_supplied_image_ocr.py --engine fake --report --workflow buy`: passed; no-image report mode remains safe and prints guidance.
-- `python scripts/check_supplied_image_ocr.py --engine fake --report --workflow sell`: passed; no-image report mode remains safe and prints guidance.
-- `python scripts/check_supplied_image_ocr.py --engine fake --report --workflow all --preprocess all`: passed; multi-target report mode accepts all preprocessing modes without requiring an image.
 - `python scripts/check_capture_to_ocr.py`: passed; default mode prints safety guidance and does not capture.
 - `python scripts/check_capture_to_ocr.py --dry-run-info`: passed; target and safety guidance prints without capture.
 - `python scripts/check_game_window.py`: passed; default mode prints safety guidance and does not enumerate or normalize windows.
 - `python scripts/check_game_window.py --dry-run-info`: passed; client-area coordinate and explicit normalization guidance prints without enumeration or normalization.
-- `python scripts/check_game_window.py --find-window --title-contains "FC ONLINE"`: passed; returned NOT_FOUND in this environment without moving/resizing/capturing/clicking/typing.
-- `python scripts/run_tests.py`: passed; 932 tests ran successfully, including fixed-window normalization, fixed-coordinate transformer, script wiring, and provider integration coverage.
+- `python scripts/check_fixed_coordinate_ocr.py`: passed; default mode prints fixed-coordinate guidance and does not capture, move, resize, click, type, or OCR.
+- `python scripts/check_fixed_coordinate_ocr.py --dry-run-info`: passed; supported fixed targets and stored click targets print without capture or input.
+- `python scripts/check_fixed_coordinate_ocr.py --validate-profile --fixed-profile configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json`: passed; all 32 profile findings are READY, direct-row mode is informational, and no click target is invalid.
+- `python scripts/run_tests.py`: passed; 978 tests ran successfully, including strict BUY/SELL row ordering, B/full-price normalization, quantity thresholds, diagnostic summaries, profile preprocessing, native Tesseract checks, CLI safety, DPI handling, and fake capture/OCR integration.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
-- Manual live normalization was not run for automated verification; live normalization remains explicit via `--normalize-window`.
-- PyInstaller executable build: not run for T-101F-B; this ticket does not change packaging.
+- Manual live OCR calibration was not run for automated verification; live capture remains explicit via `--live-capture`, and parsed values require user review before T-103.
+- Manual live normalization was not run for automated verification; move/resize remains explicit via `--normalize-window`.
+- PyInstaller executable build: not run for T-102; this ticket does not change packaging.
 
 ## 4. Next Recommended Tickets
 

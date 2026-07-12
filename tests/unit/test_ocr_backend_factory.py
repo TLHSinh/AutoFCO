@@ -74,6 +74,31 @@ class OcrBackendFactoryTests(unittest.TestCase):
         self.assertIsNone(build.ocr_service)
         self.assertIn("missing Python package", status.message)
 
+    def test_tesseract_python_package_without_native_executable_is_unavailable(self) -> None:
+        factory = OcrBackendFactory(
+            module_checker=lambda name: name == "pytesseract",
+            tesseract_executable_checker=lambda command: False,
+        )
+
+        status = factory.status("tesseract")
+
+        self.assertFalse(status.available)
+        self.assertIn("native Tesseract executable was not found", status.message)
+        self.assertFalse(status.metadata["native_executable"])
+
+    def test_tesseract_explicit_command_can_enable_backend(self) -> None:
+        factory = OcrBackendFactory(
+            module_checker=lambda name: name == "pytesseract",
+            tesseract_executable_checker=lambda command: command == "C:/Tesseract/tesseract.exe",
+            tesseract_cmd="C:/Tesseract/tesseract.exe",
+            tesseract_engine_factory=lambda: StubEngine(),
+        )
+
+        build = factory.create_service("tesseract")
+
+        self.assertTrue(build.available)
+        self.assertEqual(build.status.metadata["tesseract_cmd"], "C:/Tesseract/tesseract.exe")
+
     def test_auto_selects_available_mocked_real_backend(self) -> None:
         factory = OcrBackendFactory(
             module_checker=lambda name: name == "paddleocr",

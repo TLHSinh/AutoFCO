@@ -258,6 +258,8 @@ Read the price column.
 Read the quantity column.
 If the last row price matches CurrentMaxPrice and quantity is less than 5, consider the buy order successful.
 Formal BUY success rule: price == CurrentMaxPrice and quantity < 5.
+The calibrated fixed-coordinate contract uses `favorite.player_rows_area`, `favorite.buy_open_button`, `buy.max_price`, `buy.price_input`, `buy.confirm_button`, `buy.cancel_button`, and `buy.order_table_last_row`. T-102G validates the corrected metadata. Dynamic table scanning remains disabled because the direct last-row crop is the current source of truth; no click or workflow is executed.
+T-102F interprets these calibrated coordinates as physical `1920x1080` game-client pixels. A logical `1280x720` geometry report at 150% Windows scale is diagnostic input only and must pass DPI-scale plus physical-capture compatibility checks before these crops are used. T-102G reads the direct BUY row as `price quantity`, compares normalized base prices, and previews `quantity < 5`; this remains diagnostic and does not enable workflow execution.
 Optionally read the success popup.
 
 Success popup example:
@@ -388,6 +390,8 @@ Read the price column.
 Read the quantity column.
 If the first row price matches CurrentMinPrice and quantity is less than 3, consider the sell order successful.
 Formal SELL success rule: price == CurrentMinPrice and quantity < 3.
+The calibrated fixed-coordinate contract uses `favorite.player_rows_area`, `favorite.sell_open_button`, `sell.min_price`, `sell.price_input`, `sell.confirm_button`, `sell.cancel_button`, and `sell.order_table_first_row`. T-102G corrects `sell.price_input_focus` to `y=640`; all listed metadata now validates. Dynamic table scanning remains disabled because the direct first-row crop is the current source of truth.
+T-102F interprets these calibrated coordinates as physical `1920x1080` game-client pixels. T-102G reads the direct SELL row as `quantity price`, compares normalized base prices, and previews `quantity < 3`. DPI validation and success previews remain read-only prerequisites and do not enable workflow execution.
 Optionally read the success popup.
 
 Success popup example:

@@ -3,6 +3,7 @@ from __future__ import annotations
 from contextlib import redirect_stdout
 from io import StringIO
 import importlib.util
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -252,6 +253,87 @@ class CheckSuppliedImageOcrScriptTests(unittest.TestCase):
         self.assertEqual(exit_code, 0)
         self.assertIn("Requested engine: paddle", text)
         self.assertIn("report: REVIEW workflow=buy backend=paddle targets=3", text)
+
+    def test_compare_ground_truth_works_with_fake_backend_and_temp_json(self) -> None:
+        script = load_script()
+        with tempfile.TemporaryDirectory() as temp_dir:
+            temp_path = Path(temp_dir)
+            image_path = temp_path / "generated.bmp"
+            truth_path = temp_path / "truth.json"
+            write_large_bmp(image_path)
+            truth_path.write_text(
+                json.dumps(
+                    {
+                        "workflow": "buy",
+                        "expectations": {
+                            "buy.max_price": {"parsed_price": 140_000_000_000_000},
+                            "buy.price_input": {"raw_text": "150,000B"},
+                            "buy.order_table_last_row": {"raw_text_contains": ["150,000B", "1"]},
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            output = StringIO()
+
+            with redirect_stdout(output):
+                exit_code = script.main(
+                    [
+                        "--engine",
+                        "fake",
+                        "--image",
+                        str(image_path),
+                        "--workflow",
+                        "buy",
+                        "--compare-ground-truth",
+                        "--ground-truth",
+                        str(truth_path),
+                    ]
+                )
+
+        text = output.getvalue()
+        self.assertEqual(exit_code, 0)
+        self.assertIn("ground truth: MATCH workflow=buy targets=3", text)
+        self.assertIn("buy.max_price: status=parsed_price_match", text)
+        self.assertIn("buy.order_table_last_row: status=match", text)
+
+    def test_compare_ground_truth_supports_inline_expected_target(self) -> None:
+        script = load_script()
+        with tempfile.TemporaryDirectory() as temp_dir:
+            image_path = Path(temp_dir) / "generated.bmp"
+            write_large_bmp(image_path)
+            output = StringIO()
+
+            with redirect_stdout(output):
+                exit_code = script.main(
+                    [
+                        "--engine",
+                        "fake",
+                        "--image",
+                        str(image_path),
+                        "--target",
+                        "buy.max_price",
+                        "--compare-ground-truth",
+                        "--expected-target",
+                        "buy.max_price=140000000000000",
+                    ]
+                )
+
+        text = output.getvalue()
+        self.assertEqual(exit_code, 0)
+        self.assertIn("ground truth: MATCH workflow=all targets=1", text)
+        self.assertIn("status=parsed_price_match", text)
+
+    def test_missing_explicit_ground_truth_path_fails_clearly(self) -> None:
+        script = load_script()
+        output = StringIO()
+
+        with redirect_stdout(output):
+            exit_code = script.main(["--ground-truth", "missing_truth.json"])
+
+        self.assertEqual(exit_code, 1)
+        self.assertIn("Ground-truth error", output.getvalue())
+        self.assertIn("does not exist", output.getvalue())
 
     def test_source_safety_has_no_real_automation_dependencies(self) -> None:
         source = Path("scripts/check_supplied_image_ocr.py").read_text(encoding="utf-8")

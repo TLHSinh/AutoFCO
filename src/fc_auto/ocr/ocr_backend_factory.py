@@ -3,6 +3,8 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import dataclass, field
 from importlib.util import find_spec
+from pathlib import Path
+import shutil
 from typing import Any, Callable, Protocol
 
 from fc_auto.capture.image_frame import ImageFrame
@@ -14,6 +16,7 @@ from fc_auto.ocr.ocr_service import OcrService
 
 BackendEngineFactory = Callable[[], OcrEngine]
 ModuleChecker = Callable[[str], bool]
+ExecutableChecker = Callable[[str | None], bool]
 
 
 SUPPORTED_OCR_BACKENDS = ("none", "fake", "paddle", "tesseract", "auto")
@@ -132,12 +135,16 @@ class OcrBackendFactory:
         paddle_engine_factory: BackendEngineFactory | None = None,
         tesseract_engine_factory: BackendEngineFactory | None = None,
         auto_order: tuple[str, ...] = ("paddle", "tesseract"),
+        tesseract_cmd: str | None = None,
+        tesseract_executable_checker: ExecutableChecker | None = None,
     ) -> None:
         self._fake_text_by_region = deepcopy(fake_text_by_region or DEFAULT_FAKE_TEXT_BY_REGION)
         self._module_checker = module_checker or _module_available
         self._paddle_engine_factory = paddle_engine_factory
         self._tesseract_engine_factory = tesseract_engine_factory
         self._auto_order = tuple(_normalize_backend(item) for item in auto_order)
+        self._tesseract_cmd = tesseract_cmd.strip() if isinstance(tesseract_cmd, str) and tesseract_cmd.strip() else None
+        self._tesseract_executable_checker = tesseract_executable_checker or _tesseract_executable_available
 
     def list_statuses(self) -> dict[str, OcrBackendStatus]:
         return {engine: self.status(engine) for engine in SUPPORTED_OCR_BACKENDS}
@@ -163,7 +170,7 @@ class OcrBackendFactory:
         if clean_engine == "paddle":
             return self._real_status("paddle", module_name="paddleocr")
         if clean_engine == "tesseract":
-            return self._real_status("tesseract", module_name="pytesseract")
+            return self._tesseract_status()
         return self._auto_status()
 
     def create_service(self, engine: str) -> OcrBackendBuildResult:
@@ -249,7 +256,8 @@ class OcrBackendFactory:
             if self._tesseract_engine_factory is not None:
                 return self._tesseract_engine_factory()
             from fc_auto.ocr.tesseract_engine import TesseractEngine
-
+            if self._tesseract_cmd is not None:
+                return TesseractEngine(backend_factory=lambda: _configured_pytesseract(self._tesseract_cmd or ""))
             return TesseractEngine()
         raise OcrBackendFactoryError(f"Backend {clean_engine!r} cannot create an OCR service.")
 
@@ -270,6 +278,33 @@ class OcrBackendFactory:
     def _auto_status(self) -> OcrBackendStatus:
         build_result = self._create_auto_service()
         return build_result.status
+
+    def _tesseract_status(self) -> OcrBackendStatus:
+        if not self._module_checker("pytesseract"):
+            return OcrBackendStatus(
+                engine="tesseract",
+                available=False,
+                message="tesseract OCR backend is unavailable; missing Python package 'pytesseract'.",
+                metadata={"module": "pytesseract", "native_executable": False},
+            )
+        native_available = self._tesseract_executable_checker(self._tesseract_cmd)
+        if not native_available:
+            return OcrBackendStatus(
+                engine="tesseract",
+                available=False,
+                message=(
+                    "tesseract OCR backend is unavailable; pytesseract imports but the native Tesseract "
+                    "executable was not found. Use --tesseract-cmd <path>."
+                ),
+                metadata={"module": "pytesseract", "native_executable": False, "tesseract_cmd": self._tesseract_cmd},
+            )
+        return OcrBackendStatus(
+            engine="tesseract",
+            available=True,
+            message="tesseract OCR Python package and native executable are available.",
+            selected_engine="tesseract",
+            metadata={"module": "pytesseract", "native_executable": True, "tesseract_cmd": self._tesseract_cmd},
+        )
 
 
 def _normalize_backend(engine: str) -> str:
@@ -293,3 +328,16 @@ def _module_available(module_name: str) -> bool:
         return find_spec(module_name) is not None
     except Exception:
         return False
+
+
+def _tesseract_executable_available(tesseract_cmd: str | None) -> bool:
+    if tesseract_cmd is not None:
+        return Path(tesseract_cmd).is_file()
+    return shutil.which("tesseract") is not None
+
+
+def _configured_pytesseract(tesseract_cmd: str):
+    import pytesseract  # type: ignore[import-not-found]
+
+    pytesseract.pytesseract.tesseract_cmd = tesseract_cmd
+    return pytesseract

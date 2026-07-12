@@ -15,6 +15,7 @@ from fc_auto.window.game_window import (
     GameWindowSearchResult,
 )
 from fc_auto.window.window_normalizer import WindowGeometrySnapshot, WindowNormalizationResult
+from fc_auto.window.dpi_awareness import DpiAwarenessResult, DpiWindowDiagnostics
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -109,6 +110,36 @@ class ExplodingGameWindowFinder:
         raise AssertionError("Finder should not be constructed in default guidance mode.")
 
 
+class FakeDpiAwarenessService:
+    def request_process_awareness(self) -> DpiAwarenessResult:
+        return DpiAwarenessResult(True, True, "fake", "fake DPI enabled")
+
+    def inspect_window(self, **kwargs) -> DpiWindowDiagnostics:  # type: ignore[no-untyped-def]
+        return DpiWindowDiagnostics(
+            hwnd=int(kwargs["hwnd"]),
+            hwnd_dpi=144,
+            dpi_scale=1.5,
+            coordinate_mode="physical",
+            raw_client_size={"width": 1280, "height": 720},
+            estimated_physical_client_size={"width": 1920, "height": 1080},
+            raw_client_origin={"x": 4, "y": 32},
+            estimated_physical_client_origin={"x": 6, "y": 48},
+            geometry_space="logical_pixels",
+            dpi_virtualized=True,
+            profile_size_matches=True,
+            physical_capture_compatible=False,
+            warning=(
+                "Window geometry is logical 1280x720 at 150% scale, estimated physical client size is "
+                "1920x1080. Using physical profile after DPI-scale validation."
+            ),
+        )
+
+
+class ExplodingDpiAwarenessService:
+    def __init__(self) -> None:
+        raise AssertionError("DPI service should only be constructed with --dpi-info.")
+
+
 class CheckGameWindowScriptTests(unittest.TestCase):
     def setUp(self) -> None:
         FakeGameWindowFinder.instances = []
@@ -118,6 +149,7 @@ class CheckGameWindowScriptTests(unittest.TestCase):
         script = load_script()
         script.GameWindowFinder = ExplodingGameWindowFinder
         script.WindowNormalizer = ExplodingWindowNormalizer
+        script.DpiAwarenessService = ExplodingDpiAwarenessService
         output = StringIO()
 
         with redirect_stdout(output):
@@ -132,6 +164,7 @@ class CheckGameWindowScriptTests(unittest.TestCase):
         script = load_script()
         script.GameWindowFinder = ExplodingGameWindowFinder
         script.WindowNormalizer = ExplodingWindowNormalizer
+        script.DpiAwarenessService = ExplodingDpiAwarenessService
         output = StringIO()
 
         with redirect_stdout(output):
@@ -155,6 +188,22 @@ class CheckGameWindowScriptTests(unittest.TestCase):
         self.assertIn("hwnd: 123456", text)
         self.assertEqual(FakeGameWindowFinder.instances[0].calls[0]["method"], "find")
         self.assertEqual(FakeWindowNormalizer.instances, [])
+
+    def test_find_window_dpi_info_reports_logical_and_estimated_physical_geometry(self) -> None:
+        script = load_script()
+        script.GameWindowFinder = FakeGameWindowFinder
+        script.DpiAwarenessService = FakeDpiAwarenessService
+        output = StringIO()
+
+        with redirect_stdout(output):
+            exit_code = script.main(["--find-window", "--dpi-info"])
+
+        text = output.getvalue()
+        self.assertEqual(exit_code, 0)
+        self.assertIn("hwnd_dpi: 144", text)
+        self.assertIn("dpi_scale: 1.5", text)
+        self.assertIn("'width': 1920", text)
+        self.assertIn("dpi_virtualized: true", text)
 
     def test_list_windows_works_with_fake_finder(self) -> None:
         script = load_script()
@@ -188,6 +237,7 @@ class CheckGameWindowScriptTests(unittest.TestCase):
         script = load_script()
         script.GameWindowFinder = ExplodingGameWindowFinder
         script.WindowNormalizer = FakeWindowNormalizer
+        script.DpiAwarenessService = ExplodingDpiAwarenessService
         output = StringIO()
 
         with redirect_stdout(output):
