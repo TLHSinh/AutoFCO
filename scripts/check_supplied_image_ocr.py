@@ -17,6 +17,12 @@ from fc_auto.ocr.ocr_calibration_report import (
     targets_for_workflow,
 )
 from fc_auto.ocr.ocr_backend_factory import OcrBackendFactory, SUPPORTED_OCR_BACKENDS
+from fc_auto.ocr.ocr_ground_truth import (
+    OcrGroundTruthComparisonService,
+    expectation_from_assignment,
+    load_ground_truth_file,
+    merge_expectations,
+)
 from fc_auto.ocr.ocr_preprocessing import SUPPORTED_OCR_PREPROCESSING_MODES, expand_preprocessing_modes
 from fc_auto.ocr.read_contracts import OcrReadContractRegistry
 from fc_auto.ocr.supplied_image_ocr import SuppliedImageOcrPipeline
@@ -72,6 +78,18 @@ def main(argv: list[str] | None = None) -> int:
         "--output-json",
         help="Optional path for writing the calibration report JSON. No file is written unless this is provided.",
     )
+    parser.add_argument("--ground-truth", help="Optional JSON file with expected OCR values.")
+    parser.add_argument(
+        "--expected-target",
+        action="append",
+        dest="expected_targets",
+        help="Inline expected value using target=value. Numeric values are treated as parsed prices.",
+    )
+    parser.add_argument(
+        "--compare-ground-truth",
+        action="store_true",
+        help="Compare multi-target report results with ground-truth expectations.",
+    )
     args = parser.parse_args(argv)
 
     registry = OcrReadContractRegistry()
@@ -82,10 +100,15 @@ def main(argv: list[str] | None = None) -> int:
     option_images = tuple(Path(path) for path in (args.image_options or ()))
     positional_images = tuple(Path(path) for path in args.images)
     image_paths = option_images + positional_images
-    if args.report and not args.targets and not args.all_targets:
+    if (args.report or args.compare_ground_truth) and not args.targets and not args.all_targets:
         targets = targets_for_workflow(args.workflow)
     else:
         targets = DEFAULT_TARGETS if args.all_targets or not args.targets else tuple(args.targets)
+    try:
+        expectations = _load_expectations(args.ground_truth, tuple(args.expected_targets or ()))
+    except SuppliedImageOcrError as exc:
+        print(f"Ground-truth error: {exc}")
+        return 1
     preprocessing_modes = expand_preprocessing_modes(args.preprocess, compare=args.compare_preprocessing)
     backend_factory = OcrBackendFactory()
     backend_result = backend_factory.create_service(args.engine)
@@ -118,10 +141,12 @@ def main(argv: list[str] | None = None) -> int:
         print("Use --list-targets to see supported OCR read targets.")
         print("Use --preprocess all or --compare-preprocessing to compare OCR preprocessing modes.")
         print("Use --report --workflow buy|sell|all to run a multi-target calibration report.")
+        print("Use --compare-ground-truth with --ground-truth <path> to compare OCR output to expected values.")
         return 0
 
     any_present = False
     reports = []
+    ground_truth_reports = []
     for image_path in image_paths:
         label = _display_path(image_path)
         print(f"\nImage: {label}")
@@ -129,7 +154,7 @@ def main(argv: list[str] | None = None) -> int:
             print("  status: missing optional supplied image")
             continue
         any_present = True
-        if args.report:
+        if args.report or args.compare_ground_truth:
             try:
                 report = report_service.build_report(
                     image_path,
@@ -144,6 +169,13 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             reports.append(report)
             _print_multi_target_report(report)
+            if args.compare_ground_truth:
+                if not expectations:
+                    print("  ground truth: ERROR - no expectations were provided")
+                    continue
+                comparison = OcrGroundTruthComparisonService(expectations).compare_report(report)
+                ground_truth_reports.append(comparison)
+                _print_ground_truth_report(comparison)
             continue
         for target in targets:
             if len(preprocessing_modes) > 1:
@@ -157,7 +189,13 @@ def main(argv: list[str] | None = None) -> int:
         output_path = Path(args.output_json)
         output_path.parent.mkdir(parents=True, exist_ok=True)
         output_path.write_text(
-            json.dumps({"reports": [report.to_dict() for report in reports]}, indent=2),
+            json.dumps(
+                {
+                    "reports": [report.to_dict() for report in reports],
+                    "ground_truth_reports": [report.to_dict() for report in ground_truth_reports],
+                },
+                indent=2,
+            ),
             encoding="utf-8",
         )
         print(f"\nWrote calibration report JSON: {_display_path(output_path)}")
@@ -231,6 +269,19 @@ def _print_multi_target_report(report) -> None:  # type: ignore[no-untyped-def]
             print(f"      candidates: {modes}")
 
 
+def _print_ground_truth_report(report) -> None:  # type: ignore[no-untyped-def]
+    status = "MATCH" if report.success else "REVIEW"
+    print(
+        f"  ground truth: {status} workflow={report.workflow} "
+        f"targets={len(report.results)}"
+    )
+    for result in report.results:
+        print(
+            f"    {result.target_id}: status={result.status} "
+            f"success={'yes' if result.success else 'no'} - {result.message}"
+        )
+
+
 def _format_result_line(result) -> str:  # type: ignore[no-untyped-def]
     status = "OK" if result.success else "NOT READY"
     parsed = f" parsed={result.parsed_price}" if result.parsed_price is not None else ""
@@ -242,6 +293,18 @@ def _format_result_line(result) -> str:  # type: ignore[no-untyped-def]
         f"{result.target_id}: {status} preprocess={mode} region={result.region_id}"
         f"{parsed}{confidence}{normalized} - {result.message}"
     )
+
+
+def _load_expectations(
+    ground_truth_path: str | None,
+    assignments: tuple[str, ...],
+):  # type: ignore[no-untyped-def]
+    loaded = load_ground_truth_file(ground_truth_path) if ground_truth_path else {}
+    inline = {
+        expectation.target_id: expectation
+        for expectation in (expectation_from_assignment(assignment) for assignment in assignments)
+    }
+    return merge_expectations(loaded, inline)
 
 
 def _display_path(path: Path) -> Path | str:

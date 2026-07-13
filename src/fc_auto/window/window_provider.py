@@ -76,6 +76,7 @@ def _candidate_from_hwnd(user32: ctypes.WinDLL, hwnd: int, *, title: str, visibl
         return None
     origin_x, origin_y = _client_origin(user32, hwnd)
     process_id = _get_process_id(user32, hwnd)
+    hwnd_dpi = _get_window_dpi(user32, hwnd)
     return GameWindowCandidate(
         hwnd=int(hwnd),
         title=title,
@@ -86,6 +87,11 @@ def _candidate_from_hwnd(user32: ctypes.WinDLL, hwnd: int, *, title: str, visibl
         client_bounds=GameClientBounds(rect=client_rect, origin_x=origin_x, origin_y=origin_y),
         visible=visible,
         minimized=bool(user32.IsIconic(hwnd)),
+        metadata={
+            "hwnd_dpi": hwnd_dpi,
+            "dpi_scale": hwnd_dpi / 96.0,
+            "geometry_source": "win32_user32",
+        },
     )
 
 
@@ -131,6 +137,14 @@ def _get_process_id(user32: ctypes.WinDLL, hwnd: int) -> int | None:
     process_id = ctypes.c_ulong(0)
     user32.GetWindowThreadProcessId(hwnd, ctypes.byref(process_id))
     return int(process_id.value) if process_id.value else None
+
+
+def _get_window_dpi(user32: ctypes.WinDLL, hwnd: int) -> int:
+    getter = getattr(user32, "GetDpiForWindow", None)
+    if getter is None:
+        return 96
+    value = int(getter(hwnd))
+    return value if value > 0 else 96
 
 
 def _get_process_name(process_id: int | None) -> str | None:

@@ -133,9 +133,43 @@ python scripts/check_fixed_coordinate_ocr.py --ocr-calibration --live-capture --
 
 Real Tesseract selection now requires both `pytesseract` and the native executable. Use `--tesseract-cmd <path>` when it is not on `PATH`; nothing is installed automatically.
 
+For real OCR robustness calibration, opt in to parser-scored candidate search, expanded Tesseract configs, and split order-row fallback:
+
+```bash
+python scripts/check_fixed_coordinate_ocr.py --ocr-calibration --live-capture --verify-window --title-contains "FC ONLINE" --fixed-profile configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json --coordinate-mode physical --workflow buy --engine auto --preprocess all --compare-preprocessing --robust-ocr --compare-ocr-configs --use-split-row-fallback --save-crops --save-debug-candidates --print-parsed-values
+python scripts/check_fixed_coordinate_ocr.py --ocr-calibration --live-capture --verify-window --title-contains "FC ONLINE" --fixed-profile configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json --coordinate-mode physical --workflow sell --engine auto --preprocess all --compare-preprocessing --robust-ocr --compare-ocr-configs --use-split-row-fallback --save-crops --save-debug-candidates --print-parsed-values
+```
+
+Candidate diagnostics are written only under `exports/diagnostics` when `--save-debug-candidates` is supplied. Split-row fallback remains read-only: BUY combines `buy.order_table_last_row.price` plus `.quantity`; SELL combines `.quantity` plus `.price`.
+
 ## Workflow Start Precondition
 
 BUY/SELL workflows start from the manually prepared FC Online favorite-player page. The app does not open the game, navigate to TTCN, navigate to the favorite-player page, search for players, select season/upgrade, or prepare the favorite list. Future real clicks should use semantic region centers or calibrated safe click points; template matching is supporting UI evidence, not the default click source.
+
+## Controlled Live BUY Workflow
+
+`T-104A` provides a BUY-only, fail-closed live workflow. Its default mode prints guidance and performs no window enumeration, capture, OCR, click, or typing:
+
+```bash
+python scripts/run_live_buy_workflow.py
+python scripts/run_live_buy_workflow.py --dry-run-info
+```
+
+The click smoke test selects the configured favorite row, opens BUY, reads the max price, cancels, and stops. It never selects the max price or clicks BUY confirm. Real smoke clicks require `--enable-real-actions` plus the exact interactive text `ARM CLICK SMOKE TEST`:
+
+```bash
+python scripts/run_live_buy_workflow.py --mode click-smoke-test --enable-real-actions --workflow buy --favorite-row-index 3 --start-now --verify-window --title-contains "FC ONLINE" --fixed-profile configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json --coordinate-mode physical --engine auto
+```
+
+After the interactive arming text is accepted, manually switch to FC Online. The workflow waits for the armed FC Online HWND to become foreground and remain stable before the first window verification or click. It does not call `SetForegroundWindow`, simulate Alt+Tab, click, or type during this handoff.
+
+Full execution uses a separately gated single-submit path. Non-submit real clicks require `--enable-real-actions`; `buy.confirm_button` additionally requires `--allow-submit-buy`, `--confirm-submit-token CONFIRM_SINGLE_BUY`, and the exact interactive text `ARM SINGLE BUY`. Without real-action enablement, semantic actions are logged as `WOULD_CLICK`. No keyboard price entry exists.
+
+```bash
+python scripts/run_live_buy_workflow.py --mode execute --enable-real-actions --allow-submit-buy --confirm-submit-token CONFIRM_SINGLE_BUY --favorite-row-index 3 --reset-at 14:00:00 --start-before-seconds 60 --success-quantity-less-than 5 --verify-window --title-contains "FC ONLINE" --fixed-profile configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json --coordinate-mode physical --engine auto --output-json exports/diagnostics/live_buy_run.json --log-file exports/logs/live_buy_run.log
+```
+
+Every click revalidates the armed HWND, foreground state, visibility, minimized state, physical client geometry, current client origin, profile target readiness, client bounds, FocusGuard, RegionGuard, ClickPermission, SafetyPolicy, and SafetyController. The confirmation guard records submission intent before the click and permanently forbids a second confirmation attempt. After confirmation, failures can only produce verification or post-submit terminal results; they cannot submit again.
 
 ## Safety
 

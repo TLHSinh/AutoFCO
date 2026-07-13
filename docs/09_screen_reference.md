@@ -24,6 +24,10 @@ T-102G corrects the calibration metadata: `sell.price_input_focus` uses `y=640`,
 
 Direct row parsing is strict. BUY uses `price quantity`, for example `18,000B 10`; SELL uses `quantity price`, for example `15 689,000B`. `B` means billion, so `18,000B` normalizes to `18,000,000,000,000`. Full numeric prices are comma-normalized directly. Empty text, hyphen, and en-dash placeholders are invalid row data. The calibration report compares base values and previews the documented quantity thresholds without executing any workflow action.
 
+T-102H adds real OCR robustness calibration for the same physical profile without changing coordinates. The diagnostic can try target-specific Tesseract configs, score candidates by parser success and confidence, and use split-row fallback when a direct order-row crop fails. BUY split fallback reads `buy.order_table_last_row.price` then `.quantity`; SELL split fallback reads `.quantity` then `.price`. Candidate diagnostics and cleanup warnings are for review only and do not enable clicks, typing, or workflow execution.
+
+DPI diagnostics must not multiply geometry that is already reported as physical pixels. When `geometry_space=physical_pixels`, the estimated physical client size equals the raw client size; multiplication by `dpi_scale` is only used for logical or DPI-virtualized geometry.
+
 ## 2. Reference Assets
 
 | Screen | Reference screenshot | Annotated screenshot | Reference size |
@@ -156,3 +160,9 @@ Until these are documented and calibrated, tests may verify that they are declar
 - All click regions must pass region guard and focus guard before real automation.
 - OCR regions must include confidence handling before they can affect workflow submission.
 - The app must stop safely on unknown UI state, invalid region, OCR failure, max retry, reset-window end, user stop, emergency stop, or critical error.
+
+T-104A is the first explicitly authorized real-click consumer of the physical fixed profile, and it is BUY-only. Coordinates remain owned by `configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json`; the workflow resolves the current physical client origin immediately before each action and never copies profile coordinates into source. A click point must be inside its declared bbox or matching semantic region, and the resolved screen point/region must remain inside the current client rectangle.
+
+Favorite-page and BUY-confirm template checks are constrained to the exact fixed target ROI plus a small bounded margin. They are state evidence only and never supply click coordinates. There is no global template search in the live BUY workflow.
+
+The calibrated click metadata used by T-104A is limited to `favorite.player_row_01` through `_04`, `favorite.buy_open_button`, `buy.max_price_click`, `buy.confirm_button`, and `buy.cancel_button`. All are validated as `READY` before arming. The order submission guard permits one `buy.confirm_button` attempt at most; all post-submit paths are verification-only. SELL click targets remain unexecuted.

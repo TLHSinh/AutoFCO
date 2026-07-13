@@ -37,6 +37,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ocr-calibration", action="store_true", help="Parse critical OCR values diagnostically.")
     parser.add_argument("--compare-preprocessing", action="store_true", help="Run all preprocessing modes.")
     parser.add_argument("--print-parsed-values", action="store_true", help="Print parsed calibration values and summary.")
+    parser.add_argument("--robust-ocr", action="store_true", help="Run parser-scored OCR candidate selection.")
+    parser.add_argument("--compare-ocr-configs", action="store_true", help="Try expanded target-specific Tesseract configs.")
+    parser.add_argument("--use-split-row-fallback", action="store_true", help="Split order rows into price/quantity subregions if direct OCR fails.")
+    parser.add_argument("--save-debug-candidates", action="store_true", help="Write OCR candidate diagnostics under exports/diagnostics.")
+    parser.add_argument("--max-candidates-per-target", type=int, help="Limit OCR config candidates per target.")
     parser.add_argument(
         "--coordinate-mode",
         choices=SUPPORTED_COORDINATE_MODES,
@@ -89,6 +94,11 @@ def main(argv: list[str] | None = None) -> int:
         "--crop-output-dir",
         default=str(DEFAULT_CROP_OUTPUT_DIR),
         help="Directory for --save-crops output.",
+    )
+    parser.add_argument(
+        "--debug-candidates-output-dir",
+        default=str(REPO_ROOT / "exports" / "diagnostics"),
+        help="Directory for --save-debug-candidates output.",
     )
     parser.add_argument("--output-json", help="Optional report JSON output path.")
     parser.add_argument("--print-resolved-regions", action="store_true", help="Print fixed local and screen regions.")
@@ -164,6 +174,10 @@ def main(argv: list[str] | None = None) -> int:
         profile=profile,
         fixed_profile_path=args.fixed_profile,
         ocr_service=backend_result.ocr_service,
+        ocr_service_factory=lambda tesseract_config: backend_factory.create_service(
+            args.engine,
+            tesseract_config=tesseract_config,
+        ).ocr_service,
         selected_engine=backend_result.selected_engine,
         engine_status=backend_result.status.to_dict(),
         preprocessing_mode=preprocessing_modes[0],
@@ -191,6 +205,12 @@ def main(argv: list[str] | None = None) -> int:
                     preprocessing_mode=mode,
                     save_crops=args.save_crops,
                     crop_output_dir=args.crop_output_dir,
+                    robust_ocr=args.robust_ocr,
+                    compare_ocr_configs=args.compare_ocr_configs,
+                    use_split_row_fallback=args.use_split_row_fallback,
+                    save_debug_candidates=args.save_debug_candidates,
+                    debug_candidates_output_dir=args.debug_candidates_output_dir,
+                    max_candidates_per_target=args.max_candidates_per_target,
                 )
             )
     except SuppliedImageOcrError as exc:
@@ -239,8 +259,14 @@ def _print_header(
     print(f"Desired client: {args.desired_client_width}x{args.desired_client_height}")
     print(f"Save crops: {'yes' if args.save_crops else 'no'}")
     print(f"OCR calibration: {'yes' if args.ocr_calibration else 'no'}")
+    print(f"Robust OCR: {'yes' if args.robust_ocr else 'no'}")
+    print(f"Compare OCR configs: {'yes' if args.compare_ocr_configs else 'no'}")
+    print(f"Split row fallback: {'yes' if args.use_split_row_fallback else 'no'}")
+    print(f"Save debug candidates: {'yes' if args.save_debug_candidates else 'no'}")
     if args.save_crops:
         print(f"Crop output directory: {_display_path(Path(args.crop_output_dir))}")
+    if args.save_debug_candidates:
+        print(f"Debug candidates directory: {_display_path(Path(args.debug_candidates_output_dir))}")
 
 
 def _print_backend_status(backend_factory: OcrBackendFactory, backend_result) -> None:  # type: ignore[no-untyped-def]
@@ -338,11 +364,18 @@ def _print_report(
     if print_parsed_values:
         print("Parsed calibration values:")
         for result in report.calibration_results:
+            tesseract_config_id = getattr(result, "tesseract_config_id", None)
+            parse_source = getattr(result, "parse_source", "not_parsed")
+            confidence = getattr(result, "confidence", None)
+            candidates = getattr(result, "candidates", ())
             print(
                 f"  {result.target_id}: status={result.parsed_status} type={result.parsed_type} "
-                f"preprocess={result.preprocess_mode} cleaned={result.cleaned_text!r} "
+                f"preprocess={result.preprocess_mode} config={tesseract_config_id} "
+                f"source={parse_source} confidence={confidence} cleaned={result.cleaned_text!r} "
                 f"values={result.parsed_values} warnings={list(result.warnings)} crop={result.crop_path}"
             )
+            if candidates:
+                print(f"    candidates={len(candidates)} selected_config={tesseract_config_id}")
         print(f"Calibration summary: {report.calibration_summary}")
 
 

@@ -3,9 +3,10 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
+import json
 from pathlib import Path
 import re
-from typing import Any
+from typing import Any, Callable
 
 from fc_auto.capture.image_frame import ImageFrame
 from fc_auto.capture.region_capture import RegionCaptureError, RegionCaptureService
@@ -51,6 +52,15 @@ PRICE_TARGETS = {
     "sell.price_input",
 }
 DIRECT_ORDER_ROW_TARGETS = {"buy.order_table_last_row", "sell.order_table_first_row"}
+SUPPORTED_EXPECTED_OCR_TYPES = (
+    "price_b_suffix",
+    "price_full_numeric",
+    "quantity",
+    "buy_direct_order_row",
+    "sell_direct_order_row",
+    "raw_text",
+)
+DEFAULT_TESSERACT_CONFIG_ID = "default"
 _B_SUFFIX_PRICE_RE = re.compile(r"^(?P<number>\d{1,3}(?:,\d{3})*|\d{1,3})B$", re.IGNORECASE)
 _FULL_NUMERIC_PRICE_RE = re.compile(r"^\d{1,3}(?:,\d{3})+$")
 _QUANTITY_RE = re.compile(r"^[1-9]\d*$")
@@ -63,6 +73,93 @@ _SELL_ORDER_ROW_RE = re.compile(
     re.IGNORECASE,
 )
 _PLACEHOLDERS = {"", "-", "\u2013"}
+
+
+@dataclass(frozen=True, slots=True)
+class OcrCandidateConfig:
+    config_id: str
+    expected_type: str
+    tesseract_config: str
+    psm: int | None = None
+    description: str = ""
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "config_id", _required_text(self.config_id, "config_id"))
+        expected_type = _required_text(self.expected_type, "expected_type")
+        if expected_type not in SUPPORTED_EXPECTED_OCR_TYPES:
+            raise SuppliedImageOcrError(f"Unsupported OCR expected type {expected_type!r}.")
+        object.__setattr__(self, "expected_type", expected_type)
+        if not isinstance(self.tesseract_config, str):
+            raise SuppliedImageOcrError("Tesseract config must be a string.")
+        if self.psm is not None and (not isinstance(self.psm, int) or isinstance(self.psm, bool) or self.psm < 1):
+            raise SuppliedImageOcrError("Tesseract PSM must be a positive integer when supplied.")
+        if self.description:
+            object.__setattr__(self, "description", self.description.strip())
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "config_id": self.config_id,
+            "expected_type": self.expected_type,
+            "tesseract_config": self.tesseract_config,
+            "psm": self.psm,
+            "description": self.description,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class OcrCandidateResult:
+    target_id: str
+    preprocess_mode: str
+    tesseract_config_id: str
+    raw_text: str
+    cleaned_text: str
+    confidence: float | None
+    parse_status: str
+    parsed_type: str
+    parsed_values: dict[str, Any] = field(default_factory=dict)
+    warnings: tuple[str, ...] = ()
+    score: int = 0
+    parse_source: str = "not_parsed"
+    crop_path: str | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "target_id", _required_text(self.target_id, "target_id"))
+        object.__setattr__(self, "preprocess_mode", _required_text(self.preprocess_mode, "preprocess_mode"))
+        object.__setattr__(self, "tesseract_config_id", _required_text(self.tesseract_config_id, "tesseract_config_id"))
+        if not isinstance(self.raw_text, str) or not isinstance(self.cleaned_text, str):
+            raise SuppliedImageOcrError("OCR candidate text values must be strings.")
+        if self.confidence is not None and not 0.0 <= self.confidence <= 1.0:
+            raise SuppliedImageOcrError("OCR candidate confidence must be between 0.0 and 1.0.")
+        object.__setattr__(self, "parse_status", _required_text(self.parse_status, "parse_status"))
+        object.__setattr__(self, "parsed_type", _required_text(self.parsed_type, "parsed_type"))
+        object.__setattr__(self, "parsed_values", deepcopy(self.parsed_values))
+        object.__setattr__(self, "warnings", tuple(str(item) for item in self.warnings if item))
+        if self.parse_source not in {"direct", "split_fallback", "not_parsed"}:
+            raise SuppliedImageOcrError("OCR candidate parse_source is invalid.")
+        object.__setattr__(self, "metadata", deepcopy(self.metadata))
+
+    @property
+    def parsed(self) -> bool:
+        return self.parse_status == "parsed"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "target_id": self.target_id,
+            "preprocess_mode": self.preprocess_mode,
+            "tesseract_config_id": self.tesseract_config_id,
+            "raw_text": self.raw_text,
+            "cleaned_text": self.cleaned_text,
+            "confidence": self.confidence,
+            "parse_status": self.parse_status,
+            "parsed_type": self.parsed_type,
+            "parsed_values": deepcopy(self.parsed_values),
+            "warnings": list(self.warnings),
+            "score": self.score,
+            "parse_source": self.parse_source,
+            "crop_path": self.crop_path,
+            "metadata": deepcopy(self.metadata),
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -234,6 +331,10 @@ class FixedOcrCalibrationTargetResult:
     parsed_values: dict[str, Any] = field(default_factory=dict)
     warnings: tuple[str, ...] = ()
     crop_path: str | None = None
+    confidence: float | None = None
+    tesseract_config_id: str | None = None
+    parse_source: str = "not_parsed"
+    candidates: tuple[OcrCandidateResult, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "target_id", _required_text(self.target_id, "target_id"))
@@ -245,6 +346,13 @@ class FixedOcrCalibrationTargetResult:
         object.__setattr__(self, "parsed_type", _required_text(self.parsed_type, "parsed_type"))
         object.__setattr__(self, "parsed_values", deepcopy(self.parsed_values))
         object.__setattr__(self, "warnings", tuple(str(item) for item in self.warnings if item))
+        if self.confidence is not None and not 0.0 <= self.confidence <= 1.0:
+            raise SuppliedImageOcrError("Calibration target confidence must be between 0.0 and 1.0.")
+        if self.tesseract_config_id is not None:
+            object.__setattr__(self, "tesseract_config_id", _required_text(self.tesseract_config_id, "tesseract_config_id"))
+        if self.parse_source not in {"direct", "split_fallback", "not_parsed"}:
+            raise SuppliedImageOcrError("Calibration target parse_source is invalid.")
+        object.__setattr__(self, "candidates", tuple(self.candidates))
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -260,6 +368,10 @@ class FixedOcrCalibrationTargetResult:
             "parsed_values": deepcopy(self.parsed_values),
             "warnings": list(self.warnings),
             "crop_path": self.crop_path,
+            "confidence": self.confidence,
+            "tesseract_config_id": self.tesseract_config_id,
+            "parse_source": self.parse_source,
+            "candidates": [candidate.to_dict() for candidate in self.candidates],
         }
 
 
@@ -312,6 +424,7 @@ class FixedCoordinateOcrService:
         screen_capture_service: ScreenCaptureService | None = None,
         region_capture_service: RegionCaptureService | None = None,
         ocr_service: OcrService | None = None,
+        ocr_service_factory: Callable[[str], OcrService | None] | None = None,
         window_provider: WindowProvider | None = None,
         screenshot_store: ScreenshotStore | None = None,
         selected_engine: str = "none",
@@ -330,6 +443,7 @@ class FixedCoordinateOcrService:
             screen_capture_service=self._screen_capture_service
         )
         self._ocr_service = ocr_service
+        self._ocr_service_factory = ocr_service_factory
         self._window_provider = window_provider or WindowsWindowProvider()
         self._screenshot_store = screenshot_store
         self._selected_engine = selected_engine
@@ -395,6 +509,12 @@ class FixedCoordinateOcrService:
         preprocessing_mode: str | None = None,
         save_crops: bool = False,
         crop_output_dir: Path | str = Path("exports/captures"),
+        robust_ocr: bool = False,
+        compare_ocr_configs: bool = False,
+        use_split_row_fallback: bool = False,
+        save_debug_candidates: bool = False,
+        debug_candidates_output_dir: Path | str = Path("exports/diagnostics"),
+        max_candidates_per_target: int | None = None,
     ) -> FixedCoordinateOcrReport:
         clean_workflow = workflow_filter(workflow)
         return self.capture_targets(
@@ -411,6 +531,12 @@ class FixedCoordinateOcrService:
             preprocessing_mode=preprocessing_mode,
             save_crops=save_crops,
             crop_output_dir=crop_output_dir,
+            robust_ocr=robust_ocr,
+            compare_ocr_configs=compare_ocr_configs,
+            use_split_row_fallback=use_split_row_fallback,
+            save_debug_candidates=save_debug_candidates,
+            debug_candidates_output_dir=debug_candidates_output_dir,
+            max_candidates_per_target=max_candidates_per_target,
         )
 
     def capture_targets(
@@ -429,6 +555,12 @@ class FixedCoordinateOcrService:
         preprocessing_mode: str | None = None,
         save_crops: bool = False,
         crop_output_dir: Path | str = Path("exports/captures"),
+        robust_ocr: bool = False,
+        compare_ocr_configs: bool = False,
+        use_split_row_fallback: bool = False,
+        save_debug_candidates: bool = False,
+        debug_candidates_output_dir: Path | str = Path("exports/diagnostics"),
+        max_candidates_per_target: int | None = None,
     ) -> FixedCoordinateOcrReport:
         targets = tuple(target_ids)
         if not targets:
@@ -436,6 +568,8 @@ class FixedCoordinateOcrService:
         if not verify_window and not normalize_window:
             raise SuppliedImageOcrError("Live fixed-coordinate OCR requires --verify-window or --normalize-window.")
         requested_mode = _normalize_requested_preprocessing(preprocessing_mode or self._preprocessing_mode)
+        if max_candidates_per_target is not None and max_candidates_per_target < 1:
+            raise SuppliedImageOcrError("max_candidates_per_target must be positive when supplied.")
         window, dpi_diagnostics, window_metadata = self._ready_window(
             title_contains=title_contains,
             normalize_window=normalize_window,
@@ -459,6 +593,12 @@ class FixedCoordinateOcrService:
                 preprocessing_mode=self._preprocessing_for_target(resolved.target_id, requested_mode),
                 save_crops=save_crops,
                 crop_output_dir=Path(crop_output_dir),
+                robust_ocr=robust_ocr or compare_ocr_configs,
+                compare_ocr_configs=compare_ocr_configs,
+                use_split_row_fallback=use_split_row_fallback,
+                save_debug_candidates=save_debug_candidates,
+                debug_candidates_output_dir=Path(debug_candidates_output_dir),
+                max_candidates_per_target=max_candidates_per_target,
             )
             for resolved in resolved_regions
         )
@@ -506,6 +646,10 @@ class FixedCoordinateOcrService:
                 "engine_status": deepcopy(self._engine_status),
                 "preprocessing_mode": requested_mode,
                 "save_crops": save_crops,
+                "robust_ocr": robust_ocr,
+                "compare_ocr_configs": compare_ocr_configs,
+                "use_split_row_fallback": use_split_row_fallback,
+                "save_debug_candidates": save_debug_candidates,
                 "window": window.to_dict(),
                 **window_metadata,
             },
@@ -617,16 +761,153 @@ class FixedCoordinateOcrService:
         preprocessing_mode: str,
         save_crops: bool,
         crop_output_dir: Path,
+        robust_ocr: bool,
+        compare_ocr_configs: bool,
+        use_split_row_fallback: bool,
+        save_debug_candidates: bool,
+        debug_candidates_output_dir: Path,
+        max_candidates_per_target: int | None,
     ) -> FixedCoordinateOcrReadResult:
         crop = self._crop_region(source_frame, resolved_region)
         crop_saved_path = self._save_crop(crop, resolved_region, crop_output_dir) if save_crops else None
         preprocessed = self._preprocess(crop, preprocessing_mode)
+        if robust_ocr:
+            return self._recognize_robust(
+                source_frame,
+                preprocessed.frame,
+                resolved_region=resolved_region,
+                crop_saved_path=str(crop_saved_path) if crop_saved_path is not None else None,
+                crop_metadata=deepcopy(crop.metadata),
+                preprocessing=preprocessed.to_dict(),
+                compare_ocr_configs=compare_ocr_configs,
+                use_split_row_fallback=use_split_row_fallback,
+                save_debug_candidates=save_debug_candidates,
+                debug_candidates_output_dir=debug_candidates_output_dir,
+                max_candidates_per_target=max_candidates_per_target,
+            )
         return self._recognize(
             preprocessed.frame,
             resolved_region=resolved_region,
             crop_saved_path=str(crop_saved_path) if crop_saved_path is not None else None,
             crop_metadata=deepcopy(crop.metadata),
             preprocessing=preprocessed.to_dict(),
+        )
+
+    def _recognize_robust(
+        self,
+        source_frame: ImageFrame,
+        frame: ImageFrame,
+        *,
+        resolved_region: ResolvedFixedRegion,
+        crop_saved_path: str | None,
+        crop_metadata: dict[str, Any],
+        preprocessing: dict[str, Any],
+        compare_ocr_configs: bool,
+        use_split_row_fallback: bool,
+        save_debug_candidates: bool,
+        debug_candidates_output_dir: Path,
+        max_candidates_per_target: int | None,
+    ) -> FixedCoordinateOcrReadResult:
+        candidates = self._candidate_results_for_frame(
+            frame,
+            target_id=resolved_region.target_id,
+            preprocessing=preprocessing,
+            crop_saved_path=crop_saved_path,
+            expanded=compare_ocr_configs,
+            max_candidates=max_candidates_per_target,
+        )
+        best = select_best_ocr_candidate(resolved_region.target_id, candidates)
+        if (
+            use_split_row_fallback
+            and resolved_region.target_id in DIRECT_ORDER_ROW_TARGETS
+            and (best is None or not best.parsed)
+        ):
+            split_candidate = self._split_row_fallback_candidate(
+                source_frame,
+                resolved_region=resolved_region,
+                preprocessing=preprocessing,
+                expanded=compare_ocr_configs,
+                max_candidates=max_candidates_per_target,
+            )
+            if split_candidate is not None:
+                candidates = tuple(list(candidates) + [split_candidate])
+                best = select_best_ocr_candidate(resolved_region.target_id, candidates)
+
+        if best is None:
+            best = OcrCandidateResult(
+                target_id=resolved_region.target_id,
+                preprocess_mode=str(preprocessing.get("mode", "none")),
+                tesseract_config_id=DEFAULT_TESSERACT_CONFIG_ID,
+                raw_text="",
+                cleaned_text="",
+                confidence=None,
+                parse_status="parse_failed",
+                parsed_type="unknown",
+                warnings=("OCR returned no candidates.",),
+                score=0,
+            )
+
+        debug_path = None
+        if save_debug_candidates:
+            debug_path = self._save_debug_candidates(
+                resolved_region.target_id,
+                candidates,
+                debug_candidates_output_dir,
+            )
+
+        metadata = {
+            "engine_names": tuple(
+                dict.fromkeys(
+                    str(candidate.metadata.get("engine_name"))
+                    for candidate in candidates
+                    if candidate.metadata.get("engine_name")
+                )
+            ),
+            "parsed_status": best.parse_status,
+            "parsed_type": best.parsed_type,
+            "parsed_values": best.parsed_values,
+            "selected_candidate": best.to_dict(),
+            "ocr_candidates": [candidate.to_dict() for candidate in candidates],
+            "parse_source": best.parse_source,
+            "debug_candidates_path": str(debug_path) if debug_path is not None else None,
+            "tesseract_config_id": best.tesseract_config_id,
+            "warnings": list(best.warnings),
+        }
+        if not best.parsed and resolved_region.target_id in PRICE_TARGETS | DIRECT_ORDER_ROW_TARGETS:
+            return self._failure_result(
+                resolved_region=resolved_region,
+                message=f"Robust OCR could not parse {resolved_region.target_id}.",
+                raw_text=best.raw_text,
+                normalized_text=best.cleaned_text or None,
+                confidence=best.confidence,
+                crop_saved_path=crop_saved_path,
+                crop_metadata=crop_metadata,
+                preprocessing=preprocessing,
+                metadata=metadata,
+            )
+
+        parsed_price = _price_from_candidate(best)
+        return FixedCoordinateOcrReadResult(
+            target_id=resolved_region.target_id,
+            legacy_id=resolved_region.reference_region.legacy_id,
+            raw_text=best.raw_text,
+            normalized_text=best.cleaned_text or None,
+            parsed_price=parsed_price,
+            confidence=best.confidence,
+            success=True,
+            message=_success_message(resolved_region.target_id),
+            resolved_region=resolved_region.to_dict(),
+            crop_saved_path=crop_saved_path,
+            metadata={
+                "fixed_coordinate_ocr": True,
+                "selected_engine": self._selected_engine,
+                "engine_status": deepcopy(self._engine_status),
+                "preprocessing": deepcopy(preprocessing),
+                "crop_metadata": deepcopy(crop_metadata),
+                "parse_success": parsed_price is not None if resolved_region.target_id in PRICE_TARGETS else None,
+                "warning": _target_warning(resolved_region.target_id),
+                **metadata,
+            },
         )
 
     def _recognize(
@@ -719,6 +1000,222 @@ class FixedCoordinateOcrService:
                 "warning": _target_warning(resolved_region.target_id),
             },
         )
+
+    def _candidate_results_for_frame(
+        self,
+        frame: ImageFrame,
+        *,
+        target_id: str,
+        preprocessing: dict[str, Any],
+        crop_saved_path: str | None,
+        expanded: bool,
+        max_candidates: int | None,
+    ) -> tuple[OcrCandidateResult, ...]:
+        configs = tesseract_candidate_configs_for_target(target_id, expanded=expanded)
+        if max_candidates is not None:
+            configs = configs[:max_candidates]
+        candidates: list[OcrCandidateResult] = []
+        for config in configs:
+            service = self._ocr_service_for_config(config.tesseract_config)
+            if service is None:
+                candidates.append(_unavailable_candidate(target_id, preprocessing, config, self._unconfigured_message()))
+                continue
+            try:
+                ocr_results = service.recognize(frame, region_name=target_id)
+            except OcrReadError as exc:
+                candidates.append(_unavailable_candidate(target_id, preprocessing, config, f"OCR service failed: {exc}"))
+                continue
+            raw_text, _normalized_text, confidence, engine_names = _summarize_ocr_results(ocr_results)
+            candidates.append(build_ocr_candidate_result(
+                target_id=target_id,
+                preprocess_mode=str(preprocessing.get("mode", "none")),
+                config=config,
+                raw_text=raw_text,
+                confidence=confidence,
+                crop_path=crop_saved_path,
+                metadata={"engine_name": next(iter(engine_names), self._selected_engine)},
+            ))
+        return tuple(candidates)
+
+    def _ocr_service_for_config(self, tesseract_config: str) -> OcrService | None:
+        if self._ocr_service_factory is not None:
+            return self._ocr_service_factory(tesseract_config)
+        return self._ocr_service
+
+    def _split_row_fallback_candidate(
+        self,
+        source_frame: ImageFrame,
+        *,
+        resolved_region: ResolvedFixedRegion,
+        preprocessing: dict[str, Any],
+        expanded: bool,
+        max_candidates: int | None,
+    ) -> OcrCandidateResult | None:
+        split_regions = self._split_row_regions(resolved_region)
+        if split_regions is None:
+            return None
+        price_region, quantity_region = split_regions
+        price_candidate = self._best_split_candidate(
+            source_frame,
+            target_id=f"{resolved_region.target_id}.price",
+            local_region=price_region,
+            client_origin=resolved_region.client_origin,
+            expected_type="price_b_suffix",
+            preprocessing=preprocessing,
+            expanded=expanded,
+            max_candidates=max_candidates,
+        )
+        quantity_candidate = self._best_split_candidate(
+            source_frame,
+            target_id=f"{resolved_region.target_id}.quantity",
+            local_region=quantity_region,
+            client_origin=resolved_region.client_origin,
+            expected_type="quantity",
+            preprocessing=preprocessing,
+            expanded=expanded,
+            max_candidates=max_candidates,
+        )
+        if price_candidate is None or quantity_candidate is None:
+            return None
+        if not price_candidate.parsed or not quantity_candidate.parsed:
+            return None
+        price_raw = price_candidate.cleaned_text
+        quantity_raw = quantity_candidate.cleaned_text
+        row_text = (
+            f"{price_raw} {quantity_raw}"
+            if resolved_region.target_id == "buy.order_table_last_row"
+            else f"{quantity_raw} {price_raw}"
+        )
+        status, parsed_type, parsed_values, _parsed_price, message = _parse_target_values(
+            resolved_region.target_id,
+            row_text,
+        )
+        if status != "parsed":
+            return OcrCandidateResult(
+                target_id=resolved_region.target_id,
+                preprocess_mode=str(preprocessing.get("mode", "none")),
+                tesseract_config_id="split_fallback",
+                raw_text=row_text,
+                cleaned_text=row_text,
+                confidence=_average_confidence(price_candidate.confidence, quantity_candidate.confidence),
+                parse_status=status,
+                parsed_type=parsed_type,
+                parsed_values=parsed_values,
+                warnings=(message,),
+                score=0,
+                parse_source="split_fallback",
+                metadata={
+                    "price_candidate": price_candidate.to_dict(),
+                    "quantity_candidate": quantity_candidate.to_dict(),
+                },
+            )
+        return score_ocr_candidate(OcrCandidateResult(
+            target_id=resolved_region.target_id,
+            preprocess_mode=str(preprocessing.get("mode", "none")),
+            tesseract_config_id="split_fallback",
+            raw_text=row_text,
+            cleaned_text=row_text,
+            confidence=_average_confidence(price_candidate.confidence, quantity_candidate.confidence),
+            parse_status=status,
+            parsed_type=parsed_type,
+            parsed_values=parsed_values,
+            warnings=("Direct row OCR failed; split row fallback parsed price and quantity.",),
+            parse_source="split_fallback",
+            metadata={
+                "price_candidate": price_candidate.to_dict(),
+                "quantity_candidate": quantity_candidate.to_dict(),
+            },
+        ))
+
+    def _best_split_candidate(
+        self,
+        source_frame: ImageFrame,
+        *,
+        target_id: str,
+        local_region: dict[str, int],
+        client_origin: dict[str, int],
+        expected_type: str,
+        preprocessing: dict[str, Any],
+        expanded: bool,
+        max_candidates: int | None,
+    ) -> OcrCandidateResult | None:
+        screen_region = {
+            "x": client_origin["x"] + local_region["x"],
+            "y": client_origin["y"] + local_region["y"],
+            "width": local_region["width"],
+            "height": local_region["height"],
+        }
+        try:
+            crop = self._region_capture_service.crop_frame(source_frame, {"name": target_id, **screen_region})
+            preprocessed = self._preprocess(crop, str(preprocessing.get("mode", "none")))
+        except Exception:
+            return None
+        configs = tesseract_candidate_configs_for_expected_type(expected_type, expanded=expanded)
+        if max_candidates is not None:
+            configs = configs[:max_candidates]
+        candidates: list[OcrCandidateResult] = []
+        for config in configs:
+            service = self._ocr_service_for_config(config.tesseract_config)
+            if service is None:
+                continue
+            try:
+                ocr_results = service.recognize(preprocessed.frame, region_name=target_id)
+            except OcrReadError:
+                continue
+            raw_text, _normalized_text, confidence, engine_names = _summarize_ocr_results(ocr_results)
+            candidates.append(build_ocr_candidate_result(
+                target_id=target_id,
+                preprocess_mode=str(preprocessing.get("mode", "none")),
+                config=config,
+                raw_text=raw_text,
+                confidence=confidence,
+                crop_path=None,
+                metadata={"engine_name": next(iter(engine_names), self._selected_engine), "split_region": screen_region},
+            ))
+        return select_best_ocr_candidate(target_id, tuple(candidates))
+
+    def _split_row_regions(self, resolved_region: ResolvedFixedRegion) -> tuple[dict[str, int], dict[str, int]] | None:
+        if resolved_region.target_id == "buy.order_table_last_row":
+            contract = self.profile.table_contracts.get("buy.order_table", {})
+        elif resolved_region.target_id == "sell.order_table_first_row":
+            contract = self.profile.table_contracts.get("sell.order_table", {})
+        else:
+            return None
+        price_column = contract.get("price_column")
+        quantity_column = contract.get("quantity_column")
+        if not isinstance(price_column, dict) or not isinstance(quantity_column, dict):
+            return None
+        row = resolved_region.live_client_region
+        price_region = {
+            "x": int(price_column["x"]),
+            "y": row["y"],
+            "width": int(price_column["width"]),
+            "height": row["height"],
+        }
+        quantity_region = {
+            "x": int(quantity_column["x"]),
+            "y": row["y"],
+            "width": int(quantity_column["width"]),
+            "height": row["height"],
+        }
+        return (price_region, quantity_region)
+
+    def _save_debug_candidates(
+        self,
+        target_id: str,
+        candidates: tuple[OcrCandidateResult, ...],
+        output_dir: Path,
+    ) -> Path:
+        if "assets" in output_dir.parts:
+            raise SuppliedImageOcrError("Debug OCR candidates must not be written under assets.")
+        output_dir.mkdir(parents=True, exist_ok=True)
+        safe_name = re.sub(r"[^A-Za-z0-9_.-]+", "_", target_id)
+        path = output_dir / f"{safe_name}_ocr_candidates.json"
+        path.write_text(
+            _json_dumps({"target_id": target_id, "candidates": [candidate.to_dict() for candidate in candidates]}),
+            encoding="utf-8",
+        )
+        return path
 
     def _failure_result(
         self,
@@ -870,6 +1367,155 @@ def is_placeholder(raw_text: str) -> bool:
     return clean_ocr_text(raw_text) in _PLACEHOLDERS
 
 
+def clean_ocr_text_with_warnings(raw_text: str, *, target_id: str = "") -> tuple[str, tuple[str, ...]]:
+    cleaned = clean_ocr_text(raw_text)
+    warnings: list[str] = []
+    normalized_dash = cleaned.replace("\u2014", "\u2013").replace("\u2012", "\u2013").replace("\u2212", "\u2013")
+    if normalized_dash != cleaned:
+        cleaned = normalized_dash
+        warnings.append("Normalized dash variants.")
+    compact_numbers = re.sub(r"(?<=[\d,])\s+(?=[\d,B])", "", cleaned)
+    compact_numbers = re.sub(r"(?<=[\d,])\s+(?=B\b)", "", compact_numbers, flags=re.IGNORECASE)
+    if compact_numbers != cleaned:
+        candidate_status, _candidate_type, _values, _price, _message = _parse_target_values(target_id, compact_numbers)
+        if candidate_status == "parsed" or target_id.endswith(".price") or target_id.endswith(".quantity"):
+            cleaned = compact_numbers
+            warnings.append("Removed unexpected spaces inside a numeric OCR value.")
+    stripped_quotes = cleaned.strip("'\"`")
+    if stripped_quotes != cleaned:
+        candidate_status, _candidate_type, _values, _price, _message = _parse_target_values(target_id, stripped_quotes)
+        if candidate_status == "parsed":
+            cleaned = stripped_quotes
+            warnings.append("Removed OCR quote artifacts after parser validation.")
+    return cleaned, tuple(warnings)
+
+
+def expected_ocr_types_for_target(target_id: str) -> tuple[str, ...]:
+    if target_id in {"buy.max_price", "sell.min_price"}:
+        return ("price_b_suffix",)
+    if target_id in {"buy.price_input", "sell.price_input"}:
+        return ("price_full_numeric", "price_b_suffix")
+    if target_id == "buy.order_table_last_row":
+        return ("buy_direct_order_row",)
+    if target_id == "sell.order_table_first_row":
+        return ("sell_direct_order_row",)
+    if target_id.endswith(".price"):
+        return ("price_b_suffix",)
+    if target_id.endswith(".quantity"):
+        return ("quantity",)
+    return ("raw_text",)
+
+
+def tesseract_candidate_configs_for_target(target_id: str, *, expanded: bool = False) -> tuple[OcrCandidateConfig, ...]:
+    configs: list[OcrCandidateConfig] = []
+    seen: set[str] = set()
+    for expected_type in expected_ocr_types_for_target(target_id):
+        for config in tesseract_candidate_configs_for_expected_type(expected_type, expanded=expanded):
+            if config.config_id not in seen:
+                seen.add(config.config_id)
+                configs.append(config)
+    return tuple(configs) or (OcrCandidateConfig("raw_default", "raw_text", "", None, "Default raw OCR."),)
+
+
+def tesseract_candidate_configs_for_expected_type(
+    expected_type: str,
+    *,
+    expanded: bool = False,
+) -> tuple[OcrCandidateConfig, ...]:
+    expected = _required_text(expected_type, "expected_type")
+    psm_values = (7,)
+    if expanded:
+        psm_values = (7, 6, 8, 13)
+    whitelist_by_type = {
+        "price_b_suffix": "0123456789,B",
+        "price_full_numeric": "0123456789,",
+        "quantity": "0123456789",
+        "buy_direct_order_row": "0123456789,B",
+        "sell_direct_order_row": "0123456789,B",
+        "raw_text": "",
+    }
+    if expected not in whitelist_by_type:
+        raise SuppliedImageOcrError(f"Unsupported expected OCR type {expected!r}.")
+    configs: list[OcrCandidateConfig] = []
+    for psm in psm_values:
+        whitelist = whitelist_by_type[expected]
+        config = f"--psm {psm}"
+        if whitelist:
+            config = f"{config} -c tessedit_char_whitelist={whitelist}"
+        configs.append(OcrCandidateConfig(
+            config_id=f"{expected}_psm{psm}",
+            expected_type=expected,
+            tesseract_config=config,
+            psm=psm,
+            description=f"{expected} with Tesseract PSM {psm}.",
+        ))
+    return tuple(configs)
+
+
+def build_ocr_candidate_result(
+    *,
+    target_id: str,
+    preprocess_mode: str,
+    config: OcrCandidateConfig,
+    raw_text: str,
+    confidence: float | None,
+    crop_path: str | None = None,
+    metadata: dict[str, Any] | None = None,
+) -> OcrCandidateResult:
+    cleaned, cleanup_warnings = clean_ocr_text_with_warnings(raw_text, target_id=target_id)
+    parsed_status, parsed_type, parsed_values, _parsed_price, parse_message = _parse_target_values(target_id, cleaned)
+    warnings = list(cleanup_warnings)
+    if parsed_status != "parsed" and parse_message:
+        warnings.append(parse_message)
+    return score_ocr_candidate(OcrCandidateResult(
+        target_id=target_id,
+        preprocess_mode=preprocess_mode,
+        tesseract_config_id=config.config_id,
+        raw_text=raw_text,
+        cleaned_text=cleaned,
+        confidence=confidence,
+        parse_status=parsed_status,
+        parsed_type=parsed_type,
+        parsed_values=parsed_values,
+        warnings=tuple(warnings),
+        parse_source="direct" if parsed_status == "parsed" else "not_parsed",
+        crop_path=crop_path,
+        metadata={"tesseract_config": config.to_dict(), **deepcopy(metadata or {})},
+    ))
+
+
+def score_ocr_candidate(candidate: OcrCandidateResult) -> OcrCandidateResult:
+    accepted = expected_ocr_types_for_target(candidate.target_id)
+    parsed_type = candidate.parsed_type.removeprefix("price_")
+    score = 0
+    if candidate.parsed:
+        score += 10_000
+    if candidate.parsed and (candidate.parsed_type in accepted or parsed_type in accepted):
+        score += 5_000
+    elif candidate.parsed:
+        score += 2_000
+    if candidate.parse_source == "split_fallback":
+        score += 1_500
+    if candidate.confidence is not None:
+        score += int(candidate.confidence * 1000)
+    score -= len(candidate.warnings) * 50
+    score -= min(len(candidate.cleaned_text), 100)
+    return replace(candidate, score=score)
+
+
+def select_best_ocr_candidate(
+    target_id: str,
+    candidates: tuple[OcrCandidateResult, ...] | list[OcrCandidateResult],
+) -> OcrCandidateResult | None:
+    if not candidates:
+        return None
+    return sorted(
+        (score_ocr_candidate(candidate) for candidate in candidates),
+        key=lambda item: item.score,
+        reverse=True,
+    )[0]
+
+
 def parse_calibration_price(raw_text: str) -> ParsedCalibrationPrice:
     cleaned = clean_ocr_text(raw_text)
     if cleaned in _PLACEHOLDERS:
@@ -970,6 +1616,29 @@ def _parse_target_values(
             "price_base_value": price.base_value,
         }
         return ("parsed", f"price_{price.price_type}", values, price.base_value, "OCR price parsed.")
+    if target_id.endswith(".price"):
+        try:
+            price = parse_calibration_price(raw_text)
+        except PriceParseError as exc:
+            return ("parse_failed", "price", {}, None, f"OCR split price parse failed: {exc}")
+        values = {
+            "price_raw": price.cleaned_text,
+            "price_b_value": price.b_value,
+            "price_base_value": price.base_value,
+        }
+        return ("parsed", f"price_{price.price_type}", values, price.base_value, "OCR split price parsed.")
+    if target_id.endswith(".quantity"):
+        try:
+            quantity = parse_quantity(raw_text)
+        except PriceParseError as exc:
+            return ("parse_failed", "quantity", {}, None, f"OCR split quantity parse failed: {exc}")
+        return (
+            "parsed",
+            "quantity",
+            {"order_quantity_raw": clean_ocr_text(raw_text), "order_quantity_value": quantity},
+            None,
+            "OCR split quantity parsed.",
+        )
     if target_id in DIRECT_ORDER_ROW_TARGETS:
         row = parse_direct_order_row(target_id, raw_text)
         values = {
@@ -980,7 +1649,8 @@ def _parse_target_values(
             "order_quantity_value": row.order_quantity_value,
             "order_row_valid": row.valid,
         }
-        return (row.status, "direct_order_row", values, row.order_price_base_value, row.message)
+        parsed_type = "buy_direct_order_row" if target_id.startswith("buy.") else "sell_direct_order_row"
+        return (row.status, parsed_type, values, row.order_price_base_value, row.message)
     return ("not_applicable", "raw_text", {}, None, "No structured parser is configured for this target.")
 
 
@@ -990,6 +1660,19 @@ def _calibration_result_from_read(result: FixedCoordinateOcrReadResult) -> Fixed
     preprocessing = metadata.get("preprocessing", {})
     warning_values = [metadata.get("warning")]
     warning_values.extend(resolved.get("warnings", []))
+    warning_values.extend(metadata.get("warnings", []))
+    candidate_values = metadata.get("ocr_candidates", [])
+    candidates = tuple(
+        _candidate_from_dict(candidate)
+        for candidate in candidate_values
+        if isinstance(candidate, dict)
+    )
+    selected_candidate = metadata.get("selected_candidate")
+    selected_cleaned_text = (
+        str(selected_candidate.get("cleaned_text"))
+        if isinstance(selected_candidate, dict) and selected_candidate.get("cleaned_text") is not None
+        else clean_ocr_text(result.raw_text)
+    )
     return FixedOcrCalibrationTargetResult(
         target_id=result.target_id,
         local_region=deepcopy(resolved.get("live_client_region", {})),
@@ -997,12 +1680,16 @@ def _calibration_result_from_read(result: FixedCoordinateOcrReadResult) -> Fixed
         coordinate_mode=str(resolved.get("metadata", {}).get("coordinate_mode", "physical")),
         preprocess_mode=str(preprocessing.get("mode", "none")),
         raw_text=result.raw_text,
-        cleaned_text=clean_ocr_text(result.raw_text),
+        cleaned_text=selected_cleaned_text,
         parsed_status=str(metadata.get("parsed_status", "not_applicable")),
         parsed_type=str(metadata.get("parsed_type", "raw_text")),
         parsed_values=deepcopy(metadata.get("parsed_values", {})),
         warnings=tuple(str(value) for value in warning_values if value),
         crop_path=result.crop_saved_path,
+        confidence=result.confidence,
+        tesseract_config_id=metadata.get("tesseract_config_id"),
+        parse_source=str(metadata.get("parse_source", "direct" if metadata.get("parsed_status") == "parsed" else "not_parsed")),
+        candidates=candidates,
     )
 
 
@@ -1040,6 +1727,7 @@ def _build_buy_summary(results: dict[str, FixedOcrCalibrationTargetResult]) -> d
         "order_last_row_quantity_raw": _parsed_value(row, "order_quantity_raw"),
         "order_last_row_quantity_parsed": quantity,
         "order_last_row_valid": bool(_parsed_value(row, "order_row_valid")),
+        "order_last_row_source": row.parse_source if row else None,
         "buy_success_condition_preview": {
             "price_equals_current_max_price": _optional_equal(row_base, max_base),
             "quantity_less_than_5": quantity < 5 if isinstance(quantity, int) else None,
@@ -1067,6 +1755,7 @@ def _build_sell_summary(results: dict[str, FixedOcrCalibrationTargetResult]) -> 
         "order_first_row_price_raw": _parsed_value(row, "order_price_raw"),
         "order_first_row_price_parsed": row_base,
         "order_first_row_valid": bool(_parsed_value(row, "order_row_valid")),
+        "order_first_row_source": row.parse_source if row else None,
         "sell_success_condition_preview": {
             "price_equals_current_min_price": _optional_equal(row_base, min_base),
             "quantity_less_than_3": quantity < 3 if isinstance(quantity, int) else None,
@@ -1082,6 +1771,66 @@ def _optional_equal(value_a: Any, value_b: Any) -> bool | None:
     if value_a is None or value_b is None:
         return None
     return value_a == value_b
+
+
+def _candidate_from_dict(data: dict[str, Any]) -> OcrCandidateResult:
+    return OcrCandidateResult(
+        target_id=str(data.get("target_id", "")),
+        preprocess_mode=str(data.get("preprocess_mode", "none")),
+        tesseract_config_id=str(data.get("tesseract_config_id", DEFAULT_TESSERACT_CONFIG_ID)),
+        raw_text=str(data.get("raw_text", "")),
+        cleaned_text=str(data.get("cleaned_text", "")),
+        confidence=data.get("confidence"),
+        parse_status=str(data.get("parse_status", "parse_failed")),
+        parsed_type=str(data.get("parsed_type", "unknown")),
+        parsed_values=deepcopy(data.get("parsed_values", {})),
+        warnings=tuple(data.get("warnings", ())),
+        score=int(data.get("score", 0)),
+        parse_source=str(data.get("parse_source", "not_parsed")),
+        crop_path=data.get("crop_path"),
+        metadata=deepcopy(data.get("metadata", {})),
+    )
+
+
+def _unavailable_candidate(
+    target_id: str,
+    preprocessing: dict[str, Any],
+    config: OcrCandidateConfig,
+    message: str,
+) -> OcrCandidateResult:
+    return OcrCandidateResult(
+        target_id=target_id,
+        preprocess_mode=str(preprocessing.get("mode", "none")),
+        tesseract_config_id=config.config_id,
+        raw_text="",
+        cleaned_text="",
+        confidence=None,
+        parse_status="parse_failed",
+        parsed_type=config.expected_type,
+        warnings=(message,),
+        score=0,
+        metadata={"tesseract_config": config.to_dict(), "ocr_unavailable": True},
+    )
+
+
+def _price_from_candidate(candidate: OcrCandidateResult) -> int | None:
+    values = candidate.parsed_values
+    for key in ("price_base_value", "order_price_base_value"):
+        value = values.get(key)
+        if isinstance(value, int) and not isinstance(value, bool):
+            return value
+    return None
+
+
+def _average_confidence(value_a: float | None, value_b: float | None) -> float | None:
+    values = [value for value in (value_a, value_b) if value is not None]
+    if not values:
+        return None
+    return sum(values) / len(values)
+
+
+def _json_dumps(data: dict[str, Any]) -> str:
+    return json.dumps(data, indent=2, sort_keys=True)
 
 
 def _summarize_ocr_results(results: list[OcrResult]) -> tuple[str, str | None, float | None, tuple[str, ...]]:

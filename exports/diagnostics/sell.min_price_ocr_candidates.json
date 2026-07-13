@@ -1,0 +1,121 @@
+{
+  "candidates": [
+    {
+      "cleaned_text": "38,300B",
+      "confidence": 0.92,
+      "crop_path": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AUTO\\exports\\captures\\20260712T142419531414Z_fixed-coordinate-ocr_sell.min_price.png",
+      "metadata": {
+        "engine_name": "tesseract",
+        "tesseract_config": {
+          "config_id": "price_b_suffix_psm7",
+          "description": "price_b_suffix with Tesseract PSM 7.",
+          "expected_type": "price_b_suffix",
+          "psm": 7,
+          "tesseract_config": "--psm 7 -c tessedit_char_whitelist=0123456789,B"
+        }
+      },
+      "parse_source": "direct",
+      "parse_status": "parsed",
+      "parsed_type": "price_b_suffix",
+      "parsed_values": {
+        "price_b_value": 38300,
+        "price_base_value": 38300000000000,
+        "price_raw": "38,300B"
+      },
+      "preprocess_mode": "contrast_enhance",
+      "raw_text": "38,300B",
+      "score": 15913,
+      "target_id": "sell.min_price",
+      "tesseract_config_id": "price_b_suffix_psm7",
+      "warnings": []
+    },
+    {
+      "cleaned_text": "38,300B",
+      "confidence": 0.92,
+      "crop_path": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AUTO\\exports\\captures\\20260712T142419531414Z_fixed-coordinate-ocr_sell.min_price.png",
+      "metadata": {
+        "engine_name": "tesseract",
+        "tesseract_config": {
+          "config_id": "price_b_suffix_psm6",
+          "description": "price_b_suffix with Tesseract PSM 6.",
+          "expected_type": "price_b_suffix",
+          "psm": 6,
+          "tesseract_config": "--psm 6 -c tessedit_char_whitelist=0123456789,B"
+        }
+      },
+      "parse_source": "direct",
+      "parse_status": "parsed",
+      "parsed_type": "price_b_suffix",
+      "parsed_values": {
+        "price_b_value": 38300,
+        "price_base_value": 38300000000000,
+        "price_raw": "38,300B"
+      },
+      "preprocess_mode": "contrast_enhance",
+      "raw_text": "38,300B",
+      "score": 15913,
+      "target_id": "sell.min_price",
+      "tesseract_config_id": "price_b_suffix_psm6",
+      "warnings": []
+    },
+    {
+      "cleaned_text": "38,300B",
+      "confidence": 0.0,
+      "crop_path": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AUTO\\exports\\captures\\20260712T142419531414Z_fixed-coordinate-ocr_sell.min_price.png",
+      "metadata": {
+        "engine_name": "tesseract",
+        "tesseract_config": {
+          "config_id": "price_b_suffix_psm8",
+          "description": "price_b_suffix with Tesseract PSM 8.",
+          "expected_type": "price_b_suffix",
+          "psm": 8,
+          "tesseract_config": "--psm 8 -c tessedit_char_whitelist=0123456789,B"
+        }
+      },
+      "parse_source": "direct",
+      "parse_status": "parsed",
+      "parsed_type": "price_b_suffix",
+      "parsed_values": {
+        "price_b_value": 38300,
+        "price_base_value": 38300000000000,
+        "price_raw": "38,300B"
+      },
+      "preprocess_mode": "contrast_enhance",
+      "raw_text": "38,300B",
+      "score": 14993,
+      "target_id": "sell.min_price",
+      "tesseract_config_id": "price_b_suffix_psm8",
+      "warnings": []
+    },
+    {
+      "cleaned_text": "38,300B",
+      "confidence": 0.0,
+      "crop_path": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AUTO\\exports\\captures\\20260712T142419531414Z_fixed-coordinate-ocr_sell.min_price.png",
+      "metadata": {
+        "engine_name": "tesseract",
+        "tesseract_config": {
+          "config_id": "price_b_suffix_psm13",
+          "description": "price_b_suffix with Tesseract PSM 13.",
+          "expected_type": "price_b_suffix",
+          "psm": 13,
+          "tesseract_config": "--psm 13 -c tessedit_char_whitelist=0123456789,B"
+        }
+      },
+      "parse_source": "direct",
+      "parse_status": "parsed",
+      "parsed_type": "price_b_suffix",
+      "parsed_values": {
+        "price_b_value": 38300,
+        "price_base_value": 38300000000000,
+        "price_raw": "38,300B"
+      },
+      "preprocess_mode": "contrast_enhance",
+      "raw_text": "38,300B",
+      "score": 14993,
+      "target_id": "sell.min_price",
+      "tesseract_config_id": "price_b_suffix_psm13",
+      "warnings": []
+    }
+  ],
+  "target_id": "sell.min_price"
+}

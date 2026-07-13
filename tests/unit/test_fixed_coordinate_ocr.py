@@ -8,12 +8,17 @@ from fc_auto.capture.image_frame import ImageFrame
 from fc_auto.domain.errors import SuppliedImageOcrError
 from fc_auto.ocr.fixed_coordinate_ocr import (
     FixedCoordinateOcrService,
+    OcrCandidateConfig,
+    build_ocr_candidate_result,
     build_ocr_calibration_summary,
     calibration_targets_for_workflow,
+    clean_ocr_text_with_warnings,
     parse_calibration_price,
     parse_direct_order_row,
     parse_quantity,
     prices_equivalent,
+    select_best_ocr_candidate,
+    tesseract_candidate_configs_for_expected_type,
     targets_for_workflow,
 )
 from fc_auto.ocr.ocr_backend_factory import OcrBackendFactory
@@ -403,6 +408,65 @@ class FixedCoordinateOcrTests(unittest.TestCase):
         self.assertFalse(parse_direct_order_row("buy.order_table_last_row", "10 18,000B").valid)
         self.assertFalse(parse_direct_order_row("sell.order_table_first_row", "18,000B 10").valid)
 
+    def test_tesseract_config_generation_for_expected_types(self) -> None:
+        price_b = tesseract_candidate_configs_for_expected_type("price_b_suffix")[0]
+        full_numeric = tesseract_candidate_configs_for_expected_type("price_full_numeric")[0]
+        quantity = tesseract_candidate_configs_for_expected_type("quantity")[0]
+
+        self.assertIn("--psm 7", price_b.tesseract_config)
+        self.assertIn("0123456789,B", price_b.tesseract_config)
+        self.assertIn("0123456789,", full_numeric.tesseract_config)
+        self.assertIn("0123456789", quantity.tesseract_config)
+        self.assertNotIn(",B", quantity.tesseract_config)
+        self.assertGreater(len(tesseract_candidate_configs_for_expected_type("quantity", expanded=True)), 1)
+
+    def test_candidate_scoring_prefers_parsed_expected_type_over_confident_noise(self) -> None:
+        parsed = build_ocr_candidate_result(
+            target_id="buy.max_price",
+            preprocess_mode="grayscale_scale_2x",
+            config=OcrCandidateConfig("price_b_suffix_psm7", "price_b_suffix", "--psm 7"),
+            raw_text="18,900B",
+            confidence=0.70,
+        )
+        noise = build_ocr_candidate_result(
+            target_id="buy.max_price",
+            preprocess_mode="grayscale_scale_2x",
+            config=OcrCandidateConfig("price_b_suffix_psm8", "price_b_suffix", "--psm 8"),
+            raw_text="326",
+            confidence=0.99,
+        )
+
+        best = select_best_ocr_candidate("buy.max_price", (noise, parsed))
+        self.assertIsNotNone(best)
+        self.assertEqual(best.raw_text, "18,900B")
+
+    def test_price_input_accepts_full_numeric_or_b_suffix_candidates(self) -> None:
+        full_numeric = build_ocr_candidate_result(
+            target_id="sell.price_input",
+            preprocess_mode="grayscale_scale_2x",
+            config=OcrCandidateConfig("full_numeric_psm7", "price_full_numeric", "--psm 7"),
+            raw_text="38,300,000,000,000",
+            confidence=0.80,
+        )
+        b_suffix = build_ocr_candidate_result(
+            target_id="sell.price_input",
+            preprocess_mode="grayscale_scale_2x",
+            config=OcrCandidateConfig("price_b_suffix_psm7", "price_b_suffix", "--psm 7"),
+            raw_text="38,300B",
+            confidence=0.79,
+        )
+
+        self.assertEqual(full_numeric.parse_status, "parsed")
+        self.assertEqual(b_suffix.parse_status, "parsed")
+        self.assertTrue(full_numeric.score > 10_000)
+        self.assertTrue(b_suffix.score > 10_000)
+
+    def test_cleanup_preserves_raw_text_and_reports_warnings(self) -> None:
+        cleaned, warnings = clean_ocr_text_with_warnings("18, 000 B", target_id="buy.max_price")
+
+        self.assertEqual(cleaned, "18,000B")
+        self.assertTrue(any("Removed unexpected spaces" in warning for warning in warnings))
+
     def test_calibration_price_quantity_placeholder_and_equivalence_helpers(self) -> None:
         b_price = parse_calibration_price("40,900B")
         full_price = parse_calibration_price("40,900,000,000,000")
@@ -436,6 +500,76 @@ class FixedCoordinateOcrTests(unittest.TestCase):
         self.assertTrue(sell["sell_success_condition_preview"]["price_equals_current_min_price"])
         self.assertTrue(sell["sell_success_condition_preview"]["quantity_less_than_3"])
         self.assertTrue(buy_report.to_dict()["calibration_summary"]["diagnostic_only"])
+
+    def test_buy_split_row_fallback_combines_price_and_quantity_subregions(self) -> None:
+        profile = FixedCoordinateProfile.load_from_path(
+            "configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json"
+        )
+        report = make_service(
+            profile=profile,
+            ocr=FakeOcrService({
+                "buy.max_price": "18,000B",
+                "buy.price_input": "18,000,000,000,000",
+                "buy.order_table_last_row": "326",
+                "buy.order_table_last_row.price": "18,000B",
+                "buy.order_table_last_row.quantity": "4",
+            }),
+        ).capture_targets(
+            ("buy.order_table_last_row",),
+            workflow="buy",
+            verify_window=True,
+            robust_ocr=True,
+            use_split_row_fallback=True,
+        )
+
+        result = report.calibration_results[0]
+        self.assertTrue(report.success)
+        self.assertEqual(result.parse_source, "split_fallback")
+        self.assertEqual(result.parsed_values["order_price_raw"], "18,000B")
+        self.assertEqual(result.parsed_values["order_quantity_value"], 4)
+
+    def test_sell_split_row_fallback_combines_quantity_and_price_subregions(self) -> None:
+        profile = FixedCoordinateProfile.load_from_path(
+            "configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json"
+        )
+        report = make_service(
+            profile=profile,
+            ocr=FakeOcrService({
+                "sell.order_table_first_row": "689,000B 15",
+                "sell.order_table_first_row.quantity": "15",
+                "sell.order_table_first_row.price": "689,000B",
+            }),
+        ).capture_targets(
+            ("sell.order_table_first_row",),
+            workflow="sell",
+            verify_window=True,
+            robust_ocr=True,
+            use_split_row_fallback=True,
+        )
+
+        result = report.calibration_results[0]
+        self.assertTrue(report.success)
+        self.assertEqual(result.parse_source, "split_fallback")
+        self.assertEqual(result.parsed_values["order_quantity_value"], 15)
+        self.assertEqual(result.parsed_values["order_price_b_value"], 689_000)
+
+    def test_save_debug_candidates_writes_only_to_requested_export_path(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output_dir = Path(temp_dir) / "exports" / "diagnostics"
+            report = make_service(ocr=FakeOcrService({"buy.max_price": "18,900B"})).capture_targets(
+                ("buy.max_price",),
+                workflow="buy",
+                verify_window=True,
+                robust_ocr=True,
+                save_debug_candidates=True,
+                debug_candidates_output_dir=output_dir,
+            )
+
+            debug_path = Path(report.results[0].metadata["debug_candidates_path"])
+            self.assertTrue(debug_path.exists())
+            self.assertTrue(debug_path.is_relative_to(output_dir))
+            self.assertNotIn("assets", debug_path.parts)
+            self.assertEqual(report.calibration_results[0].candidates[0].raw_text, "18,900B")
 
     def test_normalize_window_moves_only_when_requested(self) -> None:
         provider = FakeWindowProvider(after=make_candidate(origin_y=30))

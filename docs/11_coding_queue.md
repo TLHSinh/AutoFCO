@@ -2,9 +2,9 @@
 
 ## 1. Current Milestone
 
-Current milestone: physical 1920x1080 OCR calibration with direct order-row parsing.
+Current milestone: controlled single-submission live BUY workflow.
 
-This milestone safely prepares fixed-coordinate OCR diagnostics by finding/verifying the manually opened FC Online game window, requiring the live game client to match the fixed `1920x1080` profile within tolerance, and capturing/cropping OCR regions only when explicitly requested. It does not scale coordinates, silently adapt coordinates, implement popup detection, click automation, keyboard automation, real BUY/SELL automation, production workflow execution, image edits, cropping into assets, asset generation, config/assets writes, action execution, or automatic game navigation.
+This milestone adds the first explicitly authorized real-click workflow for BUY only. It uses the existing physical fixed profile, window/DPI/focus/region/safety stack, fast-plus-fallback OCR, exact interactive arming, manual foreground handoff after arming, and a non-configurable one-confirmation guard. Default and dry-run modes remain non-action. SELL execution, keyboard price entry, automatic navigation, randomized timing, popup detection, asset/config edits, and forbidden process/network techniques remain out of scope.
 
 ## 2. Ticket Status Table
 
@@ -96,6 +96,9 @@ This milestone safely prepares fixed-coordinate OCR diagnostics by finding/verif
 | T-102C Calibrated Fixed Profile / Crop QA  | DONE    | User-calibrated OCR regions, disabled invalid click data, bbox/table review findings, profile validation, and stable crop QA reports are implemented without action execution. |
 | T-102F DPI-Safe Physical Fixed Profile     | DONE    | Physical 1920x1080 profile, DPI-awareness diagnostics, logical-to-physical validation, and fail-closed physical crop compatibility are implemented without changing logical normalization defaults. |
 | T-102G Physical OCR / Direct Row Parser    | DONE    | Corrected fixed metadata, strict BUY/SELL direct-row parsing, normalized price comparisons, diagnostic summaries, profile preprocessing, and native Tesseract checks are implemented without actions. |
+| T-102H Real OCR Robustness Calibration     | DONE    | Target-specific OCR candidate configs, parser scoring, split order-row fallback, debug candidate reports, and DPI physical-geometry diagnostics are implemented without actions. |
+| T-104A Controlled Real BUY Workflow        | DONE    | BUY-only state machine adds gated semantic clicks, two-tier OCR, one confirmation attempt, and verification-only post-submit outcomes. |
+| T-104A.1 Interactive Foreground Handoff    | DONE    | After arming, real BUY modes wait for the armed FC Online HWND to become manually foreground and stable before any verification or click. |
 
 ## 3. Completed Tickets
 
@@ -187,10 +190,13 @@ Completed foundation tickets:
 - `T-102C`
 - `T-102F`
 - `T-102G`
+- `T-102H`
+- `T-104A`
+- `T-104A.1`
 
 Current verification:
 
-- `git status`: T-102G physical OCR calibration/direct-row parser files modified, with unrelated prior working-tree changes preserved.
+- `git status`: T-104A files are added/modified while unrelated prior working-tree changes remain preserved.
 - `python scripts/check_template_assets.py`: passed; template readiness is READY.
 - `python scripts/check_ui_detection.py`: passed; diagnostics remain read-only with known ROI/search-budget review notes.
 - `python scripts/check_mock_readiness.py`: passed; mock completion readiness is READY.
@@ -202,21 +208,23 @@ Current verification:
 - `python scripts/check_fixed_coordinate_ocr.py`: passed; default mode prints fixed-coordinate guidance and does not capture, move, resize, click, type, or OCR.
 - `python scripts/check_fixed_coordinate_ocr.py --dry-run-info`: passed; supported fixed targets and stored click targets print without capture or input.
 - `python scripts/check_fixed_coordinate_ocr.py --validate-profile --fixed-profile configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json`: passed; all 32 profile findings are READY, direct-row mode is informational, and no click target is invalid.
-- `python scripts/run_tests.py`: passed; 978 tests ran successfully, including strict BUY/SELL row ordering, B/full-price normalization, quantity thresholds, diagnostic summaries, profile preprocessing, native Tesseract checks, CLI safety, DPI handling, and fake capture/OCR integration.
+- `python scripts/run_live_buy_workflow.py`: passed; safe guidance mode does not enumerate, capture, OCR, click, or type.
+- `python scripts/run_live_buy_workflow.py --dry-run-info`: passed; BUY-only smoke/execute and gate guidance prints without actions.
+- `python scripts/run_tests.py`: passed; 1040 tests ran successfully, including T-104A/T-104A.1 validated state transitions, foreground handoff, gate/coordinate/OCR/single-submit unit coverage, and composed fake-window/fake-OCR/fake-mouse integration coverage.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
-- Manual live OCR calibration was not run for automated verification; live capture remains explicit via `--live-capture`, and parsed values require user review before T-103.
+- No live click test was run during automated verification. Real clicks require `--enable-real-actions` plus exact interactive arming; BUY confirmation has separate allow/token gates.
 - Manual live normalization was not run for automated verification; move/resize remains explicit via `--normalize-window`.
-- PyInstaller executable build: not run for T-102; this ticket does not change packaging.
+- PyInstaller executable build: not run for T-104A; this ticket does not change packaging.
 
 ## 4. Next Recommended Tickets
 
 Recommended safe order:
 
-1. Review and approve the next milestone before any real automation integration.
-2. Implement the next safe spec or mock-first bridge only after confirming the manual favorite-page precondition, semantic region click source, OCR price/table reads, and safety gates remain explicit.
-3. Popup detection remains blocked until popup references are approved and a dedicated popup-scope ticket is requested.
-4. Continue only with a dedicated ticket request and mock-first plan.
+1. Manually run the T-104A click smoke test before considering a full BUY execution.
+2. Review smoke-test logs and confirm row/open/cancel targets, OCR, focus loss, and emergency stop behavior on the live environment.
+3. Run full execute mode only with explicit single-BUY authorization and a low-risk user-selected test case.
+4. Popup detection and SELL execution remain blocked until separately requested and calibrated.
 
 Do not begin popup detection or later vision/automation work without a dedicated ticket request and mock-first plan.
 

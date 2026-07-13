@@ -59,6 +59,8 @@ class DpiAwarenessTests(unittest.TestCase):
         self.assertEqual(result.geometry_space, "physical_pixels")
         self.assertEqual(result.effective_client_size, {"width": 1920, "height": 1080})
         self.assertEqual(result.effective_client_origin, {"x": 10, "y": 45})
+        self.assertEqual(result.estimated_physical_client_size, {"width": 1920, "height": 1080})
+        self.assertEqual(result.estimated_physical_client_origin, {"x": 10, "y": 45})
 
     def test_source_safety_uses_only_ordinary_dpi_apis(self) -> None:
         source = Path("src/fc_auto/window/dpi_awareness.py").read_text(encoding="utf-8")

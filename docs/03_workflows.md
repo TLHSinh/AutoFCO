@@ -259,7 +259,7 @@ Read the quantity column.
 If the last row price matches CurrentMaxPrice and quantity is less than 5, consider the buy order successful.
 Formal BUY success rule: price == CurrentMaxPrice and quantity < 5.
 The calibrated fixed-coordinate contract uses `favorite.player_rows_area`, `favorite.buy_open_button`, `buy.max_price`, `buy.price_input`, `buy.confirm_button`, `buy.cancel_button`, and `buy.order_table_last_row`. T-102G validates the corrected metadata. Dynamic table scanning remains disabled because the direct last-row crop is the current source of truth; no click or workflow is executed.
-T-102F interprets these calibrated coordinates as physical `1920x1080` game-client pixels. A logical `1280x720` geometry report at 150% Windows scale is diagnostic input only and must pass DPI-scale plus physical-capture compatibility checks before these crops are used. T-102G reads the direct BUY row as `price quantity`, compares normalized base prices, and previews `quantity < 5`; this remains diagnostic and does not enable workflow execution.
+T-102F interprets these calibrated coordinates as physical `1920x1080` game-client pixels. A logical `1280x720` geometry report at 150% Windows scale is diagnostic input only and must pass DPI-scale plus physical-capture compatibility checks before these crops are used. T-102G reads the direct BUY row as `price quantity`, compares normalized base prices, and previews `quantity < 5`; this remains diagnostic and does not enable workflow execution. T-102H may use parser-scored OCR candidates and split-row fallback for the same calibrated row, but this remains read-only diagnostic evidence and must not trigger submission or clicking.
 Optionally read the success popup.
 
 Success popup example:
@@ -282,7 +282,27 @@ If success cannot be verified:
 Log verification failure.
 Capture screenshot.
 Retry only if retry count is below limit and reset window is still active.
-Otherwise stop as failed. 7. Sell Workflow
+Otherwise stop as failed.
+
+6.10 Controlled Live BUY Execution (T-104A)
+
+The first real-action workflow is BUY-only and starts from the manually prepared favorite page. It uses `configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json`; workflow source contains semantic target IDs but no screen-coordinate constants. Immediately before every click, the app re-finds exactly one FC Online window, confirms the armed HWND, visibility, non-minimized state, foreground focus, physical client geometry, current client origin, target readiness, target/client bounds, and all ActionExecutor safety decisions.
+
+The explicit state sequence covers waiting/arming/window verification, player selection, initial BUY open and baseline read, initial cancel, reset monitoring, current max-price reads, no-reset cancel/reopen, reset detection, max-price selection, price-input verification, one submission attempt, favorite-page return, order-row verification, and terminal success/failure/stop states.
+
+Monitoring uses a two-tier OCR policy. The fast path uses one target-specific PSM 7 read with `none` preprocessing for `buy.max_price` and `buy.price_input`, and `scale_2x` for `buy.order_table_last_row`. Parser-scored robust preprocessing/config candidates run only after fast failure. The final direct-row retry may use the calibrated split-row fallback. B-suffix and full-numeric prices compare by normalized base value.
+
+The game must auto-fill `buy.price_input` after `buy.max_price_click`. The workflow never types a price. Empty, malformed, zero, or mismatched input aborts before confirmation. The input is read again immediately before submission.
+
+Non-submit real clicks require `--enable-real-actions` and exact interactive arming. `buy.confirm_button` additionally requires `--allow-submit-buy`, token `CONFIRM_SINGLE_BUY`, and exact console text `ARM SINGLE BUY`. Submission intent is persisted before the click. The hard guard permits at most one confirmation request per run and is not configurable. Any exception after intent or confirmation enters a post-submit/verification-only terminal path and cannot submit again.
+
+After interactive arming and the configured start window, the workflow enters `WAITING_FOR_GAME_FOREGROUND`. The user must manually switch to FC Online. The app polls only the already armed FC Online HWND until it is foreground, visible, not minimized, identity-matched, geometry-valid, and stable for the configured duration. It does not raise/focus the window, simulate Alt+Tab, click, type, or weaken FocusGuard. Timeout, HWND change, hidden/minimized state, or geometry drift aborts before any click.
+
+Success requires the direct last row price to equal `CurrentMaxPrice` and quantity to be strictly below `success_quantity_less_than` (default `5`). A valid mismatch is `VERIFICATION_FAILED`; unreadable or unestablished post-submit state is `SUBMITTED_NOT_VERIFIED`. Neither result can return to submission.
+
+The click smoke test is narrower: select the configured row, open BUY, read `buy.max_price`, cancel, and stop. It never clicks `buy.max_price_click` or `buy.confirm_button`.
+
+7. Sell Workflow
 7.1 Goal
 
 Detect when the minimum price changes.
@@ -391,7 +411,7 @@ Read the quantity column.
 If the first row price matches CurrentMinPrice and quantity is less than 3, consider the sell order successful.
 Formal SELL success rule: price == CurrentMinPrice and quantity < 3.
 The calibrated fixed-coordinate contract uses `favorite.player_rows_area`, `favorite.sell_open_button`, `sell.min_price`, `sell.price_input`, `sell.confirm_button`, `sell.cancel_button`, and `sell.order_table_first_row`. T-102G corrects `sell.price_input_focus` to `y=640`; all listed metadata now validates. Dynamic table scanning remains disabled because the direct first-row crop is the current source of truth.
-T-102F interprets these calibrated coordinates as physical `1920x1080` game-client pixels. T-102G reads the direct SELL row as `quantity price`, compares normalized base prices, and previews `quantity < 3`. DPI validation and success previews remain read-only prerequisites and do not enable workflow execution.
+T-102F interprets these calibrated coordinates as physical `1920x1080` game-client pixels. T-102G reads the direct SELL row as `quantity price`, compares normalized base prices, and previews `quantity < 3`. DPI validation and success previews remain read-only prerequisites and do not enable workflow execution. T-102H may use parser-scored OCR candidates and split-row fallback for the same calibrated row, but this remains read-only diagnostic evidence and must not trigger submission or clicking.
 Optionally read the success popup.
 
 Success popup example:

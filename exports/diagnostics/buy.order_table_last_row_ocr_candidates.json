@@ -1,0 +1,137 @@
+{
+  "candidates": [
+    {
+      "cleaned_text": "25,100B 499",
+      "confidence": 0.93,
+      "crop_path": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AUTO\\exports\\captures\\20260712T142319221297Z_fixed-coordinate-ocr_buy.order_table_last_row.png",
+      "metadata": {
+        "engine_name": "tesseract",
+        "tesseract_config": {
+          "config_id": "buy_direct_order_row_psm7",
+          "description": "buy_direct_order_row with Tesseract PSM 7.",
+          "expected_type": "buy_direct_order_row",
+          "psm": 7,
+          "tesseract_config": "--psm 7 -c tessedit_char_whitelist=0123456789,B"
+        }
+      },
+      "parse_source": "direct",
+      "parse_status": "parsed",
+      "parsed_type": "buy_direct_order_row",
+      "parsed_values": {
+        "order_price_b_value": 25100,
+        "order_price_base_value": 25100000000000,
+        "order_price_raw": "25,100B",
+        "order_quantity_raw": "499",
+        "order_quantity_value": 499,
+        "order_row_valid": true
+      },
+      "preprocess_mode": "contrast_enhance",
+      "raw_text": "25,100B 499",
+      "score": 15919,
+      "target_id": "buy.order_table_last_row",
+      "tesseract_config_id": "buy_direct_order_row_psm7",
+      "warnings": []
+    },
+    {
+      "cleaned_text": "25,100B 499",
+      "confidence": 0.93,
+      "crop_path": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AUTO\\exports\\captures\\20260712T142319221297Z_fixed-coordinate-ocr_buy.order_table_last_row.png",
+      "metadata": {
+        "engine_name": "tesseract",
+        "tesseract_config": {
+          "config_id": "buy_direct_order_row_psm6",
+          "description": "buy_direct_order_row with Tesseract PSM 6.",
+          "expected_type": "buy_direct_order_row",
+          "psm": 6,
+          "tesseract_config": "--psm 6 -c tessedit_char_whitelist=0123456789,B"
+        }
+      },
+      "parse_source": "direct",
+      "parse_status": "parsed",
+      "parsed_type": "buy_direct_order_row",
+      "parsed_values": {
+        "order_price_b_value": 25100,
+        "order_price_base_value": 25100000000000,
+        "order_price_raw": "25,100B",
+        "order_quantity_raw": "499",
+        "order_quantity_value": 499,
+        "order_row_valid": true
+      },
+      "preprocess_mode": "contrast_enhance",
+      "raw_text": "25,100B 499",
+      "score": 15919,
+      "target_id": "buy.order_table_last_row",
+      "tesseract_config_id": "buy_direct_order_row_psm6",
+      "warnings": []
+    },
+    {
+      "cleaned_text": "95100B",
+      "confidence": 0.0,
+      "crop_path": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AUTO\\exports\\captures\\20260712T142319221297Z_fixed-coordinate-ocr_buy.order_table_last_row.png",
+      "metadata": {
+        "engine_name": "tesseract",
+        "tesseract_config": {
+          "config_id": "buy_direct_order_row_psm8",
+          "description": "buy_direct_order_row with Tesseract PSM 8.",
+          "expected_type": "buy_direct_order_row",
+          "psm": 8,
+          "tesseract_config": "--psm 8 -c tessedit_char_whitelist=0123456789,B"
+        }
+      },
+      "parse_source": "not_parsed",
+      "parse_status": "invalid",
+      "parsed_type": "buy_direct_order_row",
+      "parsed_values": {
+        "order_price_b_value": null,
+        "order_price_base_value": null,
+        "order_price_raw": null,
+        "order_quantity_raw": null,
+        "order_quantity_value": null,
+        "order_row_valid": false
+      },
+      "preprocess_mode": "contrast_enhance",
+      "raw_text": "95100B",
+      "score": -56,
+      "target_id": "buy.order_table_last_row",
+      "tesseract_config_id": "buy_direct_order_row_psm8",
+      "warnings": [
+        "Direct order-row OCR text must contain price then quantity."
+      ]
+    },
+    {
+      "cleaned_text": "95100B",
+      "confidence": 0.0,
+      "crop_path": "C:\\Users\\ASUS\\OneDrive\\Desktop\\AUTO\\exports\\captures\\20260712T142319221297Z_fixed-coordinate-ocr_buy.order_table_last_row.png",
+      "metadata": {
+        "engine_name": "tesseract",
+        "tesseract_config": {
+          "config_id": "buy_direct_order_row_psm13",
+          "description": "buy_direct_order_row with Tesseract PSM 13.",
+          "expected_type": "buy_direct_order_row",
+          "psm": 13,
+          "tesseract_config": "--psm 13 -c tessedit_char_whitelist=0123456789,B"
+        }
+      },
+      "parse_source": "not_parsed",
+      "parse_status": "invalid",
+      "parsed_type": "buy_direct_order_row",
+      "parsed_values": {
+        "order_price_b_value": null,
+        "order_price_base_value": null,
+        "order_price_raw": null,
+        "order_quantity_raw": null,
+        "order_quantity_value": null,
+        "order_row_valid": false
+      },
+      "preprocess_mode": "contrast_enhance",
+      "raw_text": "95100B",
+      "score": -56,
+      "target_id": "buy.order_table_last_row",
+      "tesseract_config_id": "buy_direct_order_row_psm13",
+      "warnings": [
+        "Direct order-row OCR text must contain price then quantity."
+      ]
+    }
+  ],
+  "target_id": "buy.order_table_last_row"
+}

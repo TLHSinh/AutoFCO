@@ -15,6 +15,7 @@ from fc_auto.window.fixed_coordinate_profile import WindowNormalizationProfile
 from fc_auto.window.game_window import GameWindowSearchQuery
 from fc_auto.window.game_window_finder import GameWindowFinder
 from fc_auto.window.window_normalizer import WindowNormalizer
+from fc_auto.window.dpi_awareness import DpiAwarenessService
 
 
 DEFAULT_TITLE = "FC ONLINE"
@@ -34,6 +35,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--desired-window-top", type=int, default=0, help="Desired outer window top position.")
     parser.add_argument("--tolerance-px", type=int, default=5, help="Allowed client-size verification tolerance.")
     parser.add_argument("--output-json", help="Optional path for writing diagnostic JSON.")
+    parser.add_argument("--dpi-info", action="store_true", help="Request DPI awareness and print DPI geometry diagnostics.")
     args = parser.parse_args(argv)
 
     print("Game Window Diagnostic")
@@ -55,6 +57,12 @@ def main(argv: list[str] | None = None) -> int:
 
     output: dict[str, object] = {}
     query = GameWindowSearchQuery(title_contains=(args.title_contains,), include_hidden=args.include_hidden)
+    dpi_service = DpiAwarenessService() if args.dpi_info else None
+    if dpi_service is not None:
+        awareness = dpi_service.request_process_awareness()
+        output["dpi_awareness"] = awareness.to_dict()
+        print(f"\nDPI awareness: {'enabled' if awareness.enabled else 'not enabled'} via {awareness.method}")
+        print(awareness.message)
 
     if args.normalize_window:
         profile = WindowNormalizationProfile(
@@ -73,6 +81,10 @@ def main(argv: list[str] | None = None) -> int:
         result = WindowNormalizer().normalize(query, profile)
         output["normalization_result"] = result.to_dict()
         _print_normalization_result(result)
+        if dpi_service is not None and result.after is not None:
+            diagnostics = _inspect_dpi(dpi_service, result.after.candidate, args.tolerance_px)
+            output["dpi_info"] = diagnostics.to_dict()
+            _print_dpi_info(diagnostics)
 
         if args.output_json:
             _write_output_json(args.output_json, output)
@@ -84,11 +96,17 @@ def main(argv: list[str] | None = None) -> int:
         windows = finder.list_windows(include_hidden=args.include_hidden)
         output["windows"] = [window.to_dict() for window in windows]
         _print_windows(windows)
+        if dpi_service is not None:
+            output["windows_dpi"] = [_inspect_dpi(dpi_service, window, args.tolerance_px).to_dict() for window in windows]
 
     if args.find_window:
         result = finder.find(query)
         output["search_result"] = result.to_dict()
         _print_search_result(result)
+        if dpi_service is not None and result.selected is not None:
+            diagnostics = _inspect_dpi(dpi_service, result.selected, args.tolerance_px)
+            output["dpi_info"] = diagnostics.to_dict()
+            _print_dpi_info(diagnostics)
 
     if args.output_json:
         _write_output_json(args.output_json, output)
@@ -151,6 +169,35 @@ def _print_normalization_result(result) -> None:  # type: ignore[no-untyped-def]
     print(f"\nStatus: {result.status.upper()}")
     print(f"Ready: {str(result.ready).lower()}")
     print(result.message)
+
+
+def _inspect_dpi(service, candidate, tolerance_px: int):  # type: ignore[no-untyped-def]
+    return service.inspect_window(
+        hwnd=candidate.hwnd,
+        client_width=candidate.client_bounds.width,
+        client_height=candidate.client_bounds.height,
+        origin_x=candidate.client_bounds.origin_x,
+        origin_y=candidate.client_bounds.origin_y,
+        coordinate_mode="physical",
+        expected_width=1920,
+        expected_height=1080,
+        tolerance_px=tolerance_px,
+        physical_capture_compatible=False,
+    )
+
+
+def _print_dpi_info(diagnostics) -> None:  # type: ignore[no-untyped-def]
+    print("\nDPI Diagnostics:")
+    print(f"  hwnd_dpi: {diagnostics.hwnd_dpi}")
+    print(f"  dpi_scale: {diagnostics.dpi_scale}")
+    print(f"  coordinate_mode: {diagnostics.coordinate_mode}")
+    print(f"  raw_client_size: {diagnostics.raw_client_size}")
+    print(f"  estimated_physical_client_size: {diagnostics.estimated_physical_client_size}")
+    print(f"  geometry_space: {diagnostics.geometry_space}")
+    print(f"  dpi_virtualized: {str(diagnostics.dpi_virtualized).lower()}")
+    print(f"  profile_size_matches: {str(diagnostics.profile_size_matches).lower()}")
+    if diagnostics.warning:
+        print(f"  warning: {diagnostics.warning}")
 
 
 def _print_snapshot(snapshot) -> None:  # type: ignore[no-untyped-def]

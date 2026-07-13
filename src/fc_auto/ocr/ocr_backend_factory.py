@@ -173,10 +173,10 @@ class OcrBackendFactory:
             return self._tesseract_status()
         return self._auto_status()
 
-    def create_service(self, engine: str) -> OcrBackendBuildResult:
+    def create_service(self, engine: str, *, tesseract_config: str | None = None) -> OcrBackendBuildResult:
         clean_engine = _normalize_backend(engine)
         if clean_engine == "auto":
-            return self._create_auto_service()
+            return self._create_auto_service(tesseract_config=tesseract_config)
 
         status = self.status(clean_engine)
         if not status.available:
@@ -195,7 +195,7 @@ class OcrBackendFactory:
                 ocr_service=None,
                 status=status,
             )
-        engine_instance = self._create_engine(clean_engine)
+        engine_instance = self._create_engine(clean_engine, tesseract_config=tesseract_config)
         return OcrBackendBuildResult(
             requested_engine=clean_engine,
             selected_engine=clean_engine,
@@ -204,14 +204,14 @@ class OcrBackendFactory:
             status=status,
         )
 
-    def _create_auto_service(self) -> OcrBackendBuildResult:
+    def _create_auto_service(self, *, tesseract_config: str | None = None) -> OcrBackendBuildResult:
         for candidate in self._auto_order:
             if candidate in {"none", "auto"}:
                 continue
             candidate_status = self.status(candidate)
             if not candidate_status.available:
                 continue
-            engine_instance = self._create_engine(candidate)
+            engine_instance = self._create_engine(candidate, tesseract_config=tesseract_config)
             status = OcrBackendStatus(
                 engine="auto",
                 available=True,
@@ -242,7 +242,7 @@ class OcrBackendFactory:
             status=status,
         )
 
-    def _create_engine(self, engine: str) -> OcrEngine:
+    def _create_engine(self, engine: str, *, tesseract_config: str | None = None) -> OcrEngine:
         clean_engine = _normalize_backend(engine)
         if clean_engine == "fake":
             return FakeOcrEngine(text_by_region=self._fake_text_by_region)
@@ -257,8 +257,11 @@ class OcrBackendFactory:
                 return self._tesseract_engine_factory()
             from fc_auto.ocr.tesseract_engine import TesseractEngine
             if self._tesseract_cmd is not None:
-                return TesseractEngine(backend_factory=lambda: _configured_pytesseract(self._tesseract_cmd or ""))
-            return TesseractEngine()
+                return TesseractEngine(
+                    backend_factory=lambda: _configured_pytesseract(self._tesseract_cmd or ""),
+                    config=tesseract_config or "",
+                )
+            return TesseractEngine(config=tesseract_config or "")
         raise OcrBackendFactoryError(f"Backend {clean_engine!r} cannot create an OCR service.")
 
     def _real_status(self, engine: str, *, module_name: str) -> OcrBackendStatus:

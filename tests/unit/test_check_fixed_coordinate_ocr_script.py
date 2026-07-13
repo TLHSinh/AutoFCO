@@ -276,6 +276,39 @@ class CheckFixedCoordinateOcrScriptTests(unittest.TestCase):
         self.assertIn("Parsed calibration values", output.getvalue())
         self.assertIn("diagnostic_only", output.getvalue())
 
+    def test_robust_ocr_flags_are_forwarded_to_service(self) -> None:
+        script = load_script()
+        script.FixedCoordinateOcrService = FakeFixedCoordinateOcrService
+        output = StringIO()
+
+        with redirect_stdout(output):
+            exit_code = script.main([
+                "--ocr-calibration",
+                "--live-capture",
+                "--verify-window",
+                "--workflow",
+                "buy",
+                "--engine",
+                "fake",
+                "--robust-ocr",
+                "--compare-ocr-configs",
+                "--use-split-row-fallback",
+                "--save-debug-candidates",
+                "--max-candidates-per-target",
+                "3",
+            ])
+
+        self.assertEqual(exit_code, 0)
+        call = FakeFixedCoordinateOcrService.instances[0].calls[0]
+        self.assertTrue(call["robust_ocr"])
+        self.assertTrue(call["compare_ocr_configs"])
+        self.assertTrue(call["use_split_row_fallback"])
+        self.assertTrue(call["save_debug_candidates"])
+        self.assertEqual(call["max_candidates_per_target"], 3)
+        text = output.getvalue()
+        self.assertIn("Robust OCR: yes", text)
+        self.assertIn("Split row fallback: yes", text)
+
     def test_ocr_calibration_requires_verify_window(self) -> None:
         script = load_script()
         script.FixedCoordinateOcrService = ExplodingFixedCoordinateOcrService

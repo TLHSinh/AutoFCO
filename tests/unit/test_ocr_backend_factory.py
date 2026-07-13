@@ -99,6 +99,24 @@ class OcrBackendFactoryTests(unittest.TestCase):
         self.assertTrue(build.available)
         self.assertEqual(build.status.metadata["tesseract_cmd"], "C:/Tesseract/tesseract.exe")
 
+    def test_tesseract_candidate_config_is_applied_lazily(self) -> None:
+        factory = OcrBackendFactory(
+            module_checker=lambda name: name == "pytesseract",
+            tesseract_executable_checker=lambda command: True,
+        )
+
+        build = factory.create_service(
+            "tesseract",
+            tesseract_config="--psm 7 -c tessedit_char_whitelist=0123456789,B",
+        )
+
+        self.assertTrue(build.available)
+        self.assertIsNotNone(build.ocr_service)
+        self.assertEqual(
+            build.ocr_service.primary_engine.config,  # type: ignore[union-attr]
+            "--psm 7 -c tessedit_char_whitelist=0123456789,B",
+        )
+
     def test_auto_selects_available_mocked_real_backend(self) -> None:
         factory = OcrBackendFactory(
             module_checker=lambda name: name == "paddleocr",
