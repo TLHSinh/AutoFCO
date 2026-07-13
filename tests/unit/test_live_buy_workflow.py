@@ -15,6 +15,10 @@ from fc_auto.window.dpi_awareness import DpiAwarenessService
 from fc_auto.window.fixed_coordinate_profile import FixedCoordinateProfile
 from fc_auto.window.game_window import GameClientBounds, GameWindowCandidate, GameWindowRect
 from fc_auto.workflow.buy_state_verifier import BuyStateVerifier
+from fc_auto.workflow.buy_price_read_journal import (
+    BuyPriceReadJournal,
+    resolve_price_read_log_path,
+)
 from fc_auto.workflow.live_buy_models import (
     BuySubmissionGuard,
     LiveBuyConfig,
@@ -253,6 +257,8 @@ def build_workflow(
     foreground_timeout_ms: int = 1000,
     foreground_poll_ms: int = 20,
     foreground_stable_ms: int = 20,
+    price_journal: BuyPriceReadJournal | None = None,
+    ocr_retry_limit: int = 1,
 ):
     profile = FixedCoordinateProfile.load_from_path(PROFILE_PATH)
     window_provider = provider or MutableWindowProvider([candidate()])
@@ -302,7 +308,7 @@ def build_workflow(
             foreground_stable_ms=foreground_stable_ms,
         ),
         success_quantity_less_than=threshold,
-        ocr_retry_limit=1,
+        ocr_retry_limit=ocr_retry_limit,
         enable_real_actions=real_actions,
         allow_submit_buy=real_actions and mode == "execute",
         confirm_submit_token=(
@@ -320,6 +326,7 @@ def build_workflow(
         monotonic=clock.monotonic,
         sleeper=clock.sleep,
         run_id="run-1",
+        price_journal=price_journal,
     )
     return workflow, mouse_backend, window_provider
 
@@ -332,6 +339,9 @@ class LiveBuyModelsTests(unittest.TestCase):
             "WAITING_FOR_GAME_FOREGROUND",
         )
         self.assertEqual(LiveBuyState.GAME_FOREGROUND_ACQUIRED.value, "GAME_FOREGROUND_ACQUIRED")
+        self.assertEqual(LiveBuyState.WAITING_FOR_PLAYER_SELECTION.value, "WAITING_FOR_PLAYER_SELECTION")
+        self.assertEqual(LiveBuyState.WAITING_FOR_BUY_WINDOW.value, "WAITING_FOR_BUY_WINDOW")
+        self.assertEqual(LiveBuyState.MONITOR_TEST_COMPLETED.value, "MONITOR_TEST_COMPLETED")
         self.assertEqual(LiveBuyState.SUBMITTED_NOT_VERIFIED.value, "SUBMITTED_NOT_VERIFIED")
         self.assertEqual(LiveBuyState.STOPPED.value, "STOPPED")
 
@@ -365,6 +375,25 @@ class LiveBuyModelsTests(unittest.TestCase):
             LiveBuyTiming(foreground_poll_ms=50, foreground_stable_ms=40)
         with self.assertRaisesRegex(LiveBuyWorkflowError, "foreground_stable_ms"):
             LiveBuyTiming(foreground_acquire_timeout_ms=50, foreground_poll_ms=20, foreground_stable_ms=60)
+
+    def test_conservative_live_buy_timing_defaults(self) -> None:
+        timing = LiveBuyTiming()
+        self.assertEqual(timing.after_row_select_ms, 1000)
+        self.assertEqual(timing.after_open_click_ms, 700)
+        self.assertEqual(timing.buy_window_open_timeout_ms, 4000)
+        self.assertEqual(timing.ocr_retry_delay_ms, 150)
+
+    def test_monitor_test_submit_permission_is_always_false(self) -> None:
+        config = LiveBuyConfig(
+            mode="monitor-test",
+            favorite_row_index=3,
+            schedule=LiveBuySchedule(start_now=True),
+            enable_real_actions=True,
+            allow_submit_buy=True,
+            confirm_submit_token="CONFIRM_SINGLE_BUY",
+            interactive_arm_confirmed=True,
+        )
+        self.assertFalse(config.submit_permission)
 
     def test_submission_guard_is_stable_and_single_use(self) -> None:
         guard = BuySubmissionGuard("run", True)
@@ -525,6 +554,190 @@ class LiveBuyWorkflowTests(unittest.TestCase):
         self.assertNotIn("buy.max_price_click", click_order)
         self.assertNotIn("buy.confirm_button", click_order)
         self.assertEqual(len(mouse.clicks), 3)
+
+    def test_monitor_test_detects_reset_without_submission_clicks(self) -> None:
+        reader = SequenceOcrReader(
+            [
+                price("18,900B", 18_900_000_000_000),
+                price("18,900B", 18_900_000_000_000),
+                price("18,900B", 18_900_000_000_000),
+                price("19,800B", 19_800_000_000_000),
+            ],
+            input_prices=[],
+            order_rows=[],
+        )
+        workflow, _, _ = build_workflow(reader, mode="monitor-test", max_iterations=5)
+        result = workflow.run()
+        click_order = [
+            event.target_id for event in result.events if event.event_type == "CLICK_EXECUTED"
+        ]
+        self.assertEqual(
+            click_order,
+            [
+                "favorite.player_row_03",
+                "favorite.buy_open_button",
+                "buy.cancel_button",
+                "favorite.buy_open_button",
+                "buy.cancel_button",
+                "favorite.buy_open_button",
+                "buy.cancel_button",
+                "favorite.buy_open_button",
+            ],
+        )
+        self.assertIn("RESET_DETECTED", [event.event_type for event in result.events])
+        self.assertNotIn("buy.max_price_click", click_order)
+        self.assertNotIn("buy.confirm_button", click_order)
+        self.assertFalse(result.submission_guard.submission_attempted)
+        self.assertEqual(result.submission_guard.confirmation_click_count, 0)
+
+    def test_monitor_test_max_iterations_stops_without_submission(self) -> None:
+        reader = SequenceOcrReader(
+            [
+                price("18,900B", 18_900_000_000_000),
+                price("18,900B", 18_900_000_000_000),
+                price("18,900B", 18_900_000_000_000),
+            ],
+            input_prices=[],
+            order_rows=[],
+        )
+        workflow, _, _ = build_workflow(reader, mode="monitor-test", max_iterations=2)
+        result = workflow.run()
+        self.assertEqual(result.stop_reason, "max_iterations")
+        self.assertFalse(result.submission_guard.submission_attempted)
+        self.assertEqual(result.submission_guard.confirmation_click_count, 0)
+
+    def test_player_selection_settles_before_buy_open_click(self) -> None:
+        reader = SequenceOcrReader(
+            [price("18,900B", 18_900_000_000_000)],
+            input_prices=[],
+            order_rows=[],
+        )
+        workflow, _, _ = build_workflow(reader, mode="click-smoke-test")
+        result = workflow.run()
+        event_types = [event.event_type for event in result.events]
+        buy_open_request_index = next(
+            index
+            for index, event in enumerate(result.events)
+            if event.event_type == "CLICK_REQUESTED" and event.target_id == "favorite.buy_open_button"
+        )
+        self.assertLess(event_types.index("PLAYER_SELECTION_SETTLED"), buy_open_request_index)
+        click_order = [
+            event.target_id for event in result.events if event.event_type == "CLICK_EXECUTED"
+        ]
+        self.assertEqual(click_order[0], "favorite.player_row_03")
+        self.assertEqual(click_order[1], "favorite.buy_open_button")
+
+    def test_buy_window_readiness_uses_fresh_retries(self) -> None:
+        reader = SequenceOcrReader(
+            [None, price("18,900B", 18_900_000_000_000)],  # type: ignore[list-item]
+            input_prices=[],
+            order_rows=[],
+        )
+        workflow, _, _ = build_workflow(reader, mode="click-smoke-test", ocr_retry_limit=2)
+        result = workflow.run()
+        self.assertTrue(result.success)
+        self.assertEqual(reader.calls[0]["preprocess"], "none")
+        self.assertEqual(reader.calls[1]["preprocess"], "grayscale")
+        self.assertTrue(any(event.event_type == "BUY_WINDOW_NOT_READY" for event in result.events))
+        timestamps = [
+            event.metadata.get("fresh_capture_timestamp")
+            for event in result.events
+            if event.event_type in {"BUY_WINDOW_NOT_READY", "BUY_WINDOW_READY"}
+        ]
+        self.assertEqual(len(timestamps), 2)
+        self.assertNotEqual(timestamps[0], timestamps[1])
+
+    def test_price_read_journal_numbers_reads_and_writes_summary(self) -> None:
+        log_path = Path("exports/logs/unit_buy_monitor_price_reads.log")
+        actual_path: Path | None = None
+        try:
+            clock = VirtualClock()
+            journal = BuyPriceReadJournal(
+                run_id="journal-run",
+                mode="monitor-test",
+                favorite_row="favorite.player_row_03",
+                workflow_started_at=clock.now(),
+                clock=clock.now,
+                monotonic=clock.monotonic,
+                log_path=log_path,
+                include_failed_price_reads=True,
+            )
+            actual_path = journal.actual_log_path
+            reader = SequenceOcrReader(
+                [
+                    price("18,900B", 18_900_000_000_000),
+                    None,  # type: ignore[list-item]
+                    price("18,900B", 18_900_000_000_000),
+                    price("19,800B", 19_800_000_000_000),
+                ],
+                input_prices=[],
+                order_rows=[],
+            )
+            workflow, _, _ = build_workflow(
+                reader,
+                mode="monitor-test",
+                max_iterations=3,
+                price_journal=journal,
+                ocr_retry_limit=2,
+            )
+            workflow.clock = clock.now
+            workflow.monotonic = clock.monotonic
+            workflow.sleeper = clock.sleep
+            result = workflow.run()
+            records = [record.to_dict() for record in journal.records]
+            baseline = records[0]
+            reads = [record for record in records if record["record_type"] == "CURRENT_MAX_PRICE"]
+            failed = [record for record in records if record["record_type"] == "OCR_ATTEMPT_FAILED"]
+            self.assertEqual(baseline["record_type"], "BASELINE")
+            self.assertEqual(reads[0]["read_sequence"], 1)
+            self.assertEqual(reads[1]["read_sequence"], 2)
+            self.assertEqual(len(failed), 1)
+            self.assertEqual(reads[0]["comparison_result"], "NO_RESET")
+            self.assertEqual(reads[1]["comparison_result"], "RESET_DETECTED")
+            self.assertEqual(reads[1]["last_base_value"], 18_900_000_000_000)
+            self.assertIn("+00:00", reads[1]["timestamp"])
+            self.assertEqual(journal.summary.total_current_price_reads, 2)
+            self.assertFalse(journal.summary.submission_attempted)
+            self.assertEqual(journal.summary.confirmation_click_count, 0)
+            text = journal.actual_log_path.read_text(encoding="utf-8")
+            self.assertIn("BASELINE", text)
+            self.assertIn("READ #1", text)
+            self.assertIn("SUMMARY", text)
+            self.assertFalse(result.submission_guard.submission_attempted)
+        finally:
+            if actual_path is not None and actual_path.exists():
+                actual_path.unlink()
+
+    def test_price_read_log_path_rejects_protected_directories(self) -> None:
+        with self.assertRaisesRegex(LiveBuyWorkflowError, "protected"):
+            resolve_price_read_log_path(Path("assets/buy_monitor.log"), run_id="run")
+
+    def test_price_read_console_output_is_concise(self) -> None:
+        clock = VirtualClock()
+        lines: list[str] = []
+        journal = BuyPriceReadJournal(
+            run_id="console-run",
+            mode="monitor-test",
+            favorite_row="favorite.player_row_03",
+            workflow_started_at=clock.now(),
+            clock=clock.now,
+            monotonic=clock.monotonic,
+            console_output=lines.append,
+        )
+        journal.record_baseline(price("18,900B", 18_900_000_000_000))
+        journal.record_current(
+            value=price("18,900B", 18_900_000_000_000),
+            last_value=price("18,900B", 18_900_000_000_000),
+            iteration=1,
+            elapsed_monitor_ms=100,
+            comparison_result="NO_RESET",
+            fresh_capture_timestamp=clock.now().isoformat(),
+            submission_attempted=False,
+            confirmation_click_count=0,
+        )
+        self.assertEqual(lines[0], "[13:59:00.000] BASELINE - LastMaxPrice=18,900B")
+        self.assertEqual(lines[1], "[13:59:00.000] READ #1 - CurrentMaxPrice=18,900B - NO_RESET")
+        self.assertNotIn("metadata", "\n".join(lines))
 
     def test_console_foreground_initially_does_not_abort_and_waits_for_game(self) -> None:
         reader = SequenceOcrReader(

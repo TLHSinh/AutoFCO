@@ -6,6 +6,7 @@ import json
 import logging
 from pathlib import Path
 import sys
+import time as time_module
 from typing import Callable, Sequence
 from uuid import uuid4
 
@@ -29,6 +30,7 @@ from fc_auto.window.dpi_awareness import DpiAwarenessService
 from fc_auto.window.fixed_coordinate_profile import FixedCoordinateProfile
 from fc_auto.window.window_provider import WindowsWindowProvider
 from fc_auto.workflow.buy_state_verifier import BuyStateVerifier, FixedRegionTemplateReadiness
+from fc_auto.workflow.buy_price_read_journal import BuyPriceReadJournal
 from fc_auto.workflow.live_buy_models import (
     LiveBuyConfig,
     LiveBuyMode,
@@ -71,20 +73,23 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--ocr-retry-limit", type=int, default=3)
     parser.add_argument("--output-json", type=Path)
     parser.add_argument("--log-file", type=Path)
-    parser.add_argument("--after-row-select-ms", type=int, default=100)
-    parser.add_argument("--buy-window-open-timeout-ms", type=int, default=1500)
-    parser.add_argument("--after-open-click-ms", type=int, default=100)
+    parser.add_argument("--after-row-select-ms", type=int, default=1000)
+    parser.add_argument("--buy-window-open-timeout-ms", type=int, default=4000)
+    parser.add_argument("--after-open-click-ms", type=int, default=700)
     parser.add_argument("--after-cancel-click-ms", type=int, default=60)
     parser.add_argument("--after-max-price-click-ms", type=int, default=60)
     parser.add_argument("--after-confirm-click-ms", type=int, default=150)
     parser.add_argument("--favorite-page-timeout-ms", type=int, default=2000)
-    parser.add_argument("--ocr-retry-delay-ms", type=int, default=25)
-    parser.add_argument("--loop-delay-ms", type=int, default=20)
-    parser.add_argument("--max-monitor-seconds", type=int, default=240)
-    parser.add_argument("--max-iterations", type=int, default=1000)
+    parser.add_argument("--ocr-retry-delay-ms", type=int, default=150)
+    parser.add_argument("--loop-delay-ms", type=int)
+    parser.add_argument("--max-monitor-seconds", type=int)
+    parser.add_argument("--max-iterations", type=int)
     parser.add_argument("--foreground-acquire-timeout-ms", type=int, default=10000)
     parser.add_argument("--foreground-poll-ms", type=int, default=100)
     parser.add_argument("--foreground-stable-ms", type=int, default=300)
+    parser.add_argument("--price-read-log-file", type=Path)
+    parser.add_argument("--include-failed-price-reads", action="store_true")
+    parser.add_argument("--price-read-console", action="store_true")
     return parser
 
 
@@ -100,12 +105,23 @@ def main(
         _print_guidance(output, dry_run_info=args.dry_run_info)
         return 0
     if not args.verify_window:
-        output("NOT_READY: --verify-window is required for click-smoke-test and execute modes.")
+        output("NOT_READY: --verify-window is required for click-smoke-test, monitor-test, and execute modes.")
+        return 2
+    if args.mode == LiveBuyMode.MONITOR_TEST.value and not args.enable_real_actions:
+        output("NOT_READY: monitor-test requires --enable-real-actions plus exact interactive arming.")
+        return 2
+    if args.mode == LiveBuyMode.MONITOR_TEST.value and (args.allow_submit_buy or args.confirm_submit_token):
+        output("NOT_READY: monitor-test is non-submit only; submit flags are rejected fail-closed.")
         return 2
 
     arm_confirmed = False
     if args.enable_real_actions:
-        expected = "ARM CLICK SMOKE TEST" if args.mode == LiveBuyMode.CLICK_SMOKE_TEST.value else "ARM SINGLE BUY"
+        if args.mode == LiveBuyMode.CLICK_SMOKE_TEST.value:
+            expected = "ARM CLICK SMOKE TEST"
+        elif args.mode == LiveBuyMode.MONITOR_TEST.value:
+            expected = "ARM BUY MONITOR TEST"
+        else:
+            expected = "ARM SINGLE BUY"
         entered = input_func(f"Type exactly '{expected}' to arm real clicks: ")
         if entered != expected:
             output("NOT_READY: interactive arm text did not match; no real clicks were enabled.")
@@ -122,6 +138,9 @@ def main(
         if args.output_json is not None:
             _write_json(args.output_json, result.to_dict())
             output(f"Output JSON: {args.output_json}")
+        journal = getattr(workflow, "price_journal", None)
+        if journal is not None and journal.actual_log_path is not None:
+            output(f"Price read journal: {journal.actual_log_path}")
         output(
             f"Status: {result.final_state.value}; success={str(result.success).lower()}; "
             f"confirm_click_count={result.submission_guard.confirmation_click_count}"
@@ -141,6 +160,17 @@ def _build_workflow(
     arm_confirmed: bool,
     run_id: str,
 ) -> tuple[LiveBuyWorkflow, StructuredLogger | None]:
+    loop_delay_ms = args.loop_delay_ms
+    max_monitor_seconds = args.max_monitor_seconds
+    max_iterations = args.max_iterations
+    if args.mode == LiveBuyMode.MONITOR_TEST.value:
+        loop_delay_ms = 100 if loop_delay_ms is None else loop_delay_ms
+        max_monitor_seconds = 30 if max_monitor_seconds is None else max_monitor_seconds
+        max_iterations = 5 if max_iterations is None else max_iterations
+    else:
+        loop_delay_ms = 20 if loop_delay_ms is None else loop_delay_ms
+        max_monitor_seconds = 240 if max_monitor_seconds is None else max_monitor_seconds
+        max_iterations = 1000 if max_iterations is None else max_iterations
     schedule = LiveBuySchedule(
         reset_at=args.reset_at,
         reset_datetime=args.reset_datetime,
@@ -157,9 +187,9 @@ def _build_workflow(
         after_confirm_click_ms=args.after_confirm_click_ms,
         favorite_page_timeout_ms=args.favorite_page_timeout_ms,
         ocr_retry_delay_ms=args.ocr_retry_delay_ms,
-        loop_delay_ms=args.loop_delay_ms,
-        max_monitor_seconds=args.max_monitor_seconds,
-        max_iterations=args.max_iterations,
+        loop_delay_ms=loop_delay_ms,
+        max_monitor_seconds=max_monitor_seconds,
+        max_iterations=max_iterations,
         foreground_acquire_timeout_ms=args.foreground_acquire_timeout_ms,
         foreground_poll_ms=args.foreground_poll_ms,
         foreground_stable_ms=args.foreground_stable_ms,
@@ -251,6 +281,17 @@ def _build_workflow(
     )
     _configure_live_buy_console(logger)
     recorder = LiveBuyEventRecorder(structured_logger=logger)
+    price_journal = BuyPriceReadJournal(
+        run_id=run_id,
+        mode=args.mode,
+        favorite_row=config.row_target_id,
+        workflow_started_at=datetime.now().astimezone(),
+        clock=lambda: datetime.now().astimezone(),
+        monotonic=time_module.monotonic,
+        log_path=args.price_read_log_file,
+        console_output=print if args.price_read_console else None,
+        include_failed_price_reads=args.include_failed_price_reads,
+    )
     workflow = LiveBuyWorkflow(
         config=config,
         verifier=verifier,
@@ -263,6 +304,7 @@ def _build_workflow(
         recorder=recorder,
         stop_requested=lambda: not safety.can_execute_action(),
         run_id=run_id,
+        price_journal=price_journal,
     )
     return (workflow, logger)
 
@@ -286,12 +328,14 @@ def _print_guidance(output: Callable[[str], None], *, dry_run_info: bool) -> Non
     output("Controlled Live BUY Workflow")
     output("Default mode is guidance only: no window enumeration, capture, OCR, click, or typing.")
     output("Only BUY is supported. SELL and keyboard price entry are not implemented.")
-    output("Use --mode click-smoke-test or --mode execute with --verify-window.")
+    output("Use --mode click-smoke-test, --mode monitor-test, or --mode execute with --verify-window.")
     output("Without --enable-real-actions, click requests are recorded as WOULD_CLICK only.")
     output("Real confirmation additionally requires --allow-submit-buy and token CONFIRM_SINGLE_BUY.")
     if dry_run_info:
         output("click-smoke-test: select row, open BUY, read max price, cancel, stop; never submit.")
+        output("monitor-test: select row, baseline read, reopen/read/compare/cancel until reset or limit; never submit.")
         output("execute: baseline, reset monitoring, input verification, one submit, order-row verification.")
+        output("monitor-test arming text: ARM BUY MONITOR TEST.")
         output("Real modes require exact interactive console arming text before scheduling begins.")
         output("After arming, manually switch to FC Online; the workflow waits for stable foreground focus.")
 

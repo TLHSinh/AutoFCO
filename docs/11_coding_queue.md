@@ -99,6 +99,7 @@ This milestone adds the first explicitly authorized real-click workflow for BUY 
 | T-102H Real OCR Robustness Calibration     | DONE    | Target-specific OCR candidate configs, parser scoring, split order-row fallback, debug candidate reports, and DPI physical-geometry diagnostics are implemented without actions. |
 | T-104A Controlled Real BUY Workflow        | DONE    | BUY-only state machine adds gated semantic clicks, two-tier OCR, one confirmation attempt, and verification-only post-submit outcomes. |
 | T-104A.1 Interactive Foreground Handoff    | DONE    | After arming, real BUY modes wait for the armed FC Online HWND to become manually foreground and stable before any verification or click. |
+| T-104A.2 BUY Monitor Test / Price Journal  | DONE    | Non-submit monitor-test loops BUY open/read/compare/cancel with conservative timing defaults and a persistent max-price read journal. |
 
 ## 3. Completed Tickets
 
@@ -193,6 +194,7 @@ Completed foundation tickets:
 - `T-102H`
 - `T-104A`
 - `T-104A.1`
+- `T-104A.2`
 
 Current verification:
 

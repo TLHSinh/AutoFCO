@@ -166,3 +166,5 @@ T-104A is the first explicitly authorized real-click consumer of the physical fi
 Favorite-page and BUY-confirm template checks are constrained to the exact fixed target ROI plus a small bounded margin. They are state evidence only and never supply click coordinates. There is no global template search in the live BUY workflow.
 
 The calibrated click metadata used by T-104A is limited to `favorite.player_row_01` through `_04`, `favorite.buy_open_button`, `buy.max_price_click`, `buy.confirm_button`, and `buy.cancel_button`. All are validated as `READY` before arming. The order submission guard permits one `buy.confirm_button` attempt at most; all post-submit paths are verification-only. SELL click targets remain unexecuted.
+
+T-104A.2 `monitor-test` uses only the non-submit subset: configured favorite row, `favorite.buy_open_button`, and `buy.cancel_button`. It reads `buy.max_price` from fresh captured frames and records every successfully parsed current max price in the journal, but it never clicks `buy.max_price_click` or `buy.confirm_button`.

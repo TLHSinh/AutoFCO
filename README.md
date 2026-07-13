@@ -161,6 +161,14 @@ The click smoke test selects the configured favorite row, opens BUY, reads the m
 python scripts/run_live_buy_workflow.py --mode click-smoke-test --enable-real-actions --workflow buy --favorite-row-index 3 --start-now --verify-window --title-contains "FC ONLINE" --fixed-profile configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json --coordinate-mode physical --engine auto
 ```
 
+The monitor test extends the same non-submit real-click path through repeated BUY-window reopen/read/compare/cancel cycles. It requires the exact interactive text `ARM BUY MONITOR TEST`, never clicks `buy.max_price_click` or `buy.confirm_button`, and stops immediately when a changed max price is detected:
+
+```bash
+python scripts/run_live_buy_workflow.py --mode monitor-test --enable-real-actions --workflow buy --favorite-row-index 3 --start-now --verify-window --title-contains "FC ONLINE" --fixed-profile configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json --coordinate-mode physical --engine auto --price-read-console --price-read-log-file exports/logs/buy_monitor_price_reads.log
+```
+
+Current conservative timing defaults are `after_row_select_ms=1000`, `after_open_click_ms=700`, `buy_window_open_timeout_ms=4000`, and `ocr_retry_delay_ms=150`. The price-read journal records the baseline separately from numbered monitoring reads; failed OCR attempts are included only when `--include-failed-price-reads` is supplied.
+
 After the interactive arming text is accepted, manually switch to FC Online. The workflow waits for the armed FC Online HWND to become foreground and remain stable before the first window verification or click. It does not call `SetForegroundWindow`, simulate Alt+Tab, click, or type during this handoff.
 
 Full execution uses a separately gated single-submit path. Non-submit real clicks require `--enable-real-actions`; `buy.confirm_button` additionally requires `--allow-submit-buy`, `--confirm-submit-token CONFIRM_SINGLE_BUY`, and the exact interactive text `ARM SINGLE BUY`. Without real-action enablement, semantic actions are logged as `WOULD_CLICK`. No keyboard price entry exists.

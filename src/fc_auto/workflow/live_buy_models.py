@@ -18,14 +18,20 @@ class LiveBuyState(StrEnum):
     GAME_FOREGROUND_ACQUIRED = "GAME_FOREGROUND_ACQUIRED"
     VERIFYING_WINDOW = "VERIFYING_WINDOW"
     SELECTING_PLAYER = "SELECTING_PLAYER"
+    WAITING_FOR_PLAYER_SELECTION = "WAITING_FOR_PLAYER_SELECTION"
     OPENING_INITIAL_BUY_WINDOW = "OPENING_INITIAL_BUY_WINDOW"
+    WAITING_FOR_BUY_WINDOW = "WAITING_FOR_BUY_WINDOW"
     READING_BASELINE_PRICE = "READING_BASELINE_PRICE"
     CLOSING_INITIAL_BUY_WINDOW = "CLOSING_INITIAL_BUY_WINDOW"
     MONITORING_RESET = "MONITORING_RESET"
     OPENING_BUY_WINDOW = "OPENING_BUY_WINDOW"
     READING_CURRENT_PRICE = "READING_CURRENT_PRICE"
+    COMPARING_PRICE = "COMPARING_PRICE"
     NO_RESET = "NO_RESET"
+    CLOSING_BUY_WINDOW = "CLOSING_BUY_WINDOW"
     RESET_DETECTED = "RESET_DETECTED"
+    MONITOR_TEST_COMPLETED = "MONITOR_TEST_COMPLETED"
+    MONITOR_TIMEOUT = "MONITOR_TIMEOUT"
     SELECTING_NEW_MAX_PRICE = "SELECTING_NEW_MAX_PRICE"
     VERIFYING_PRICE_INPUT = "VERIFYING_PRICE_INPUT"
     SUBMITTING_BUY_ONCE = "SUBMITTING_BUY_ONCE"
@@ -58,19 +64,20 @@ TERMINAL_LIVE_BUY_STATES = frozenset(
 
 class LiveBuyMode(StrEnum):
     CLICK_SMOKE_TEST = "click-smoke-test"
+    MONITOR_TEST = "monitor-test"
     EXECUTE = "execute"
 
 
 @dataclass(frozen=True, slots=True)
 class LiveBuyTiming:
-    after_row_select_ms: int = 100
-    buy_window_open_timeout_ms: int = 1500
-    after_open_click_ms: int = 100
+    after_row_select_ms: int = 1000
+    buy_window_open_timeout_ms: int = 4000
+    after_open_click_ms: int = 700
     after_cancel_click_ms: int = 60
     after_max_price_click_ms: int = 60
     after_confirm_click_ms: int = 150
     favorite_page_timeout_ms: int = 2000
-    ocr_retry_delay_ms: int = 25
+    ocr_retry_delay_ms: int = 150
     loop_delay_ms: int = 20
     max_monitor_seconds: int = 240
     max_iterations: int = 1000

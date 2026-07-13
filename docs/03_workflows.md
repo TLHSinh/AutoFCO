@@ -302,6 +302,10 @@ Success requires the direct last row price to equal `CurrentMaxPrice` and quanti
 
 The click smoke test is narrower: select the configured row, open BUY, read `buy.max_price`, cancel, and stop. It never clicks `buy.max_price_click` or `buy.confirm_button`.
 
+T-104A.2 adds `monitor-test` for real non-submit BUY monitoring rehearsal. After the same interactive arming and manual foreground handoff, it selects the configured favorite row, waits the conservative row-settle delay, opens BUY, captures `LastMaxPrice`, cancels, and repeatedly reopens BUY to read `CurrentMaxPrice` from a fresh frame. Equal normalized base values emit `NO_RESET`, cancel, and loop. A changed value emits `RESET_DETECTED`, writes the price-read journal summary, and stops before selecting the reset price or confirming an order. Monitor-test rejects submit flags, keeps `submit_permission=false`, and leaves `submission_attempted=false` with `confirmation_click_count=0`.
+
+The max-price read journal records `BASELINE` separately from numbered `CURRENT_MAX_PRICE` reads. Numbered reads increase only after a successful parsed current max price; failed OCR attempts are structured diagnostics and appear in the human journal only when explicitly requested. The reusable journal is intended for later execute-mode auditing without changing the single-submit guard.
+
 7. Sell Workflow
 7.1 Goal
 

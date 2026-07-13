@@ -150,6 +150,61 @@ class LiveBuyScriptTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("ARM SINGLE BUY", prompts[0])
 
+    def test_monitor_test_requires_real_actions(self) -> None:
+        calls: list[object] = []
+        output: list[str] = []
+        code = self.script.main(
+            ["--mode", "monitor-test", "--start-now", "--verify-window"],
+            output=output.append,
+            workflow_builder=lambda *args: calls.append(args),
+        )
+        self.assertEqual(code, 2)
+        self.assertFalse(calls)
+        self.assertIn("--enable-real-actions", " ".join(output))
+
+    def test_monitor_test_requires_exact_arm_phrase(self) -> None:
+        prompts: list[str] = []
+        workflow = StubWorkflow(stub_config(mode="monitor-test", real=True))
+
+        def builder(args, armed, run_id):
+            self.assertTrue(armed)
+            return (workflow, None)
+
+        code = self.script.main(
+            [
+                "--mode",
+                "monitor-test",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+            ],
+            input_func=lambda prompt: prompts.append(prompt) or "ARM BUY MONITOR TEST",
+            output=lambda value: None,
+            workflow_builder=builder,
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("ARM BUY MONITOR TEST", prompts[0])
+
+    def test_monitor_test_rejects_submit_flags_fail_closed(self) -> None:
+        calls: list[object] = []
+        output: list[str] = []
+        code = self.script.main(
+            [
+                "--mode",
+                "monitor-test",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--allow-submit-buy",
+            ],
+            input_func=lambda prompt: "ARM BUY MONITOR TEST",
+            output=output.append,
+            workflow_builder=lambda *args: calls.append(args),
+        )
+        self.assertEqual(code, 2)
+        self.assertFalse(calls)
+        self.assertIn("non-submit", " ".join(output))
+
     def test_submit_permission_requires_all_gates(self) -> None:
         args = self.script.build_parser().parse_args(
             [
@@ -198,6 +253,15 @@ class LiveBuyScriptTests(unittest.TestCase):
         self.assertEqual(args.foreground_acquire_timeout_ms, 9000)
         self.assertEqual(args.foreground_poll_ms, 50)
         self.assertEqual(args.foreground_stable_ms, 150)
+
+    def test_parser_uses_conservative_buy_readiness_defaults(self) -> None:
+        args = self.script.build_parser().parse_args(
+            ["--mode", "monitor-test", "--start-now", "--verify-window", "--enable-real-actions"]
+        )
+        self.assertEqual(args.after_row_select_ms, 1000)
+        self.assertEqual(args.after_open_click_ms, 700)
+        self.assertEqual(args.buy_window_open_timeout_ms, 4000)
+        self.assertEqual(args.ocr_retry_delay_ms, 150)
 
     def test_dry_run_info_mentions_manual_foreground_handoff(self) -> None:
         output: list[str] = []

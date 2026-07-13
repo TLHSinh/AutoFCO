@@ -17,6 +17,7 @@ from fc_auto.safety.click_permission import ClickPermission
 from fc_auto.safety.focus_guard import FocusGuard
 from fc_auto.safety.region_guard import RegionGuard
 from fc_auto.workflow.buy_state_verifier import BuyStateVerifier, ResolvedSemanticClick
+from fc_auto.workflow.buy_price_read_journal import BuyPriceReadJournal
 from fc_auto.workflow.live_buy_models import (
     BuySubmissionGuard,
     LiveBuyConfig,
@@ -57,19 +58,37 @@ _ALLOWED_TRANSITIONS = {
     LiveBuyState.WAITING_FOR_GAME_FOREGROUND: {LiveBuyState.GAME_FOREGROUND_ACQUIRED},
     LiveBuyState.GAME_FOREGROUND_ACQUIRED: {LiveBuyState.VERIFYING_WINDOW},
     LiveBuyState.VERIFYING_WINDOW: {LiveBuyState.SELECTING_PLAYER},
-    LiveBuyState.SELECTING_PLAYER: {LiveBuyState.OPENING_INITIAL_BUY_WINDOW},
-    LiveBuyState.OPENING_INITIAL_BUY_WINDOW: {LiveBuyState.READING_BASELINE_PRICE},
+    LiveBuyState.SELECTING_PLAYER: {LiveBuyState.WAITING_FOR_PLAYER_SELECTION},
+    LiveBuyState.WAITING_FOR_PLAYER_SELECTION: {LiveBuyState.OPENING_INITIAL_BUY_WINDOW},
+    LiveBuyState.OPENING_INITIAL_BUY_WINDOW: {LiveBuyState.WAITING_FOR_BUY_WINDOW},
+    LiveBuyState.WAITING_FOR_BUY_WINDOW: {
+        LiveBuyState.READING_BASELINE_PRICE,
+        LiveBuyState.READING_CURRENT_PRICE,
+    },
     LiveBuyState.READING_BASELINE_PRICE: {LiveBuyState.CLOSING_INITIAL_BUY_WINDOW},
-    LiveBuyState.CLOSING_INITIAL_BUY_WINDOW: {LiveBuyState.MONITORING_RESET},
+    LiveBuyState.CLOSING_INITIAL_BUY_WINDOW: {
+        LiveBuyState.WAITING_FOR_FAVORITE_PAGE,
+        LiveBuyState.MONITORING_RESET,
+    },
     LiveBuyState.MONITORING_RESET: {LiveBuyState.OPENING_BUY_WINDOW},
-    LiveBuyState.OPENING_BUY_WINDOW: {LiveBuyState.READING_CURRENT_PRICE},
-    LiveBuyState.READING_CURRENT_PRICE: {LiveBuyState.NO_RESET, LiveBuyState.RESET_DETECTED},
-    LiveBuyState.NO_RESET: {LiveBuyState.MONITORING_RESET},
-    LiveBuyState.RESET_DETECTED: {LiveBuyState.SELECTING_NEW_MAX_PRICE},
+    LiveBuyState.OPENING_BUY_WINDOW: {LiveBuyState.WAITING_FOR_BUY_WINDOW},
+    LiveBuyState.READING_CURRENT_PRICE: {LiveBuyState.COMPARING_PRICE},
+    LiveBuyState.COMPARING_PRICE: {LiveBuyState.NO_RESET, LiveBuyState.RESET_DETECTED},
+    LiveBuyState.NO_RESET: {LiveBuyState.CLOSING_BUY_WINDOW},
+    LiveBuyState.CLOSING_BUY_WINDOW: {LiveBuyState.WAITING_FOR_FAVORITE_PAGE},
+    LiveBuyState.RESET_DETECTED: {
+        LiveBuyState.MONITOR_TEST_COMPLETED,
+        LiveBuyState.SELECTING_NEW_MAX_PRICE,
+    },
+    LiveBuyState.MONITOR_TEST_COMPLETED: set(),
+    LiveBuyState.MONITOR_TIMEOUT: set(),
     LiveBuyState.SELECTING_NEW_MAX_PRICE: {LiveBuyState.VERIFYING_PRICE_INPUT},
     LiveBuyState.VERIFYING_PRICE_INPUT: {LiveBuyState.SUBMITTING_BUY_ONCE},
     LiveBuyState.SUBMITTING_BUY_ONCE: {LiveBuyState.WAITING_FOR_FAVORITE_PAGE},
-    LiveBuyState.WAITING_FOR_FAVORITE_PAGE: {LiveBuyState.REOPENING_BUY_FOR_VERIFICATION},
+    LiveBuyState.WAITING_FOR_FAVORITE_PAGE: {
+        LiveBuyState.MONITORING_RESET,
+        LiveBuyState.REOPENING_BUY_FOR_VERIFICATION,
+    },
     LiveBuyState.REOPENING_BUY_FOR_VERIFICATION: {LiveBuyState.VERIFYING_ORDER_ROW},
     LiveBuyState.VERIFYING_ORDER_ROW: set(),
 }
@@ -374,6 +393,7 @@ class LiveBuyWorkflow:
         sleeper: Callable[[float], None] | None = None,
         stop_requested: Callable[[], bool] | None = None,
         run_id: str | None = None,
+        price_journal: BuyPriceReadJournal | None = None,
     ) -> None:
         self.config = config
         self.verifier = verifier
@@ -385,6 +405,7 @@ class LiveBuyWorkflow:
         self.sleeper = sleeper or time_module.sleep
         self.stop_requested = stop_requested or (lambda: False)
         self.run_id = run_id or uuid4().hex
+        self.workflow_started_at = self.clock()
         self.state = LiveBuyState.WAITING_FOR_START
         self.state_history: list[LiveBuyState] = [self.state]
         self.iteration = 0
@@ -395,6 +416,8 @@ class LiveBuyWorkflow:
         self.configured_reset_time: datetime | None = None
         self.monitoring_started_at: datetime | None = None
         self.reset_detected_at: datetime | None = None
+        self.reset_iteration: int | None = None
+        self.price_journal = price_journal
         self.guard = BuySubmissionGuard(
             armed_run_id=self.run_id,
             submission_allowed=self.config.submit_permission,
@@ -465,20 +488,26 @@ class LiveBuyWorkflow:
 
         self._set_state(LiveBuyState.SELECTING_PLAYER)
         self._click(self.config.row_target_id)
+        self._set_state(LiveBuyState.WAITING_FOR_PLAYER_SELECTION)
         self._delay_ms(self.config.timing.after_row_select_ms)
+        self._emit(
+            "PLAYER_SELECTION_SETTLED",
+            f"Configured row selection delay completed after {self.config.timing.after_row_select_ms} ms.",
+            target_id=self.config.row_target_id,
+            metadata={
+                "waited_ms": self.config.timing.after_row_select_ms,
+                "selection_verification": "delay_settled",
+            },
+        )
 
         self._set_state(LiveBuyState.OPENING_INITIAL_BUY_WINDOW)
         self._click("favorite.buy_open_button")
-        self._delay_ms(self.config.timing.after_open_click_ms)
+        baseline = self._wait_for_buy_window_price(iteration=0)
 
         self._set_state(LiveBuyState.READING_BASELINE_PRICE)
-        self.last_max_price = self._read_price(
-            BUY_MAX_PRICE_TARGET,
-            modes=("none", "grayscale", "scale_2x", "contrast_enhance"),
-            require_b_suffix=True,
-            timeout_ms=self.config.timing.buy_window_open_timeout_ms,
-        )
+        self.last_max_price = baseline
         self._emit_price("BASELINE_PRICE_CAPTURED", self.last_max_price, "Baseline max price captured.")
+        self._record_baseline_price(self.last_max_price)
 
         self._set_state(LiveBuyState.CLOSING_INITIAL_BUY_WINDOW)
         self._click("buy.cancel_button")
@@ -490,15 +519,23 @@ class LiveBuyWorkflow:
                 stop_reason="click_smoke_test_complete",
                 message="Click smoke test completed without selecting or confirming a BUY order.",
             )
+        self._set_state(LiveBuyState.WAITING_FOR_FAVORITE_PAGE)
+        self._emit("WAITING_FOR_FAVORITE_PAGE", "Waiting after initial cancel for favorite-page readiness.")
         if not self._wait_for_favorite_page(self.config.timing.favorite_page_timeout_ms):
             raise LiveBuyWorkflowError("Favorite page readiness was not established after initial cancel.")
+        self._emit("FAVORITE_PAGE_READY", "Favorite page was confirmed after initial cancel.")
+
+        if self.config.mode == LiveBuyMode.MONITOR_TEST:
+            return self._run_monitor_test()
 
         self._set_state(LiveBuyState.MONITORING_RESET)
         self.monitoring_started_at = self.clock()
         monitoring_started_monotonic = self.monotonic()
+        self._emit("MONITORING_STARTED", "BUY reset monitoring started.")
         while True:
             self._check_stop()
             if self.iteration >= self.config.timing.max_iterations:
+                self._emit("MAX_ITERATIONS_REACHED", "Maximum monitoring iterations reached before reset detection.")
                 return self._finish(
                     LiveBuyState.STOPPED,
                     success=False,
@@ -506,6 +543,8 @@ class LiveBuyWorkflow:
                     message="Maximum monitoring iterations reached before reset detection.",
                 )
             if self.monotonic() - monitoring_started_monotonic >= self.config.timing.max_monitor_seconds:
+                self._set_terminal_nonfinish_state(LiveBuyState.MONITOR_TIMEOUT)
+                self._emit("MONITOR_TIMEOUT", "Maximum monitoring duration reached before reset detection.")
                 return self._finish(
                     LiveBuyState.STOPPED,
                     success=False,
@@ -513,33 +552,59 @@ class LiveBuyWorkflow:
                     message="Maximum monitoring duration reached before reset detection.",
                 )
             self.iteration += 1
+            self._emit(
+                "MONITOR_ITERATION_STARTED",
+                f"BUY monitoring iteration {self.iteration} started.",
+                metadata={"elapsed_monitor_ms": int((self.monotonic() - monitoring_started_monotonic) * 1000)},
+            )
             self.verifier.verify_window()
             if not self.verifier.favorite_page_ready():
                 raise LiveBuyWorkflowError("Favorite page state is ambiguous before opening BUY.")
             self._set_state(LiveBuyState.OPENING_BUY_WINDOW)
             self._click("favorite.buy_open_button")
-            self._delay_ms(self.config.timing.after_open_click_ms)
+            current = self._wait_for_buy_window_price(iteration=self.iteration)
 
             self._set_state(LiveBuyState.READING_CURRENT_PRICE)
-            self.current_max_price = self._read_price(
-                BUY_MAX_PRICE_TARGET,
-                modes=("none", "grayscale", "scale_2x", "contrast_enhance"),
-                require_b_suffix=True,
-                timeout_ms=self.config.timing.buy_window_open_timeout_ms,
+            self.current_max_price = current
+            self._emit_price("CURRENT_PRICE_CAPTURED", self.current_max_price, "Current max price captured.")
+            self._set_state(LiveBuyState.COMPARING_PRICE)
+            comparison = (
+                "NO_RESET"
+                if self.current_max_price.base_value == self.last_max_price.base_value
+                else "RESET_DETECTED"
+            )
+            self._emit(
+                "PRICE_COMPARED",
+                f"Compared CurrentMaxPrice with LastMaxPrice: {comparison}.",
+                result=comparison,
+                metadata={
+                    "LastMaxPrice": self.last_max_price.to_dict(),
+                    "CurrentMaxPrice": self.current_max_price.to_dict(),
+                },
+            )
+            self._record_current_price(
+                self.current_max_price,
+                comparison_result=comparison,
+                elapsed_monitor_ms=int((self.monotonic() - monitoring_started_monotonic) * 1000),
             )
             if self.current_max_price.base_value == self.last_max_price.base_value:
                 self._set_state(LiveBuyState.NO_RESET)
                 self._emit_price("NO_RESET", self.current_max_price, "Max price is unchanged.")
+                self._set_state(LiveBuyState.CLOSING_BUY_WINDOW)
                 self._click("buy.cancel_button")
                 self._delay_ms(self.config.timing.after_cancel_click_ms)
+                self._set_state(LiveBuyState.WAITING_FOR_FAVORITE_PAGE)
+                self._emit("WAITING_FOR_FAVORITE_PAGE", "Waiting after cancel for favorite-page readiness.")
                 if not self._wait_for_favorite_page(self.config.timing.favorite_page_timeout_ms):
                     raise LiveBuyWorkflowError("Favorite page readiness was not established after cancel.")
+                self._emit("FAVORITE_PAGE_READY", "Favorite page was confirmed after cancel.")
                 self._delay_ms(self.config.timing.loop_delay_ms)
                 self._set_state(LiveBuyState.MONITORING_RESET)
                 continue
 
             self._set_state(LiveBuyState.RESET_DETECTED)
             self.reset_detected_at = self.clock()
+            self.reset_iteration = self.iteration
             self._emit_price(
                 "RESET_DETECTED",
                 self.current_max_price,
@@ -650,6 +715,112 @@ class LiveBuyWorkflow:
             stop_reason="verification_mismatch",
             message="BUY was submitted once, but the valid order row did not match the success rule.",
         )
+
+    def _run_monitor_test(self) -> LiveBuyResult:
+        self._set_state(LiveBuyState.MONITORING_RESET)
+        self.monitoring_started_at = self.clock()
+        monitoring_started_monotonic = self.monotonic()
+        self._emit(
+            "MONITORING_STARTED",
+            "Monitor-test started; BUY submission remains blocked.",
+            metadata={"submit_permission": self.config.submit_permission},
+        )
+        while True:
+            self._check_stop()
+            elapsed_monitor_ms = int((self.monotonic() - monitoring_started_monotonic) * 1000)
+            if self.iteration >= self.config.timing.max_iterations:
+                self._emit("MAX_ITERATIONS_REACHED", "Monitor-test reached the configured iteration limit.")
+                return self._finish(
+                    LiveBuyState.STOPPED,
+                    success=True,
+                    stop_reason="max_iterations",
+                    message="Monitor-test stopped at the configured iteration limit without submission.",
+                )
+            if elapsed_monitor_ms >= self.config.timing.max_monitor_seconds * 1000:
+                self._set_terminal_nonfinish_state(LiveBuyState.MONITOR_TIMEOUT)
+                self._emit("MONITOR_TIMEOUT", "Monitor-test reached the configured time limit.")
+                return self._finish(
+                    LiveBuyState.STOPPED,
+                    success=True,
+                    stop_reason="max_monitor_timeout",
+                    message="Monitor-test stopped at the configured time limit without submission.",
+                )
+            self.iteration += 1
+            self._emit(
+                "MONITOR_ITERATION_STARTED",
+                f"Monitor-test iteration {self.iteration} started.",
+                metadata={"elapsed_monitor_ms": elapsed_monitor_ms},
+            )
+            self.verifier.verify_window()
+            if not self.verifier.favorite_page_ready():
+                raise LiveBuyWorkflowError("Favorite page state is ambiguous before opening BUY.")
+            self._set_state(LiveBuyState.OPENING_BUY_WINDOW)
+            self._click("favorite.buy_open_button")
+            current = self._wait_for_buy_window_price(iteration=self.iteration)
+            self._set_state(LiveBuyState.READING_CURRENT_PRICE)
+            self.current_max_price = current
+            self._emit_price("CURRENT_PRICE_CAPTURED", current, "Current max price captured.")
+            self._set_state(LiveBuyState.COMPARING_PRICE)
+            comparison = (
+                "NO_RESET" if current.base_value == self.last_max_price.base_value else "RESET_DETECTED"
+            )
+            self._emit(
+                "PRICE_COMPARED",
+                f"Compared CurrentMaxPrice with LastMaxPrice: {comparison}.",
+                result=comparison,
+                metadata={
+                    "LastMaxPrice": self.last_max_price.to_dict(),
+                    "CurrentMaxPrice": current.to_dict(),
+                    "elapsed_monitor_ms": int((self.monotonic() - monitoring_started_monotonic) * 1000),
+                },
+            )
+            self._record_current_price(
+                current,
+                comparison_result=comparison,
+                elapsed_monitor_ms=int((self.monotonic() - monitoring_started_monotonic) * 1000),
+            )
+            if comparison == "RESET_DETECTED":
+                self._set_state(LiveBuyState.RESET_DETECTED)
+                self.reset_detected_at = self.clock()
+                self.reset_iteration = self.iteration
+                self._emit_price(
+                    "RESET_DETECTED",
+                    current,
+                    "A changed positive max price was detected; monitor-test stops before selection or submission.",
+                    metadata={
+                        "LastMaxPrice": self.last_max_price.to_dict(),
+                        "CurrentMaxPrice": current.to_dict(),
+                        "elapsed_monitor_ms": int((self.monotonic() - monitoring_started_monotonic) * 1000),
+                    },
+                )
+                self._set_state(LiveBuyState.MONITOR_TEST_COMPLETED)
+                self._emit(
+                    "MONITOR_TEST_COMPLETED",
+                    "Reset detected. Monitor-test stopped before selecting or submitting a BUY order. Return to the favorite page manually before another run.",
+                    result="RESET_DETECTED",
+                )
+                return self._finish(
+                    LiveBuyState.STOPPED,
+                    success=True,
+                    stop_reason="reset_detected_monitor_test",
+                    message=(
+                        "Reset detected. Monitor-test stopped before selecting or submitting a BUY order. "
+                        "Return to the favorite page manually before another run."
+                    ),
+                )
+
+            self._set_state(LiveBuyState.NO_RESET)
+            self._emit_price("NO_RESET", current, f"{current.raw_text} == {self.last_max_price.raw_text}.")
+            self._set_state(LiveBuyState.CLOSING_BUY_WINDOW)
+            self._click("buy.cancel_button")
+            self._delay_ms(self.config.timing.after_cancel_click_ms)
+            self._set_state(LiveBuyState.WAITING_FOR_FAVORITE_PAGE)
+            self._emit("WAITING_FOR_FAVORITE_PAGE", "Waiting after no-reset cancel for favorite-page readiness.")
+            if not self._wait_for_favorite_page(self.config.timing.favorite_page_timeout_ms):
+                raise LiveBuyWorkflowError("Favorite page readiness was not established after no-reset cancel.")
+            self._emit("FAVORITE_PAGE_READY", "Favorite page was confirmed after no-reset cancel.")
+            self._delay_ms(self.config.timing.loop_delay_ms)
+            self._set_state(LiveBuyState.MONITORING_RESET)
 
     def _wait_for_start_window(self) -> None:
         self._set_state(LiveBuyState.WAITING_FOR_START)
@@ -785,6 +956,92 @@ class LiveBuyWorkflow:
                 )
                 return
             self._delay_ms(poll_ms)
+
+    def _wait_for_buy_window_price(self, *, iteration: int) -> LivePriceRead:
+        self._set_state(LiveBuyState.WAITING_FOR_BUY_WINDOW)
+        self._emit(
+            "WAITING_FOR_BUY_WINDOW",
+            "Waiting for BUY window max-price readiness.",
+            target_id=BUY_MAX_PRICE_TARGET,
+            metadata={
+                "after_open_click_ms": self.config.timing.after_open_click_ms,
+                "timeout_ms": self.config.timing.buy_window_open_timeout_ms,
+            },
+        )
+        self._delay_ms(self.config.timing.after_open_click_ms)
+        started = self.monotonic()
+        attempts = 0
+        max_attempts = 1 + self.config.ocr_retry_limit
+        modes = ("none", "grayscale", "scale_2x", "contrast_enhance")
+        while attempts < max_attempts and (self.monotonic() - started) * 1000 <= self.config.timing.buy_window_open_timeout_ms:
+            self._check_stop()
+            self.verifier.verify_window()
+            attempts += 1
+            mode = modes[min(attempts - 1, len(modes) - 1)]
+            robust = attempts > 1
+            fresh_capture_timestamp = self.clock().isoformat()
+            self._emit(
+                "OCR_READ_STARTED",
+                f"Fresh-frame BUY max-price readiness attempt {attempts}.",
+                target_id=BUY_MAX_PRICE_TARGET,
+                metadata={
+                    "preprocess_mode": mode,
+                    "robust_fallback": robust,
+                    "attempt": attempts,
+                    "fresh_capture_timestamp": fresh_capture_timestamp,
+                },
+            )
+            value = self.ocr_reader.read_price(
+                BUY_MAX_PRICE_TARGET,
+                preprocessing_mode=mode,
+                robust_fallback=robust,
+            )
+            if value is not None and value.base_value > 0 and value.parsed_type in {"price_b_suffix", "b_suffix"}:
+                self._emit_price(
+                    "BUY_WINDOW_READY",
+                    value,
+                    f"BUY window max price is ready: {value.raw_text}.",
+                    metadata={
+                        "attempt": attempts,
+                        "fresh_capture_timestamp": fresh_capture_timestamp,
+                        "preprocess_mode": mode,
+                        "robust_fallback": robust,
+                    },
+                )
+                return value
+            self._emit(
+                "BUY_WINDOW_NOT_READY",
+                "BUY window max price is not readable yet; retrying with a fresh frame.",
+                target_id=BUY_MAX_PRICE_TARGET,
+                raw_ocr_text=value.raw_text if value else None,
+                parsed_price=value.base_value if value else None,
+                metadata={
+                    "attempt": attempts,
+                    "retry_limit": self.config.ocr_retry_limit,
+                    "fresh_capture_timestamp": fresh_capture_timestamp,
+                    "preprocess_mode": mode,
+                    "robust_fallback": robust,
+                },
+            )
+            self._record_failed_price_read(
+                iteration=iteration,
+                polling_attempt=attempts,
+                raw_text=value.raw_text if value else None,
+                failure_reason="buy_window_not_ready",
+                preprocess_mode=mode,
+                ocr_config=value.tesseract_config_id if value else None,
+                fresh_capture_timestamp=fresh_capture_timestamp,
+            )
+            if attempts < max_attempts:
+                self._delay_ms(self.config.timing.ocr_retry_delay_ms)
+        self._emit(
+            "BUY_WINDOW_OPEN_TIMEOUT",
+            "Timed out waiting for BUY window max-price readiness.",
+            target_id=BUY_MAX_PRICE_TARGET,
+            result="timeout",
+            metadata={"attempts": attempts},
+        )
+        raise LiveBuyWorkflowError("BUY window max-price readiness timed out.")
 
     def _read_price(
         self,
@@ -929,6 +1186,115 @@ class LiveBuyWorkflow:
         self.state = state
         self.state_history.append(state)
 
+    def _set_terminal_nonfinish_state(self, state: LiveBuyState) -> None:
+        self.state = state
+        self.state_history.append(state)
+
+    def _record_baseline_price(self, value: LivePriceRead) -> None:
+        if self.price_journal is None:
+            return
+        record = self.price_journal.record_baseline(value)
+        self._emit(
+            "MAX_PRICE_BASELINE_RECORDED",
+            "Baseline max-price read was written to the price-read journal.",
+            target_id=value.target_id,
+            raw_ocr_text=value.raw_text,
+            parsed_price=value.base_value,
+            metadata=record.to_dict(),
+        )
+        self._emit(
+            "PRICE_READ_JOURNAL_FLUSHED",
+            "Price-read journal flushed after baseline record.",
+            metadata={"record_type": record.record_type, "log_path": str(self.price_journal.actual_log_path) if self.price_journal.actual_log_path else None},
+        )
+
+    def _record_current_price(
+        self,
+        value: LivePriceRead,
+        *,
+        comparison_result: str,
+        elapsed_monitor_ms: int,
+    ) -> None:
+        if self.price_journal is None or self.last_max_price is None:
+            return
+        record = self.price_journal.record_current(
+            value=value,
+            last_value=self.last_max_price,
+            iteration=self.iteration,
+            elapsed_monitor_ms=elapsed_monitor_ms,
+            comparison_result=comparison_result,
+            fresh_capture_timestamp=self.clock().isoformat(),
+            submission_attempted=self.guard.submission_attempted,
+            confirmation_click_count=self.guard.confirmation_click_count,
+        )
+        self._emit(
+            "MAX_PRICE_READ_RECORDED",
+            "Current max-price read was written to the price-read journal.",
+            target_id=value.target_id,
+            raw_ocr_text=value.raw_text,
+            parsed_price=value.base_value,
+            result=comparison_result,
+            metadata=record.to_dict(),
+        )
+        self._emit(
+            "PRICE_READ_JOURNAL_FLUSHED",
+            "Price-read journal flushed after current-price record.",
+            metadata={"read_sequence": record.read_sequence, "log_path": str(self.price_journal.actual_log_path) if self.price_journal.actual_log_path else None},
+        )
+
+    def _record_failed_price_read(
+        self,
+        *,
+        iteration: int,
+        polling_attempt: int,
+        raw_text: str | None,
+        failure_reason: str,
+        preprocess_mode: str,
+        ocr_config: str | None,
+        fresh_capture_timestamp: str,
+    ) -> None:
+        if self.price_journal is None:
+            return
+        record = self.price_journal.record_failed_attempt(
+            iteration=iteration,
+            polling_attempt=polling_attempt,
+            raw_text=raw_text,
+            failure_reason=failure_reason,
+            preprocess_mode=preprocess_mode,
+            ocr_config=ocr_config,
+            fresh_capture_timestamp=fresh_capture_timestamp,
+        )
+        self._emit(
+            "MAX_PRICE_READ_FAILED",
+            "A max-price OCR readiness attempt failed.",
+            target_id=BUY_MAX_PRICE_TARGET,
+            raw_ocr_text=raw_text,
+            metadata=record.to_dict(),
+        )
+
+    def _write_price_journal_summary(self, *, final_result: str) -> dict[str, Any] | None:
+        if self.price_journal is None:
+            return None
+        summary = self.price_journal.write_summary(
+            workflow_stopped_at=self.clock(),
+            monitoring_started_at=self.monitoring_started_at,
+            baseline=self.last_max_price,
+            current=self.current_max_price,
+            reset_detected=self.reset_detected_at is not None,
+            reset_detected_at=self.reset_detected_at,
+            reset_iteration=self.reset_iteration,
+            final_result=final_result,
+            submission_attempted=self.guard.submission_attempted,
+            confirmation_click_count=self.guard.confirmation_click_count,
+        )
+        data = summary.to_dict()
+        self._emit(
+            "PRICE_READ_SUMMARY_WRITTEN",
+            "Price-read journal summary was written.",
+            metadata=data,
+        )
+        return data
+
     def _emit_price(
         self,
         event_type: str,
@@ -1005,11 +1371,14 @@ class LiveBuyWorkflow:
                 reason=stop_reason,
                 metadata={"run_id": self.run_id, "final_state": state.value},
             )
+        price_read_summary = self._write_price_journal_summary(final_result=state.value)
         self._emit(
             "STOPPED" if state != LiveBuyState.SUCCESS else "SUCCESS",
             message,
             result=state.value,
         )
+        if self.price_journal is not None:
+            self.price_journal.close()
         return LiveBuyResult(
             run_id=self.run_id,
             mode=self.config.mode.value,
@@ -1031,5 +1400,6 @@ class LiveBuyWorkflow:
             metadata={
                 "config": self.config.to_dict(),
                 "state_history": [item.value for item in self.state_history],
+                "price_read_summary": price_read_summary,
             },
         )

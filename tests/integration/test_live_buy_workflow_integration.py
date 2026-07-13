@@ -121,6 +121,17 @@ class FakeOcrReader:
         return LiveOrderRowRead("20,000B 2", 20_000_000_000_000, 2)
 
 
+class MonitorFakeOcrReader(FakeOcrReader):
+    def __init__(self) -> None:
+        self.max_prices = [
+            _price("18,900B", 18_900_000_000_000),
+            _price("18,900B", 18_900_000_000_000),
+            _price("18,900B", 18_900_000_000_000),
+            _price("19,800B", 19_800_000_000_000),
+        ]
+        self.input_prices = []
+
+
 class VirtualClock:
     def __init__(self) -> None:
         self.base = datetime(2026, 7, 13, tzinfo=timezone.utc)
@@ -234,6 +245,89 @@ class LiveBuyWorkflowIntegrationTests(unittest.TestCase):
         self.assertEqual(click_order.count("buy.confirm_button"), 1)
         self.assertEqual(result.submission_guard.confirmation_click_count, 1)
         self.assertEqual(len(mouse_backend.clicks), len(click_order))
+
+    def test_monitor_test_foreground_handoff_then_detects_reset_without_submit(self) -> None:
+        profile = FixedCoordinateProfile.load_from_path(PROFILE_PATH)
+        window_provider = FakeWindowProvider()
+        foreground = ForegroundSequence([999, 999, 100, 100, 100])
+        verifier = BuyStateVerifier(
+            profile=profile,
+            window_provider=window_provider,
+            foreground_hwnd_reader=foreground,
+            dpi_awareness_service=DpiAwarenessService(dpi_reader=lambda hwnd: 96),
+            readiness_provider=FakeReadiness(),
+        )
+        mouse_backend = FakeMouseBackend()
+        safety = SafetyController(max_retry=1000)
+        safety.mark_running()
+        executor = ActionExecutor(
+            mouse_controller=MouseController(backend=mouse_backend, dry_run=False),
+            keyboard_controller=KeyboardController(dry_run=True),
+            safety_controller=safety,
+            safety_policy=SafetyPolicy(
+                mode=SafetyMode.PRODUCTION,
+                production_enabled=True,
+                allowed_action_types=("click",),
+            ),
+            require_safety_decisions=True,
+        )
+        clock = VirtualClock()
+        workflow = LiveBuyWorkflow(
+            config=LiveBuyConfig(
+                mode="monitor-test",
+                favorite_row_index=3,
+                schedule=LiveBuySchedule(start_now=True),
+                timing=LiveBuyTiming(
+                    after_row_select_ms=1000,
+                    buy_window_open_timeout_ms=4000,
+                    after_open_click_ms=700,
+                    after_cancel_click_ms=10,
+                    favorite_page_timeout_ms=100,
+                    ocr_retry_delay_ms=150,
+                    loop_delay_ms=100,
+                    max_monitor_seconds=30,
+                    max_iterations=5,
+                    foreground_acquire_timeout_ms=200,
+                    foreground_poll_ms=20,
+                    foreground_stable_ms=40,
+                ),
+                enable_real_actions=True,
+                interactive_arm_confirmed=True,
+            ),
+            verifier=verifier,
+            ocr_reader=MonitorFakeOcrReader(),
+            action_executor=executor,
+            clock=clock.now,
+            monotonic=clock.monotonic,
+            sleeper=clock.sleep,
+            run_id="monitor-integration-run",
+        )
+
+        result = workflow.run()
+
+        click_order = [
+            event.target_id for event in result.events if event.event_type == "CLICK_EXECUTED"
+        ]
+        self.assertEqual(
+            click_order,
+            [
+                "favorite.player_row_03",
+                "favorite.buy_open_button",
+                "buy.cancel_button",
+                "favorite.buy_open_button",
+                "buy.cancel_button",
+                "favorite.buy_open_button",
+                "buy.cancel_button",
+                "favorite.buy_open_button",
+            ],
+        )
+        self.assertIn("GAME_FOREGROUND_ACQUIRED", [event.event_type for event in result.events])
+        self.assertIn("RESET_DETECTED", [event.event_type for event in result.events])
+        self.assertEqual(result.current_max_price.raw_text, "19,800B")
+        self.assertFalse(result.submission_guard.submission_attempted)
+        self.assertEqual(result.submission_guard.confirmation_click_count, 0)
+        self.assertNotIn("buy.max_price_click", click_order)
+        self.assertNotIn("buy.confirm_button", click_order)
 
 
 if __name__ == "__main__":
