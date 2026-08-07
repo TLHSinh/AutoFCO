@@ -100,6 +100,17 @@ This milestone adds the first explicitly authorized real-click workflow for BUY 
 | T-104A Controlled Real BUY Workflow        | DONE    | BUY-only state machine adds gated semantic clicks, two-tier OCR, one confirmation attempt, and verification-only post-submit outcomes. |
 | T-104A.1 Interactive Foreground Handoff    | DONE    | After arming, real BUY modes wait for the armed FC Online HWND to become manually foreground and stable before any verification or click. |
 | T-104A.2 BUY Monitor Test / Price Journal  | DONE    | Non-submit monitor-test loops BUY open/read/compare/cancel with conservative timing defaults and a persistent max-price read journal. |
+| T-104A.3 Reset Price Selection Test        | DONE    | Non-submit reset-price-test introduced the one-click reset-price selection rehearsal without BUY confirmation. |
+| T-104A.3.1 Reset Price Selection Update    | DONE    | reset-price-test now stops after exactly one max-price click and skips price-input OCR/verification. |
+| T-105A Fixed-Profile Digit Template OCR    | DONE    | Offline buy.max_price digit-template recognizer and benchmark CLIs load the prepared dataset, segment glyphs, reject ambiguity, and never touch live workflow actions. |
+| T-105B Digit Template Shadow Mode          | DONE    | Live BUY max-price reads can run digit-template OCR in comparison-only shadow mode without changing decisions, clicks, or submit gates. |
+| T-105C.1 Digit Template Decision OCR       | DONE    | Non-submit live BUY modes can use digit-template OCR as the sole decision source for buy.max_price; T-106A later extends this to gated execute. |
+| T-105D Reset-Window Monitor Loop           | DONE    | Non-submit monitor/reset-price tests can run continuously inside configured reset windows and optionally use fast delay-only cancel/reopen. |
+| T-105D.1 Reset-Window Unlimited Fix        | DONE    | Reset-window times prefer HH:MM:SS, zero workflow caps stay unlimited, and SafetyController still receives a positive retry ceiling. |
+| T-106A Execute Single BUY Completion       | DONE    | Execute can use digit-template max-price OCR behind full gates, click max price once, confirm once, and verify the direct BUY order row. |
+| T-106D BUY Execute Pacing/Recovery         | DONE    | Execute suppresses blind cancel on unproven BUY modal timeouts, can row-reload safely, supports adaptive pacing, and journals reset-to-submit timing. |
+| T-106E.1 BUY Submit Fast Path              | DONE    | Opt-in execute submit-fast path shortens/measures the post max-price-click submit delay while preserving confirm readiness, semantic click, and all submit guards. |
+| T-108A Fixed Profile Layout Refresh        | DONE    | Physical 1920x1080 profile coordinates refreshed after UI layout change; no-click capture diagnostics added for overlays, crops, and JSON reports. |
 
 ## 3. Completed Tickets
 
@@ -195,10 +206,21 @@ Completed foundation tickets:
 - `T-104A`
 - `T-104A.1`
 - `T-104A.2`
+- `T-104A.3`
+- `T-104A.3.1`
+- `T-105A`
+- `T-105B`
+- `T-105C.1`
+- `T-105D`
+- `T-105D.1`
+- `T-106A`
+- `T-106D`
+- `T-106E.1`
+- `T-108A`
 
 Current verification:
 
-- `git status`: T-104A files are added/modified while unrelated prior working-tree changes remain preserved.
+- `git status`: T-106D workflow, CLI, journal, safety allow-list, test, and documentation files are modified while unrelated prior working-tree changes remain preserved.
 - `python scripts/check_template_assets.py`: passed; template readiness is READY.
 - `python scripts/check_ui_detection.py`: passed; diagnostics remain read-only with known ROI/search-budget review notes.
 - `python scripts/check_mock_readiness.py`: passed; mock completion readiness is READY.
@@ -211,8 +233,8 @@ Current verification:
 - `python scripts/check_fixed_coordinate_ocr.py --dry-run-info`: passed; supported fixed targets and stored click targets print without capture or input.
 - `python scripts/check_fixed_coordinate_ocr.py --validate-profile --fixed-profile configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json`: passed; all 32 profile findings are READY, direct-row mode is informational, and no click target is invalid.
 - `python scripts/run_live_buy_workflow.py`: passed; safe guidance mode does not enumerate, capture, OCR, click, or type.
-- `python scripts/run_live_buy_workflow.py --dry-run-info`: passed; BUY-only smoke/execute and gate guidance prints without actions.
-- `python scripts/run_tests.py`: passed; 1040 tests ran successfully, including T-104A/T-104A.1 validated state transitions, foreground handoff, gate/coordinate/OCR/single-submit unit coverage, and composed fake-window/fake-OCR/fake-mouse integration coverage.
+- `python scripts/run_live_buy_workflow.py --dry-run-info`: passed; BUY-only smoke/monitor/reset-price/execute and gate guidance prints without actions.
+- `python scripts/run_tests.py`: passed; 1147 tests ran successfully, including no-blind-cancel timeout handling, safe favorite-row reload recovery, adaptive pacing, reset-to-submit timing journal lines, guarded execute, and single-confirm protection coverage.
 - `python scripts/run_dev.py`: passed.
 - `python -m compileall -q src scripts tests`: passed.
 - No live click test was run during automated verification. Real clicks require `--enable-real-actions` plus exact interactive arming; BUY confirmation has separate allow/token gates.

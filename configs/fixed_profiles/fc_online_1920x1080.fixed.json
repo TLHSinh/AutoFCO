@@ -12,10 +12,30 @@
       "row_height": 49,
       "visible_row_count": 14
     },
-    "favorite.player_row_01": {"x": 240, "y": 240, "width": 600, "height": 49},
-    "favorite.player_row_02": {"x": 240, "y": 290, "width": 600, "height": 49},
-    "favorite.player_row_03": {"x": 240, "y": 340, "width": 600, "height": 49},
-    "favorite.player_row_04": {"x": 240, "y": 390, "width": 600, "height": 49},
+    "favorite.player_row_01": {
+      "x": 240,
+      "y": 240,
+      "width": 600,
+      "height": 49
+    },
+    "favorite.player_row_02": {
+      "x": 240,
+      "y": 290,
+      "width": 600,
+      "height": 49
+    },
+    "favorite.player_row_03": {
+      "x": 240,
+      "y": 340,
+      "width": 600,
+      "height": 49
+    },
+    "favorite.player_row_04": {
+      "x": 240,
+      "y": 390,
+      "width": 600,
+      "height": 49
+    },
     "favorite.buy_open_button": {
       "x": 1220,
       "y": 940,
@@ -30,20 +50,30 @@
       "height": 42,
       "expected_text": "Ban"
     },
-    "buy.max_price": {"x": 1450, "y": 425, "width": 200, "height": 30},
-    "buy.price_input": {"x": 1230, "y": 520, "width": 300, "height": 50},
-    "buy.order_table": {"x": 760, "y": 345, "width": 310, "height": 400},
-    "buy.order_table_last_row": {"x": 760, "y": 520, "width": 310, "height": 20},
-    "sell.min_price": {"x": 1350, "y": 435, "width": 200, "height": 30},
-    "sell.price_input": {"x": 1125, "y": 615, "width": 425, "height": 50},
-    "sell.order_table": {"x": 760, "y": 390, "width": 310, "height": 400},
-    "sell.order_table_first_row": {"x": 760, "y": 590, "width": 310, "height": 20}
+    "buy.max_price": { "x": 1450, "y": 425, "width": 200, "height": 30 },
+    "buy.price_input": { "x": 1230, "y": 520, "width": 300, "height": 50 },
+    "buy.order_table": { "x": 760, "y": 345, "width": 310, "height": 400 },
+    "buy.order_table_last_row": {
+      "x": 760,
+      "y": 520,
+      "width": 310,
+      "height": 20
+    },
+    "sell.min_price": { "x": 1350, "y": 435, "width": 200, "height": 30 },
+    "sell.price_input": { "x": 1125, "y": 615, "width": 425, "height": 50 },
+    "sell.order_table": { "x": 760, "y": 390, "width": 310, "height": 400 },
+    "sell.order_table_first_row": {
+      "x": 760,
+      "y": 590,
+      "width": 310,
+      "height": 20
+    }
   },
   "click_targets": {
-    "favorite.player_row_01": {"click_x": 475, "click_y": 265},
-    "favorite.player_row_02": {"click_x": 475, "click_y": 315},
-    "favorite.player_row_03": {"click_x": 475, "click_y": 360},
-    "favorite.player_row_04": {"click_x": 475, "click_y": 410},
+    "favorite.player_row_01": { "click_x": 475, "click_y": 265 },
+    "favorite.player_row_02": { "click_x": 475, "click_y": 315 },
+    "favorite.player_row_03": { "click_x": 475, "click_y": 360 },
+    "favorite.player_row_04": { "click_x": 475, "click_y": 410 },
     "favorite.buy_open_button": {
       "click_x": 1320,
       "click_y": 960,
@@ -60,8 +90,8 @@
       "bbox_width": 200,
       "bbox_height": 42
     },
-    "buy.max_price_click": {"click_x": 1500, "click_y": 435},
-    "buy.price_input_focus": {"click_x": 1280, "click_y": 545},
+    "buy.max_price_click": { "click_x": 1500, "click_y": 435 },
+    "buy.price_input_focus": { "click_x": 1280, "click_y": 545 },
     "buy.confirm_button": {
       "click_x": 1240,
       "click_y": 835,
@@ -80,7 +110,7 @@
       "bbox_width": 200,
       "bbox_height": 42
     },
-    "sell.min_price_click": {"click_x": 1500, "click_y": 440},
+    "sell.min_price_click": { "click_x": 1500, "click_y": 440 },
     "sell.price_input_focus": {
       "click_x": 1240,
       "click_y": 6240,
@@ -114,8 +144,8 @@
     },
     "buy.order_table": {
       "table_target": "buy.order_table",
-      "price_column": {"x": 890, "width": 120},
-      "quantity_column": {"x": 1010, "width": 60},
+      "price_column": { "x": 890, "width": 120 },
+      "quantity_column": { "x": 1010, "width": 60 },
       "header_height": null,
       "data_start_y": null,
       "row_height": null,
@@ -126,8 +156,8 @@
     },
     "sell.order_table": {
       "table_target": "sell.order_table",
-      "quantity_column": {"x": 790, "width": 30},
-      "price_column": {"x": 850, "width": 120},
+      "quantity_column": { "x": 790, "width": 30 },
+      "price_column": { "x": 850, "width": 120 },
       "header_height": null,
       "data_start_y": null,
       "row_height": null,

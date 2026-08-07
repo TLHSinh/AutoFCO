@@ -31,14 +31,27 @@ from fc_auto.window.fixed_coordinate_profile import FixedCoordinateProfile
 from fc_auto.window.window_provider import WindowsWindowProvider
 from fc_auto.workflow.buy_state_verifier import BuyStateVerifier, FixedRegionTemplateReadiness
 from fc_auto.workflow.buy_price_read_journal import BuyPriceReadJournal
+from fc_auto.workflow.digit_template_shadow import (
+    DEFAULT_DIGIT_TEMPLATE_DEBUG_FAILURES_DIR,
+    DEFAULT_DIGIT_TEMPLATE_DIR,
+    DigitTemplateShadowConfig,
+    DigitTemplateShadowService,
+)
 from fc_auto.workflow.live_buy_models import (
+    AdaptivePacingConfig,
+    CONFIRM_SUBMIT_TOKEN,
     LiveBuyConfig,
     LiveBuyMode,
     LiveBuySchedule,
     LiveBuyTiming,
     LiveBuyWorkflowError,
+    SubmitFastPathConfig,
+    TRUSTED_MAX_PRICE_CLICK_TOKEN,
+    TimeoutRecoveryConfig,
+    normalize_reset_window_time,
 )
 from fc_auto.workflow.live_buy_workflow import (
+    FixedCoordinateDigitTemplateMaxPriceReader,
     FixedCoordinateLiveBuyOcrReader,
     LiveBuyEventRecorder,
     LiveBuyWorkflow,
@@ -56,10 +69,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--enable-real-actions", action="store_true")
     parser.add_argument("--allow-submit-buy", action="store_true")
     parser.add_argument("--confirm-submit-token")
+    parser.add_argument("--trusted-max-price-click-token")
     parser.add_argument("--favorite-row-index", type=int, default=3)
     parser.add_argument("--start-now", action="store_true")
     parser.add_argument("--reset-at")
     parser.add_argument("--reset-datetime")
+    parser.add_argument("--reset-window-start")
+    parser.add_argument("--reset-window-end")
     parser.add_argument("--start-before-seconds", type=int, default=60)
     parser.add_argument("--late-start-grace-seconds", type=int, default=10)
     parser.add_argument("--verify-window", action="store_true")
@@ -77,19 +93,58 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--buy-window-open-timeout-ms", type=int, default=4000)
     parser.add_argument("--after-open-click-ms", type=int, default=700)
     parser.add_argument("--after-cancel-click-ms", type=int, default=60)
-    parser.add_argument("--after-max-price-click-ms", type=int, default=60)
+    parser.add_argument("--after-max-price-click-ms", type=int, default=150)
     parser.add_argument("--after-confirm-click-ms", type=int, default=150)
+    parser.add_argument("--post-submit-reopen-delay-ms", type=int, default=700)
+    parser.add_argument("--post-submit-verify-timeout-ms", type=int, default=4000)
+    parser.add_argument("--post-submit-verify-poll-ms", type=int, default=150)
+    parser.add_argument("--order-row-ocr-retry-limit", type=int, default=5)
+    parser.add_argument("--order-row-ocr-retry-delay-ms", type=int, default=150)
     parser.add_argument("--favorite-page-timeout-ms", type=int, default=2000)
     parser.add_argument("--ocr-retry-delay-ms", type=int, default=150)
+    parser.add_argument("--price-input-verify-timeout-ms", type=int, default=2500)
+    parser.add_argument("--price-input-poll-ms", type=int, default=100)
+    parser.add_argument("--price-input-stable-reads", type=int, default=1)
     parser.add_argument("--loop-delay-ms", type=int)
     parser.add_argument("--max-monitor-seconds", type=int)
     parser.add_argument("--max-iterations", type=int)
+    parser.add_argument("--stop-on-reset", action="store_true", default=True)
+    parser.add_argument("--reset-ratio-min", type=float)
+    parser.add_argument("--reset-ratio-max", type=float)
+    parser.add_argument("--favorite-page-ready-policy", choices=("verify", "delay-only"), default="verify")
+    parser.add_argument("--timeout-recovery-policy", choices=("abort", "favorite-row-reload"), default="abort")
+    parser.add_argument("--timeout-recovery-anchor-row-index", type=int, default=1)
+    parser.add_argument("--timeout-recovery-anchor-row-delay-ms", type=int, default=300)
+    parser.add_argument("--timeout-recovery-target-row-delay-ms", type=int)
+    parser.add_argument("--timeout-recovery-max-attempts", type=int, default=20)
+    parser.add_argument("--timeout-recovery-slow-iterations-after", type=int, default=0)
+    parser.add_argument("--row-reload-on-reset-candidate-rejected", action="store_true")
+    parser.add_argument("--adaptive-pacing-enabled", action="store_true")
+    parser.add_argument("--adaptive-pacing-fast-iterations", type=int, default=50)
+    parser.add_argument("--adaptive-pacing-slow-iterations", type=int, default=10)
+    parser.add_argument("--adaptive-pacing-slowdown-percent", type=int, default=300)
+    parser.add_argument("--adaptive-pacing-include-row-select", action="store_true")
+    parser.add_argument("--submit-fast-path", action="store_true")
+    parser.add_argument("--submit-fast-after-max-price-click-ms", type=int)
+    parser.add_argument("--submit-fast-force-fast-timing", action=argparse.BooleanOptionalAction, default=None)
+    parser.add_argument("--submit-fast-defer-noncritical-flush", action=argparse.BooleanOptionalAction, default=None)
+    parser.add_argument("--submit-fast-precompute-static-prechecks", action=argparse.BooleanOptionalAction, default=None)
+    parser.add_argument("--submit-fast-keep-confirm-button-ready", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--foreground-acquire-timeout-ms", type=int, default=10000)
     parser.add_argument("--foreground-poll-ms", type=int, default=100)
     parser.add_argument("--foreground-stable-ms", type=int, default=300)
     parser.add_argument("--price-read-log-file", type=Path)
     parser.add_argument("--include-failed-price-reads", action="store_true")
     parser.add_argument("--price-read-console", action="store_true")
+    parser.add_argument("--digit-template-shadow", action="store_true")
+    parser.add_argument("--max-price-ocr-source", choices=("engine", "digit-template"), default="engine")
+    parser.add_argument("--digit-template-template-dir", type=Path, default=DEFAULT_DIGIT_TEMPLATE_DIR)
+    parser.add_argument("--digit-template-min-score", type=float, default=0.88)
+    parser.add_argument("--digit-template-min-margin", type=float, default=0.06)
+    parser.add_argument("--digit-template-strict-min-score", type=float, default=0.92)
+    parser.add_argument("--digit-template-strict-min-margin", type=float, default=0.08)
+    parser.add_argument("--digit-template-log-file", type=Path)
+    parser.add_argument("--digit-template-save-debug-failures", action="store_true")
     return parser
 
 
@@ -105,14 +160,77 @@ def main(
         _print_guidance(output, dry_run_info=args.dry_run_info)
         return 0
     if not args.verify_window:
-        output("NOT_READY: --verify-window is required for click-smoke-test, monitor-test, and execute modes.")
+        output("NOT_READY: --verify-window is required for click-smoke-test, monitor-test, reset-price-test, and execute modes.")
         return 2
-    if args.mode == LiveBuyMode.MONITOR_TEST.value and not args.enable_real_actions:
-        output("NOT_READY: monitor-test requires --enable-real-actions plus exact interactive arming.")
+    non_submit_modes = {LiveBuyMode.MONITOR_TEST.value, LiveBuyMode.RESET_PRICE_TEST.value}
+    shadow_modes = {LiveBuyMode.MONITOR_TEST.value, LiveBuyMode.RESET_PRICE_TEST.value, LiveBuyMode.EXECUTE.value}
+    digit_template_decision_modes = {
+        LiveBuyMode.MONITOR_TEST.value,
+        LiveBuyMode.RESET_PRICE_TEST.value,
+        LiveBuyMode.EXECUTE.value,
+    }
+    if args.digit_template_shadow and args.mode not in shadow_modes:
+        output("NOT_READY: --digit-template-shadow is supported only in monitor-test, reset-price-test, and execute modes.")
         return 2
-    if args.mode == LiveBuyMode.MONITOR_TEST.value and (args.allow_submit_buy or args.confirm_submit_token):
-        output("NOT_READY: monitor-test is non-submit only; submit flags are rejected fail-closed.")
+    if args.max_price_ocr_source == "digit-template" and args.mode not in digit_template_decision_modes:
+        output("NOT_READY: --max-price-ocr-source digit-template is supported only in monitor-test, reset-price-test, and execute.")
         return 2
+    if (args.reset_window_start or args.reset_window_end) and args.mode not in digit_template_decision_modes:
+        output("NOT_READY: reset-window monitoring is supported only in monitor-test, reset-price-test, and execute.")
+        return 2
+    if args.submit_fast_path and args.mode != LiveBuyMode.EXECUTE.value:
+        output("NOT_READY: --submit-fast-path is supported only in execute mode.")
+        return 2
+    if args.submit_fast_after_max_price_click_ms is not None and args.submit_fast_after_max_price_click_ms < 0:
+        output("NOT_READY: --submit-fast-after-max-price-click-ms must be >= 0.")
+        return 2
+    if not args.submit_fast_keep_confirm_button_ready:
+        output("NOT_READY: --submit-fast-keep-confirm-button-ready must remain enabled in T-106E.1.")
+        return 2
+    if (args.reset_window_start is None) != (args.reset_window_end is None):
+        output("NOT_READY: --reset-window-start and --reset-window-end must be supplied together.")
+        return 2
+    if args.reset_window_start is not None and args.reset_window_end is not None:
+        try:
+            args.reset_window_start = normalize_reset_window_time(
+                args.reset_window_start,
+                field_name="reset_window_start",
+            )[0]
+            args.reset_window_end = normalize_reset_window_time(
+                args.reset_window_end,
+                field_name="reset_window_end",
+            )[0]
+        except LiveBuyWorkflowError as exc:
+            output(f"NOT_READY: {exc}")
+            return 2
+    if args.mode in non_submit_modes and not args.enable_real_actions:
+        output(f"NOT_READY: {args.mode} requires --enable-real-actions plus exact interactive arming.")
+        return 2
+    if args.mode in non_submit_modes and (args.allow_submit_buy or args.confirm_submit_token):
+        output(f"NOT_READY: {args.mode} is non-submit only; submit flags are rejected fail-closed.")
+        return 2
+    if args.mode == LiveBuyMode.EXECUTE.value:
+        if not args.enable_real_actions:
+            output("NOT_READY: execute requires --enable-real-actions.")
+            return 2
+        if not args.allow_submit_buy:
+            output("NOT_READY: execute requires --allow-submit-buy.")
+            return 2
+        if args.confirm_submit_token != CONFIRM_SUBMIT_TOKEN:
+            output("NOT_READY: execute requires --confirm-submit-token CONFIRM_SINGLE_BUY.")
+            return 2
+        if args.trusted_max_price_click_token is None:
+            output("NOT_READY: execute requires --trusted-max-price-click-token TRUST_BUY_MAX_PRICE_CLICK.")
+            return 2
+        if args.trusted_max_price_click_token != TRUSTED_MAX_PRICE_CLICK_TOKEN:
+            output("NOT_READY: --trusted-max-price-click-token is invalid for execute mode.")
+            return 2
+        if args.reset_ratio_min is None or args.reset_ratio_max is None:
+            output("NOT_READY: execute requires --reset-ratio-min and --reset-ratio-max.")
+            return 2
+        if args.reset_ratio_min <= 0 or args.reset_ratio_max <= 0 or args.reset_ratio_min > args.reset_ratio_max:
+            output("NOT_READY: reset ratio bounds must be positive and reset-ratio-min must be <= reset-ratio-max.")
+            return 2
 
     arm_confirmed = False
     if args.enable_real_actions:
@@ -120,6 +238,8 @@ def main(
             expected = "ARM CLICK SMOKE TEST"
         elif args.mode == LiveBuyMode.MONITOR_TEST.value:
             expected = "ARM BUY MONITOR TEST"
+        elif args.mode == LiveBuyMode.RESET_PRICE_TEST.value:
+            expected = "ARM BUY RESET PRICE TEST"
         else:
             expected = "ARM SINGLE BUY"
         entered = input_func(f"Type exactly '{expected}' to arm real clicks: ")
@@ -141,6 +261,9 @@ def main(
         journal = getattr(workflow, "price_journal", None)
         if journal is not None and journal.actual_log_path is not None:
             output(f"Price read journal: {journal.actual_log_path}")
+        digit_template_shadow = getattr(workflow, "digit_template_shadow", None)
+        if digit_template_shadow is not None and digit_template_shadow.actual_log_path is not None:
+            output(f"Digit-template shadow log: {digit_template_shadow.actual_log_path}")
         output(
             f"Status: {result.final_state.value}; success={str(result.success).lower()}; "
             f"confirm_click_count={result.submission_guard.confirmation_click_count}"
@@ -163,14 +286,45 @@ def _build_workflow(
     loop_delay_ms = args.loop_delay_ms
     max_monitor_seconds = args.max_monitor_seconds
     max_iterations = args.max_iterations
-    if args.mode == LiveBuyMode.MONITOR_TEST.value:
+    reset_window_enabled = args.reset_window_start is not None and args.reset_window_end is not None
+    if args.mode in {
+        LiveBuyMode.MONITOR_TEST.value,
+        LiveBuyMode.RESET_PRICE_TEST.value,
+        LiveBuyMode.EXECUTE.value,
+    } and reset_window_enabled:
         loop_delay_ms = 100 if loop_delay_ms is None else loop_delay_ms
-        max_monitor_seconds = 30 if max_monitor_seconds is None else max_monitor_seconds
-        max_iterations = 5 if max_iterations is None else max_iterations
+        max_monitor_seconds = 0 if max_monitor_seconds is None else max_monitor_seconds
+        max_iterations = 0 if max_iterations is None else max_iterations
+    elif args.mode in {LiveBuyMode.MONITOR_TEST.value, LiveBuyMode.RESET_PRICE_TEST.value}:
+        loop_delay_ms = 100 if loop_delay_ms is None else loop_delay_ms
+        max_monitor_seconds = (0 if reset_window_enabled else 30) if max_monitor_seconds is None else max_monitor_seconds
+        max_iterations = (0 if reset_window_enabled else 5) if max_iterations is None else max_iterations
     else:
         loop_delay_ms = 20 if loop_delay_ms is None else loop_delay_ms
         max_monitor_seconds = 240 if max_monitor_seconds is None else max_monitor_seconds
         max_iterations = 1000 if max_iterations is None else max_iterations
+    timeout_recovery = TimeoutRecoveryConfig(
+        policy=args.timeout_recovery_policy,
+        anchor_row_index=args.timeout_recovery_anchor_row_index,
+        max_attempts=args.timeout_recovery_max_attempts,
+        slow_iterations_after=args.timeout_recovery_slow_iterations_after,
+        row_reload_on_reset_candidate_rejected=args.row_reload_on_reset_candidate_rejected,
+    )
+    adaptive_pacing = AdaptivePacingConfig(
+        enabled=args.adaptive_pacing_enabled,
+        fast_iterations=args.adaptive_pacing_fast_iterations,
+        slow_iterations=args.adaptive_pacing_slow_iterations,
+        slowdown_percent=args.adaptive_pacing_slowdown_percent,
+        include_row_select=args.adaptive_pacing_include_row_select,
+    )
+    submit_fast_path = SubmitFastPathConfig(
+        enabled=args.submit_fast_path,
+        after_max_price_click_ms=args.submit_fast_after_max_price_click_ms,
+        force_fast_timing=args.submit_fast_force_fast_timing,
+        defer_noncritical_flush=args.submit_fast_defer_noncritical_flush,
+        precompute_static_prechecks=args.submit_fast_precompute_static_prechecks,
+        keep_confirm_button_ready=args.submit_fast_keep_confirm_button_ready,
+    )
     schedule = LiveBuySchedule(
         reset_at=args.reset_at,
         reset_datetime=args.reset_datetime,
@@ -185,14 +339,24 @@ def _build_workflow(
         after_cancel_click_ms=args.after_cancel_click_ms,
         after_max_price_click_ms=args.after_max_price_click_ms,
         after_confirm_click_ms=args.after_confirm_click_ms,
+        post_submit_reopen_delay_ms=args.post_submit_reopen_delay_ms,
+        post_submit_verify_timeout_ms=args.post_submit_verify_timeout_ms,
+        post_submit_verify_poll_ms=args.post_submit_verify_poll_ms,
+        order_row_ocr_retry_limit=args.order_row_ocr_retry_limit,
+        order_row_ocr_retry_delay_ms=args.order_row_ocr_retry_delay_ms,
         favorite_page_timeout_ms=args.favorite_page_timeout_ms,
         ocr_retry_delay_ms=args.ocr_retry_delay_ms,
+        price_input_verify_timeout_ms=args.price_input_verify_timeout_ms,
+        price_input_poll_ms=args.price_input_poll_ms,
+        price_input_stable_reads=args.price_input_stable_reads,
         loop_delay_ms=loop_delay_ms,
         max_monitor_seconds=max_monitor_seconds,
         max_iterations=max_iterations,
         foreground_acquire_timeout_ms=args.foreground_acquire_timeout_ms,
         foreground_poll_ms=args.foreground_poll_ms,
         foreground_stable_ms=args.foreground_stable_ms,
+        timeout_recovery_anchor_row_delay_ms=args.timeout_recovery_anchor_row_delay_ms,
+        timeout_recovery_target_row_delay_ms=args.timeout_recovery_target_row_delay_ms,
     )
     config = LiveBuyConfig(
         mode=args.mode,
@@ -206,10 +370,22 @@ def _build_workflow(
         enable_real_actions=args.enable_real_actions,
         allow_submit_buy=args.allow_submit_buy,
         confirm_submit_token=args.confirm_submit_token,
+        trusted_max_price_click_token=args.trusted_max_price_click_token,
+        stop_on_reset=args.stop_on_reset,
         interactive_arm_confirmed=arm_confirmed,
         fixed_profile_path=str(args.fixed_profile),
         coordinate_mode=args.coordinate_mode,
         engine=args.engine,
+        digit_template_shadow_enabled=args.digit_template_shadow,
+        max_price_ocr_source=args.max_price_ocr_source,
+        reset_ratio_min=args.reset_ratio_min,
+        reset_ratio_max=args.reset_ratio_max,
+        reset_window_start=args.reset_window_start,
+        reset_window_end=args.reset_window_end,
+        favorite_page_ready_policy=args.favorite_page_ready_policy,
+        timeout_recovery=timeout_recovery,
+        adaptive_pacing=adaptive_pacing,
+        submit_fast_path=submit_fast_path,
     )
 
     dpi_service = DpiAwarenessService()
@@ -254,7 +430,8 @@ def _build_workflow(
         readiness_provider=readiness,
     )
 
-    safety = SafetyController(max_retry=args.max_iterations)
+    safety_max_retry = _safety_max_retry_for_workflow(max_iterations)
+    safety = SafetyController(max_retry=safety_max_retry)
     safety.mark_running(metadata={"run_id": run_id, "workflow": "buy"})
     policy = SafetyPolicy(
         mode=SafetyMode.PRODUCTION if args.enable_real_actions else SafetyMode.MOCK_DRY_RUN,
@@ -291,7 +468,43 @@ def _build_workflow(
         log_path=args.price_read_log_file,
         console_output=print if args.price_read_console else None,
         include_failed_price_reads=args.include_failed_price_reads,
+        reset_window_start=config.reset_window_start,
+        reset_window_end=config.reset_window_end,
+        favorite_page_ready_policy=config.favorite_page_ready_policy,
+        after_cancel_click_ms=config.timing.after_cancel_click_ms,
+        max_price_ocr_source=config.max_price_ocr_source,
+        max_iterations_user_value=config.timing.max_iterations,
+        max_monitor_seconds_user_value=config.timing.max_monitor_seconds,
     )
+    digit_template_service = None
+    if args.digit_template_shadow or args.max_price_ocr_source == "digit-template":
+        digit_template_service = DigitTemplateShadowService(
+            DigitTemplateShadowConfig(
+                enabled=True,
+                write_log=args.digit_template_shadow,
+                template_dir=args.digit_template_template_dir,
+                min_score=args.digit_template_min_score,
+                min_margin=args.digit_template_min_margin,
+                strict_min_score=args.digit_template_strict_min_score,
+                strict_min_margin=args.digit_template_strict_min_margin,
+                log_file=args.digit_template_log_file,
+                save_debug_failures=args.digit_template_save_debug_failures,
+                debug_failures_dir=DEFAULT_DIGIT_TEMPLATE_DEBUG_FAILURES_DIR,
+            ),
+            run_id=run_id,
+            clock=lambda: datetime.now().astimezone(),
+            monotonic=time_module.monotonic,
+        )
+    digit_template_decision_reader = None
+    if args.max_price_ocr_source == "digit-template":
+        if digit_template_service is None:
+            raise LiveBuyWorkflowError("Digit-template max-price OCR source was selected but no recognizer was configured.")
+        digit_template_decision_reader = FixedCoordinateDigitTemplateMaxPriceReader(
+            fixed_ocr,
+            digit_template_service,
+            title_contains=args.title_contains,
+            tolerance_px=args.tolerance_px,
+        )
     workflow = LiveBuyWorkflow(
         config=config,
         verifier=verifier,
@@ -305,6 +518,8 @@ def _build_workflow(
         stop_requested=lambda: not safety.can_execute_action(),
         run_id=run_id,
         price_journal=price_journal,
+        digit_template_shadow=digit_template_service,
+        digit_template_decision_reader=digit_template_decision_reader,
     )
     return (workflow, logger)
 
@@ -319,23 +534,65 @@ def _arming_summary(config: LiveBuyConfig) -> str:
         f"submission: {submit_mode}\n"
         f"favorite_row: {config.row_target_id}\n"
         f"success_quantity_less_than: {config.success_quantity_less_than}\n"
+        f"max_price_ocr_source: {config.max_price_ocr_source}\n"
+        f"confirm_token_present: {str(bool(config.confirm_submit_token)).lower()}\n"
+        f"confirm_token_verified: {str(config.confirm_submit_token == CONFIRM_SUBMIT_TOKEN).lower()}\n"
+        f"trusted_max_price_click_token_present: {str(bool(config.trusted_max_price_click_token)).lower()}\n"
+        f"trusted_max_price_click_token_verified: {str(config.trusted_max_price_click_token_valid).lower()}\n"
+        f"reset_ratio_min: {config.reset_ratio_min}\n"
+        f"reset_ratio_max: {config.reset_ratio_max}\n"
+        f"reset_window: {config.reset_window_start or 'none'}-{config.reset_window_end or 'none'}\n"
+        f"reset_window_active: {str(config.reset_window_enabled).lower()}\n"
+        f"reset_window_start_seconds: {config.reset_window_start_seconds}\n"
+        f"reset_window_end_seconds: {config.reset_window_end_seconds}\n"
+        f"max_iterations_user_value: {config.timing.max_iterations}\n"
+        f"iteration_cap_enabled: {str(config.timing.max_iterations > 0).lower()}\n"
+        f"max_monitor_seconds_user_value: {config.timing.max_monitor_seconds}\n"
+        f"monitor_seconds_cap_enabled: {str(config.timing.max_monitor_seconds > 0).lower()}\n"
+        f"favorite_page_ready_policy: {config.favorite_page_ready_policy}\n"
+        f"timeout_recovery_policy: {config.timeout_recovery.policy}\n"
+        f"timeout_recovery_anchor_row: {config.timeout_recovery.anchor_target_id}\n"
+        f"timeout_recovery_max_attempts: {config.timeout_recovery.max_attempts}\n"
+        f"row_reload_on_reset_candidate_rejected: {str(config.timeout_recovery.row_reload_on_reset_candidate_rejected).lower()}\n"
+        f"adaptive_pacing_enabled: {str(config.adaptive_pacing.enabled).lower()}\n"
+        f"adaptive_pacing_fast_iterations: {config.adaptive_pacing.fast_iterations}\n"
+        f"adaptive_pacing_slow_iterations: {config.adaptive_pacing.slow_iterations}\n"
+        f"adaptive_pacing_slowdown_percent: {config.adaptive_pacing.slowdown_percent}\n"
+        f"submit_fast_path: {str(config.submit_fast_path.enabled).lower()}\n"
+        f"submit_fast_after_max_price_click_ms: {config.submit_fast_path.after_max_price_click_ms}\n"
+        f"submit_fast_force_fast_timing: {str(config.submit_fast_path.force_fast_timing).lower()}\n"
+        f"submit_fast_defer_noncritical_flush: {str(config.submit_fast_path.defer_noncritical_flush).lower()}\n"
+        f"submit_fast_precompute_static_prechecks: {str(config.submit_fast_path.precompute_static_prechecks).lower()}\n"
+        f"submit_fast_keep_confirm_button_ready: {str(config.submit_fast_path.keep_confirm_button_ready).lower()}\n"
         "keyboard_price_entry: disabled\n"
         "single_submit_limit: 1 (not configurable)"
     )
+
+
+def _safety_max_retry_for_workflow(max_iterations: int) -> int:
+    return max_iterations if max_iterations > 0 else 1_000_000
 
 
 def _print_guidance(output: Callable[[str], None], *, dry_run_info: bool) -> None:
     output("Controlled Live BUY Workflow")
     output("Default mode is guidance only: no window enumeration, capture, OCR, click, or typing.")
     output("Only BUY is supported. SELL and keyboard price entry are not implemented.")
-    output("Use --mode click-smoke-test, --mode monitor-test, or --mode execute with --verify-window.")
+    output("Use --mode click-smoke-test, --mode monitor-test, --mode reset-price-test, or --mode execute with --verify-window.")
     output("Without --enable-real-actions, click requests are recorded as WOULD_CLICK only.")
     output("Real confirmation additionally requires --allow-submit-buy and token CONFIRM_SINGLE_BUY.")
     if dry_run_info:
         output("click-smoke-test: select row, open BUY, read max price, cancel, stop; never submit.")
         output("monitor-test: select row, baseline read, reopen/read/compare/cancel until reset or limit; never submit.")
-        output("execute: baseline, reset monitoring, input verification, one submit, order-row verification.")
+        output("reset-price-test: monitor until reset, click max price once, skip price-input OCR, stop before confirm.")
+        output("execute: baseline, reset monitoring, max-price click, one confirm, direct order-row verification.")
+        output("digit-template shadow: optional buy.max_price comparison logging; it never changes live decisions.")
+        output("max-price OCR source: engine by default; digit-template is allowed in execute only with all submit and trusted-click gates.")
+        output("reset-window loop: --reset-window-start HH:MM:SS --reset-window-end HH:MM:SS, with optional --favorite-page-ready-policy delay-only.")
+        output("timeout recovery: --timeout-recovery-policy favorite-row-reload suppresses blind cancel and reloads row 01 -> target row after pre-submit BUY-open timeouts.")
+        output("adaptive pacing: --adaptive-pacing-enabled alternates configured fast iterations with slowed iterations using multiplier percent.")
+        output("submit-fast-path: optional execute-only path reduces noncritical reset-to-confirm delay while keeping confirm readiness and click guards.")
         output("monitor-test arming text: ARM BUY MONITOR TEST.")
+        output("reset-price-test arming text: ARM BUY RESET PRICE TEST.")
         output("Real modes require exact interactive console arming text before scheduling begins.")
         output("After arming, manually switch to FC Online; the workflow waits for stable foreground focus.")
 

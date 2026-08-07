@@ -90,8 +90,8 @@ class FixedCoordinateOcrIntegrationTests(unittest.TestCase):
 
         self.assertEqual(profile.profile_id, "fc_online_1920x1080_physical_fixed")
         self.assertEqual(profile.coordinate_space, "game_client_physical_pixels")
-        self.assertEqual(resolved.live_client_region, {"x": 1350, "y": 425, "width": 200, "height": 30})
-        self.assertEqual(resolved.screen_region, {"x": 1357, "y": 455, "width": 200, "height": 30})
+        self.assertEqual(resolved.live_client_region, {"x": 1350, "y": 435, "width": 200, "height": 30})
+        self.assertEqual(resolved.screen_region, {"x": 1357, "y": 465, "width": 200, "height": 30})
         self.assertEqual(resolved.metadata["coordinate_scaling"], "none")
         self.assertIn("buy.confirm_button", profile.click_targets)
 

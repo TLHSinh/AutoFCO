@@ -55,6 +55,13 @@ def stub_config(*, mode: str, real: bool) -> LiveBuyConfig:
         favorite_row_index=3,
         schedule=LiveBuySchedule(start_now=True),
         enable_real_actions=real,
+        allow_submit_buy=real and mode == "execute",
+        confirm_submit_token="CONFIRM_SINGLE_BUY" if real and mode == "execute" else None,
+        trusted_max_price_click_token=(
+            "TRUST_BUY_MAX_PRICE_CLICK" if real and mode == "execute" else None
+        ),
+        reset_ratio_min=0.5 if mode == "execute" else None,
+        reset_ratio_max=1.5 if mode == "execute" else None,
         interactive_arm_confirmed=real,
     )
 
@@ -91,17 +98,17 @@ class LiveBuyScriptTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("--verify-window", " ".join(output))
 
-    def test_dry_run_without_enable_real_actions_does_not_prompt(self) -> None:
+    def test_click_smoke_dry_run_without_enable_real_actions_does_not_prompt(self) -> None:
         output: list[str] = []
         prompts: list[str] = []
-        workflow = StubWorkflow(stub_config(mode="execute", real=False))
+        workflow = StubWorkflow(stub_config(mode="click-smoke-test", real=False))
 
         def builder(args, armed, run_id):
             self.assertFalse(armed)
             return (workflow, None)
 
         code = self.script.main(
-            ["--mode", "execute", "--start-now", "--verify-window"],
+            ["--mode", "click-smoke-test", "--start-now", "--verify-window"],
             input_func=lambda prompt: prompts.append(prompt) or "",
             output=output.append,
             workflow_builder=builder,
@@ -142,6 +149,15 @@ class LiveBuyScriptTests(unittest.TestCase):
                 "--start-now",
                 "--verify-window",
                 "--enable-real-actions",
+                "--allow-submit-buy",
+                "--confirm-submit-token",
+                "CONFIRM_SINGLE_BUY",
+                "--trusted-max-price-click-token",
+                "TRUST_BUY_MAX_PRICE_CLICK",
+                "--reset-ratio-min",
+                "0.5",
+                "--reset-ratio-max",
+                "1.5",
             ],
             input_func=lambda prompt: prompts.append(prompt) or "ARM SINGLE BUY",
             output=lambda value: None,
@@ -205,6 +221,61 @@ class LiveBuyScriptTests(unittest.TestCase):
         self.assertFalse(calls)
         self.assertIn("non-submit", " ".join(output))
 
+    def test_reset_price_test_requires_real_actions(self) -> None:
+        calls: list[object] = []
+        output: list[str] = []
+        code = self.script.main(
+            ["--mode", "reset-price-test", "--start-now", "--verify-window"],
+            output=output.append,
+            workflow_builder=lambda *args: calls.append(args),
+        )
+        self.assertEqual(code, 2)
+        self.assertFalse(calls)
+        self.assertIn("--enable-real-actions", " ".join(output))
+
+    def test_reset_price_test_requires_exact_arm_phrase(self) -> None:
+        prompts: list[str] = []
+        workflow = StubWorkflow(stub_config(mode="reset-price-test", real=True))
+
+        def builder(args, armed, run_id):
+            self.assertTrue(armed)
+            return (workflow, None)
+
+        code = self.script.main(
+            [
+                "--mode",
+                "reset-price-test",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+            ],
+            input_func=lambda prompt: prompts.append(prompt) or "ARM BUY RESET PRICE TEST",
+            output=lambda value: None,
+            workflow_builder=builder,
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("ARM BUY RESET PRICE TEST", prompts[0])
+
+    def test_reset_price_test_rejects_submit_flags_fail_closed(self) -> None:
+        calls: list[object] = []
+        output: list[str] = []
+        code = self.script.main(
+            [
+                "--mode",
+                "reset-price-test",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--allow-submit-buy",
+            ],
+            input_func=lambda prompt: "ARM BUY RESET PRICE TEST",
+            output=output.append,
+            workflow_builder=lambda *args: calls.append(args),
+        )
+        self.assertEqual(code, 2)
+        self.assertFalse(calls)
+        self.assertIn("non-submit", " ".join(output))
+
     def test_submit_permission_requires_all_gates(self) -> None:
         args = self.script.build_parser().parse_args(
             [
@@ -216,6 +287,12 @@ class LiveBuyScriptTests(unittest.TestCase):
                 "--allow-submit-buy",
                 "--confirm-submit-token",
                 "CONFIRM_SINGLE_BUY",
+                "--trusted-max-price-click-token",
+                "TRUST_BUY_MAX_PRICE_CLICK",
+                "--reset-ratio-min",
+                "0.5",
+                "--reset-ratio-max",
+                "1.5",
             ]
         )
         config = LiveBuyConfig(
@@ -225,9 +302,13 @@ class LiveBuyScriptTests(unittest.TestCase):
             enable_real_actions=True,
             allow_submit_buy=args.allow_submit_buy,
             confirm_submit_token=args.confirm_submit_token,
+            trusted_max_price_click_token=args.trusted_max_price_click_token,
+            reset_ratio_min=args.reset_ratio_min,
+            reset_ratio_max=args.reset_ratio_max,
             interactive_arm_confirmed=True,
         )
         self.assertTrue(config.submit_permission)
+        self.assertTrue(config.trusted_max_price_click_token_valid)
 
     def test_parser_exposes_deterministic_timing_options(self) -> None:
         args = self.script.build_parser().parse_args(
@@ -246,6 +327,22 @@ class LiveBuyScriptTests(unittest.TestCase):
                 "50",
                 "--foreground-stable-ms",
                 "150",
+                "--post-submit-reopen-delay-ms",
+                "800",
+                "--post-submit-verify-timeout-ms",
+                "4500",
+                "--post-submit-verify-poll-ms",
+                "175",
+                "--order-row-ocr-retry-limit",
+                "6",
+                "--order-row-ocr-retry-delay-ms",
+                "160",
+                "--trusted-max-price-click-token",
+                "TRUST_BUY_MAX_PRICE_CLICK",
+                "--reset-ratio-min",
+                "0.9",
+                "--reset-ratio-max",
+                "1.1",
             ]
         )
         self.assertEqual(args.loop_delay_ms, 30)
@@ -253,6 +350,67 @@ class LiveBuyScriptTests(unittest.TestCase):
         self.assertEqual(args.foreground_acquire_timeout_ms, 9000)
         self.assertEqual(args.foreground_poll_ms, 50)
         self.assertEqual(args.foreground_stable_ms, 150)
+        self.assertEqual(args.post_submit_reopen_delay_ms, 800)
+        self.assertEqual(args.post_submit_verify_timeout_ms, 4500)
+        self.assertEqual(args.post_submit_verify_poll_ms, 175)
+        self.assertEqual(args.order_row_ocr_retry_limit, 6)
+        self.assertEqual(args.order_row_ocr_retry_delay_ms, 160)
+        self.assertEqual(args.trusted_max_price_click_token, "TRUST_BUY_MAX_PRICE_CLICK")
+        self.assertEqual(args.reset_ratio_min, 0.9)
+        self.assertEqual(args.reset_ratio_max, 1.1)
+
+    def test_parser_accepts_timeout_recovery_options(self) -> None:
+        args = self.script.build_parser().parse_args(
+            [
+                "--mode",
+                "execute",
+                "--start-now",
+                "--verify-window",
+                "--timeout-recovery-policy",
+                "favorite-row-reload",
+                "--timeout-recovery-anchor-row-index",
+                "1",
+                "--timeout-recovery-anchor-row-delay-ms",
+                "300",
+                "--timeout-recovery-target-row-delay-ms",
+                "1000",
+                "--timeout-recovery-max-attempts",
+                "20",
+                "--timeout-recovery-slow-iterations-after",
+                "2",
+                "--row-reload-on-reset-candidate-rejected",
+            ]
+        )
+        self.assertEqual(args.timeout_recovery_policy, "favorite-row-reload")
+        self.assertEqual(args.timeout_recovery_anchor_row_index, 1)
+        self.assertEqual(args.timeout_recovery_anchor_row_delay_ms, 300)
+        self.assertEqual(args.timeout_recovery_target_row_delay_ms, 1000)
+        self.assertEqual(args.timeout_recovery_max_attempts, 20)
+        self.assertEqual(args.timeout_recovery_slow_iterations_after, 2)
+        self.assertTrue(args.row_reload_on_reset_candidate_rejected)
+
+    def test_parser_accepts_adaptive_pacing_options(self) -> None:
+        args = self.script.build_parser().parse_args(
+            [
+                "--mode",
+                "execute",
+                "--start-now",
+                "--verify-window",
+                "--adaptive-pacing-enabled",
+                "--adaptive-pacing-fast-iterations",
+                "50",
+                "--adaptive-pacing-slow-iterations",
+                "10",
+                "--adaptive-pacing-slowdown-percent",
+                "300",
+                "--adaptive-pacing-include-row-select",
+            ]
+        )
+        self.assertTrue(args.adaptive_pacing_enabled)
+        self.assertEqual(args.adaptive_pacing_fast_iterations, 50)
+        self.assertEqual(args.adaptive_pacing_slow_iterations, 10)
+        self.assertEqual(args.adaptive_pacing_slowdown_percent, 300)
+        self.assertTrue(args.adaptive_pacing_include_row_select)
 
     def test_parser_uses_conservative_buy_readiness_defaults(self) -> None:
         args = self.script.build_parser().parse_args(
@@ -262,6 +420,409 @@ class LiveBuyScriptTests(unittest.TestCase):
         self.assertEqual(args.after_open_click_ms, 700)
         self.assertEqual(args.buy_window_open_timeout_ms, 4000)
         self.assertEqual(args.ocr_retry_delay_ms, 150)
+        self.assertTrue(args.stop_on_reset)
+
+    def test_parser_accepts_reset_price_test_and_price_input_options(self) -> None:
+        args = self.script.build_parser().parse_args(
+            [
+                "--mode",
+                "reset-price-test",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--price-input-verify-timeout-ms",
+                "2500",
+                "--price-input-poll-ms",
+                "100",
+                "--price-input-stable-reads",
+                "1",
+            ]
+        )
+        self.assertEqual(args.mode, "reset-price-test")
+        self.assertEqual(args.price_input_verify_timeout_ms, 2500)
+        self.assertEqual(args.price_input_poll_ms, 100)
+        self.assertEqual(args.price_input_stable_reads, 1)
+        self.assertEqual(args.after_max_price_click_ms, 150)
+
+    def test_parser_accepts_stop_on_reset_flag_and_zero_loop_delay(self) -> None:
+        args = self.script.build_parser().parse_args(
+            [
+                "--mode",
+                "monitor-test",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--stop-on-reset",
+                "--loop-delay-ms",
+                "0",
+            ]
+        )
+        self.assertTrue(args.stop_on_reset)
+        self.assertEqual(args.loop_delay_ms, 0)
+
+    def test_parser_accepts_submit_fast_path_options(self) -> None:
+        args = self.script.build_parser().parse_args(
+            [
+                "--mode",
+                "execute",
+                "--start-now",
+                "--verify-window",
+                "--submit-fast-path",
+                "--submit-fast-after-max-price-click-ms",
+                "75",
+                "--submit-fast-force-fast-timing",
+                "--submit-fast-defer-noncritical-flush",
+                "--submit-fast-precompute-static-prechecks",
+                "--submit-fast-keep-confirm-button-ready",
+            ]
+        )
+        self.assertTrue(args.submit_fast_path)
+        self.assertEqual(args.submit_fast_after_max_price_click_ms, 75)
+        self.assertTrue(args.submit_fast_force_fast_timing)
+        self.assertTrue(args.submit_fast_defer_noncritical_flush)
+        self.assertTrue(args.submit_fast_precompute_static_prechecks)
+        self.assertTrue(args.submit_fast_keep_confirm_button_ready)
+
+    def test_submit_fast_path_rejects_non_execute_before_arming(self) -> None:
+        calls: list[object] = []
+        prompts: list[str] = []
+        output: list[str] = []
+        code = self.script.main(
+            [
+                "--mode",
+                "monitor-test",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--submit-fast-path",
+            ],
+            input_func=lambda prompt: prompts.append(prompt) or "ARM BUY MONITOR TEST",
+            output=output.append,
+            workflow_builder=lambda *args: calls.append(args),
+        )
+        self.assertEqual(code, 2)
+        self.assertFalse(prompts)
+        self.assertFalse(calls)
+        self.assertIn("execute mode", " ".join(output))
+
+    def test_submit_fast_path_rejects_disabled_confirm_button_ready(self) -> None:
+        calls: list[object] = []
+        prompts: list[str] = []
+        output: list[str] = []
+        code = self.script.main(
+            [
+                "--mode",
+                "execute",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--allow-submit-buy",
+                "--confirm-submit-token",
+                "CONFIRM_SINGLE_BUY",
+                "--trusted-max-price-click-token",
+                "TRUST_BUY_MAX_PRICE_CLICK",
+                "--reset-ratio-min",
+                "0.5",
+                "--reset-ratio-max",
+                "1.5",
+                "--submit-fast-path",
+                "--no-submit-fast-keep-confirm-button-ready",
+            ],
+            input_func=lambda prompt: prompts.append(prompt) or "ARM SINGLE BUY",
+            output=output.append,
+            workflow_builder=lambda *args: calls.append(args),
+        )
+        self.assertEqual(code, 2)
+        self.assertFalse(prompts)
+        self.assertFalse(calls)
+        self.assertIn("must remain enabled", " ".join(output))
+
+    def test_parser_accepts_digit_template_shadow_options(self) -> None:
+        args = self.script.build_parser().parse_args(
+            [
+                "--mode",
+                "monitor-test",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--digit-template-shadow",
+                "--digit-template-template-dir",
+                "configs/ocr_digit_templates/fc_online_1920x1080_physical/v1",
+                "--digit-template-min-score",
+                "0.89",
+                "--digit-template-min-margin",
+                "0.07",
+                "--digit-template-strict-min-score",
+                "0.93",
+                "--digit-template-strict-min-margin",
+                "0.09",
+                "--digit-template-log-file",
+                "exports/logs/shadow.jsonl",
+                "--digit-template-save-debug-failures",
+            ]
+        )
+        self.assertTrue(args.digit_template_shadow)
+        self.assertEqual(args.digit_template_min_score, 0.89)
+        self.assertEqual(args.digit_template_min_margin, 0.07)
+        self.assertEqual(args.digit_template_strict_min_score, 0.93)
+        self.assertEqual(args.digit_template_strict_min_margin, 0.09)
+        self.assertEqual(args.digit_template_log_file, Path("exports/logs/shadow.jsonl"))
+        self.assertTrue(args.digit_template_save_debug_failures)
+
+    def test_parser_exposes_max_price_ocr_source_with_engine_default(self) -> None:
+        args = self.script.build_parser().parse_args(
+            ["--mode", "monitor-test", "--start-now", "--verify-window", "--enable-real-actions"]
+        )
+        self.assertEqual(args.max_price_ocr_source, "engine")
+        args = self.script.build_parser().parse_args(
+            [
+                "--mode",
+                "monitor-test",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--max-price-ocr-source",
+                "digit-template",
+            ]
+        )
+        self.assertEqual(args.max_price_ocr_source, "digit-template")
+
+    def test_parser_accepts_reset_window_and_fast_reopen_policy_options(self) -> None:
+        args = self.script.build_parser().parse_args(
+            [
+                "--mode",
+                "monitor-test",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--reset-window-start",
+                "03:55",
+                "--reset-window-end",
+                "04:15",
+                "--favorite-page-ready-policy",
+                "delay-only",
+                "--max-iterations",
+                "0",
+                "--max-monitor-seconds",
+                "0",
+            ]
+        )
+        self.assertEqual(args.reset_window_start, "03:55")
+        self.assertEqual(args.reset_window_end, "04:15")
+        self.assertEqual(args.favorite_page_ready_policy, "delay-only")
+        self.assertEqual(args.max_iterations, 0)
+        self.assertEqual(args.max_monitor_seconds, 0)
+
+    def test_reset_window_config_normalizes_hhmm_and_hhmmss_for_summary(self) -> None:
+        config = LiveBuyConfig(
+            mode="monitor-test",
+            favorite_row_index=3,
+            schedule=LiveBuySchedule(start_now=True),
+            enable_real_actions=True,
+            interactive_arm_confirmed=True,
+            reset_window_start="03:55",
+            reset_window_end="04:15:30",
+        )
+        summary = self.script._arming_summary(config)
+        self.assertIn("reset_window: 03:55:00-04:15:30", summary)
+        self.assertIn("reset_window_active: true", summary)
+        self.assertIn("reset_window_start_seconds: 14100", summary)
+        self.assertIn("reset_window_end_seconds: 15330", summary)
+        self.assertIn("max_iterations_user_value: 1000", summary)
+        self.assertIn("iteration_cap_enabled: true", summary)
+        self.assertIn("max_monitor_seconds_user_value: 240", summary)
+        self.assertIn("monitor_seconds_cap_enabled: true", summary)
+
+    def test_safety_max_retry_never_uses_zero_for_unlimited_reset_window_caps(self) -> None:
+        self.assertEqual(self.script._safety_max_retry_for_workflow(0), 1_000_000)
+        self.assertEqual(self.script._safety_max_retry_for_workflow(5), 5)
+
+    def test_reset_window_options_allow_guarded_execute_mode(self) -> None:
+        prompts: list[str] = []
+        workflow = StubWorkflow(stub_config(mode="execute", real=True))
+
+        def builder(args, armed, run_id):
+            self.assertTrue(armed)
+            self.assertEqual(args.reset_window_start, "03:55:00")
+            self.assertEqual(args.reset_window_end, "04:15:00")
+            return (workflow, None)
+
+        code = self.script.main(
+            [
+                "--mode",
+                "execute",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--allow-submit-buy",
+                "--confirm-submit-token",
+                "CONFIRM_SINGLE_BUY",
+                "--trusted-max-price-click-token",
+                "TRUST_BUY_MAX_PRICE_CLICK",
+                "--reset-ratio-min",
+                "0.5",
+                "--reset-ratio-max",
+                "1.5",
+                "--reset-window-start",
+                "03:55",
+                "--reset-window-end",
+                "04:15",
+            ],
+            input_func=lambda prompt: prompts.append(prompt) or "ARM SINGLE BUY",
+            output=lambda value: None,
+            workflow_builder=builder,
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("ARM SINGLE BUY", prompts[0])
+
+    def test_reset_window_requires_start_and_end_together(self) -> None:
+        calls: list[object] = []
+        output: list[str] = []
+        code = self.script.main(
+            [
+                "--mode",
+                "monitor-test",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--reset-window-start",
+                "03:55",
+            ],
+            input_func=lambda prompt: "ARM BUY MONITOR TEST",
+            output=output.append,
+            workflow_builder=lambda *args: calls.append(args),
+        )
+        self.assertEqual(code, 2)
+        self.assertFalse(calls)
+        self.assertIn("supplied together", " ".join(output))
+
+    def test_invalid_reset_window_time_rejects_before_arming_prompt(self) -> None:
+        calls: list[object] = []
+        prompts: list[str] = []
+        output: list[str] = []
+        code = self.script.main(
+            [
+                "--mode",
+                "monitor-test",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--reset-window-start",
+                "24:00:00",
+                "--reset-window-end",
+                "04:15:00",
+            ],
+            input_func=lambda prompt: prompts.append(prompt) or "ARM BUY MONITOR TEST",
+            output=output.append,
+            workflow_builder=lambda *args: calls.append(args),
+        )
+        self.assertEqual(code, 2)
+        self.assertFalse(prompts)
+        self.assertFalse(calls)
+        self.assertIn("hour", " ".join(output))
+
+    def test_execute_accepts_digit_template_max_price_source_with_all_gates(self) -> None:
+        prompts: list[str] = []
+        workflow = StubWorkflow(stub_config(mode="execute", real=True))
+
+        def builder(args, armed, run_id):
+            self.assertTrue(armed)
+            self.assertEqual(args.max_price_ocr_source, "digit-template")
+            return (workflow, None)
+
+        code = self.script.main(
+            [
+                "--mode",
+                "execute",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--allow-submit-buy",
+                "--confirm-submit-token",
+                "CONFIRM_SINGLE_BUY",
+                "--trusted-max-price-click-token",
+                "TRUST_BUY_MAX_PRICE_CLICK",
+                "--reset-ratio-min",
+                "0.5",
+                "--reset-ratio-max",
+                "1.5",
+                "--max-price-ocr-source",
+                "digit-template",
+            ],
+            input_func=lambda prompt: prompts.append(prompt) or "ARM SINGLE BUY",
+            output=lambda value: None,
+            workflow_builder=builder,
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("ARM SINGLE BUY", prompts[0])
+
+    def test_execute_rejects_digit_template_source_when_submit_gate_missing(self) -> None:
+        calls: list[object] = []
+        output: list[str] = []
+        code = self.script.main(
+            [
+                "--mode",
+                "execute",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--max-price-ocr-source",
+                "digit-template",
+            ],
+            output=output.append,
+            workflow_builder=lambda *args: calls.append(args),
+        )
+        self.assertEqual(code, 2)
+        self.assertFalse(calls)
+        self.assertIn("--allow-submit-buy", " ".join(output))
+
+    def test_execute_rejects_missing_or_invalid_trusted_max_price_token(self) -> None:
+        for token, expected in ((None, "requires --trusted-max-price-click-token"), ("BAD", "invalid")):
+            with self.subTest(token=token):
+                calls: list[object] = []
+                output: list[str] = []
+                args = [
+                    "--mode",
+                    "execute",
+                    "--start-now",
+                    "--verify-window",
+                    "--enable-real-actions",
+                    "--allow-submit-buy",
+                    "--confirm-submit-token",
+                    "CONFIRM_SINGLE_BUY",
+                    "--reset-ratio-min",
+                    "0.5",
+                    "--reset-ratio-max",
+                    "1.5",
+                ]
+                if token is not None:
+                    args.extend(["--trusted-max-price-click-token", token])
+                code = self.script.main(
+                    args,
+                    output=output.append,
+                    workflow_builder=lambda *values: calls.append(values),
+                )
+                self.assertEqual(code, 2)
+                self.assertFalse(calls)
+                self.assertIn(expected, " ".join(output))
+
+    def test_digit_template_shadow_rejects_click_smoke_mode(self) -> None:
+        calls: list[object] = []
+        output: list[str] = []
+        code = self.script.main(
+            [
+                "--mode",
+                "click-smoke-test",
+                "--start-now",
+                "--verify-window",
+                "--digit-template-shadow",
+            ],
+            output=output.append,
+            workflow_builder=lambda *args: calls.append(args),
+        )
+        self.assertEqual(code, 2)
+        self.assertFalse(calls)
+        self.assertIn("monitor-test, reset-price-test, and execute", " ".join(output))
 
     def test_dry_run_info_mentions_manual_foreground_handoff(self) -> None:
         output: list[str] = []

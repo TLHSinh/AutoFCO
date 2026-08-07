@@ -142,6 +142,17 @@ python scripts/check_fixed_coordinate_ocr.py --ocr-calibration --live-capture --
 
 Candidate diagnostics are written only under `exports/diagnostics` when `--save-debug-candidates` is supplied. Split-row fallback remains read-only: BUY combines `buy.order_table_last_row.price` plus `.quantity`; SELL combines `.quantity` plus `.price`.
 
+`T-108A` refreshes the physical profile after the FC Online UI layout change. BUY-critical targets now use `buy.max_price y=435`, `buy.price_input y=533`, `buy.order_table y=355`, `buy.order_table_last_row y=530`, and confirm/cancel button bboxes at `y=840`. Dynamic table scanning remains disabled; BUY order verification still reads the direct `buy.order_table_last_row` crop.
+
+For no-click visual coordinate QA, capture the manually prepared FC Online client with:
+
+```bash
+python scripts/capture_fixed_profile_regions.py --title-contains "FC ONLINE" --fixed-profile configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json --coordinate-mode physical --output-dir exports/diagnostics/fixed_profile_validation --targets favorite --draw-regions --draw-clicks --save-crops --save-json
+python scripts/capture_fixed_profile_regions.py --title-contains "FC ONLINE" --fixed-profile configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json --coordinate-mode physical --output-dir exports/diagnostics/fixed_profile_validation --targets buy.max_price,buy.order_table_last_row,buy.confirm_button,buy.cancel_button --draw-regions --draw-clicks --save-crops --save-json
+```
+
+The diagnostic writes a timestamped folder with a client screenshot, overlay, optional crops, and `report.json`. It never clicks, types, pastes, submits, or executes workflow actions.
+
 ## Workflow Start Precondition
 
 BUY/SELL workflows start from the manually prepared FC Online favorite-player page. The app does not open the game, navigate to TTCN, navigate to the favorite-player page, search for players, select season/upgrade, or prepare the favorite list. Future real clicks should use semantic region centers or calibrated safe click points; template matching is supporting UI evidence, not the default click source.
@@ -167,17 +178,73 @@ The monitor test extends the same non-submit real-click path through repeated BU
 python scripts/run_live_buy_workflow.py --mode monitor-test --enable-real-actions --workflow buy --favorite-row-index 3 --start-now --verify-window --title-contains "FC ONLINE" --fixed-profile configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json --coordinate-mode physical --engine auto --price-read-console --price-read-log-file exports/logs/buy_monitor_price_reads.log
 ```
 
-Current conservative timing defaults are `after_row_select_ms=1000`, `after_open_click_ms=700`, `buy_window_open_timeout_ms=4000`, and `ocr_retry_delay_ms=150`. The price-read journal records the baseline separately from numbered monitoring reads; failed OCR attempts are included only when `--include-failed-price-reads` is supplied.
+The reset-price test is also non-submit. It monitors until reset, keeps the BUY modal open, clicks `buy.max_price_click` exactly once, waits `after_max_price_click_ms`, and stops before any price-input OCR or confirmation. It requires `ARM BUY RESET PRICE TEST`; submit flags are rejected:
+
+```bash
+python scripts/run_live_buy_workflow.py --mode reset-price-test --enable-real-actions --workflow buy --favorite-row-index 3 --start-now --verify-window --title-contains "FC ONLINE" --fixed-profile configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json --coordinate-mode physical --engine auto --price-read-console --price-read-log-file exports/logs/buy_reset_price_reads.log
+```
+
+Current conservative timing defaults are `after_row_select_ms=1000`, `after_open_click_ms=700`, `buy_window_open_timeout_ms=4000`, `ocr_retry_delay_ms=150`, `after_max_price_click_ms=150`, `price_input_verify_timeout_ms=2500`, `price_input_poll_ms=100`, and `price_input_stable_reads=1`. The price-read journal records the baseline separately from numbered monitoring reads; failed OCR attempts are included only when `--include-failed-price-reads` is supplied.
+
+`T-105B` adds optional digit-template shadow mode for live `buy.max_price` reads in `monitor-test`, `reset-price-test`, and `execute`. Existing OCR remains the decision source; digit-template OCR reads the same max-price crop for comparison-only logging and never changes reset detection, selection, cancel, submit, or confirm behavior. Templates are loaded once at workflow startup.
+
+`T-105C.1` adds `--max-price-ocr-source digit-template` for non-submit `monitor-test` and `reset-price-test`. In that mode, `buy.max_price` readiness, baseline, current price, and reset/no-reset comparison use digit-template OCR only. Source OCR is not used as a fallback for `buy.max_price`; invalid digit-template reads retry and then fail closed through the existing timeout path. `T-106A` extends the same decision source to guarded `execute` runs only when all submit and trusted max-price-click gates are present.
+
+```bash
+python scripts/run_live_buy_workflow.py --mode monitor-test --enable-real-actions --workflow buy --favorite-row-index 3 --start-now --verify-window --title-contains "FC ONLINE" --fixed-profile configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json --coordinate-mode physical --engine auto --digit-template-shadow --digit-template-log-file exports/logs/digit_template_shadow_buy_max_price.jsonl
+python scripts/run_live_buy_workflow.py --mode reset-price-test --enable-real-actions --workflow buy --favorite-row-index 3 --start-now --verify-window --title-contains "FC ONLINE" --fixed-profile configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json --coordinate-mode physical --engine auto --digit-template-shadow --digit-template-save-debug-failures
+python scripts/run_live_buy_workflow.py --mode monitor-test --enable-real-actions --workflow buy --favorite-row-index 3 --start-now --verify-window --title-contains "FC ONLINE" --fixed-profile configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json --coordinate-mode physical --engine auto --max-price-ocr-source digit-template --price-read-console
+python scripts/run_live_buy_workflow.py --mode reset-price-test --enable-real-actions --workflow buy --favorite-row-index 3 --start-now --verify-window --title-contains "FC ONLINE" --fixed-profile configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json --coordinate-mode physical --engine auto --max-price-ocr-source digit-template
+```
+
+`T-105D.1` adds reset-window monitoring for `monitor-test`, `reset-price-test`, and guarded `execute`. Supplying `--reset-window-start HH:MM:SS --reset-window-end HH:MM:SS` waits before the first player-row click when started early, runs continuously while the local time is inside the window, and stops safely when the window expires. `HH:MM` is still accepted and normalized to `HH:MM:00`; cross-midnight windows such as `23:55:00` to `00:15:00` are supported. In reset-window mode, omitted limits default to unlimited loop caps; `--max-iterations 0` and `--max-monitor-seconds 0` also mean unlimited, while positive values remain optional safety caps.
+
+Use `--favorite-page-ready-policy delay-only` to skip the slower post-cancel favorite-page readiness wait during reset-window monitoring. After each `buy.cancel_button` click, the workflow waits `--after-cancel-click-ms`, emits `FAVORITE_PAGE_READINESS_SKIPPED`, and reopens BUY on the next guarded iteration. Every reopen still verifies the armed foreground window and waits for a fresh `buy.max_price` read before comparing. Monitor-test still stops before `buy.max_price_click` and `buy.confirm_button`.
+
+`T-106D` adds lag-safe execute pacing and recovery. A BUY modal is considered proven open only after `BUY_WINDOW_READY` and `MAX_PRICE_DECISION_READ_ACCEPTED`; pre-submit max-price timeouts suppress `buy.cancel_button` instead of blind-clicking it. With `--timeout-recovery-policy favorite-row-reload`, the workflow reloads selection by clicking `favorite.player_row_01`, waiting, then clicking the configured favorite row before continuing. `--adaptive-pacing-enabled` can run N fast monitoring iterations followed by M slowed iterations using `--adaptive-pacing-slowdown-percent` as a multiplier percent. The price-read journal keeps existing BASELINE/READ lines and appends reset-to-submit timing lines.
+
+`T-106E.1` adds an opt-in execute-only submit fast path. `--submit-fast-path` can replace only the post `buy.max_price_click` wait with `--submit-fast-after-max-price-click-ms`, force that submit delay to use base timing even when adaptive pacing is in slow mode, precompute static submit gates before monitoring, and defer noncritical flushes until after `BUY_CONFIRM_CLICKED`. It does not skip `confirm_button_ready()`, `resolve_click("buy.confirm_button")`, `_click()`, ClickPermission, FocusGuard, RegionGuard, SafetyPolicy, foreground/window/profile checks, reset-ratio validation, `buy_modal_proven_open`, or the single-submit invariant.
+
+```bash
+python scripts/run_live_buy_workflow.py --mode monitor-test --enable-real-actions --workflow buy --favorite-row-index 3 --start-now --verify-window --title-contains "FC ONLINE" --fixed-profile configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json --coordinate-mode physical --engine auto --max-price-ocr-source digit-template --reset-window-start 03:55:00 --reset-window-end 04:15:00 --favorite-page-ready-policy delay-only --price-read-console --price-read-log-file exports/logs/buy_monitor_price_reads.log
+python scripts/run_live_buy_workflow.py --mode reset-price-test --enable-real-actions --workflow buy --favorite-row-index 3 --start-now --verify-window --title-contains "FC ONLINE" --fixed-profile configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json --coordinate-mode physical --engine auto --max-price-ocr-source digit-template --reset-window-start 03:55:00 --reset-window-end 04:15:00 --favorite-page-ready-policy delay-only
+```
 
 After the interactive arming text is accepted, manually switch to FC Online. The workflow waits for the armed FC Online HWND to become foreground and remain stable before the first window verification or click. It does not call `SetForegroundWindow`, simulate Alt+Tab, click, or type during this handoff.
 
-Full execution uses a separately gated single-submit path. Non-submit real clicks require `--enable-real-actions`; `buy.confirm_button` additionally requires `--allow-submit-buy`, `--confirm-submit-token CONFIRM_SINGLE_BUY`, and the exact interactive text `ARM SINGLE BUY`. Without real-action enablement, semantic actions are logged as `WOULD_CLICK`. No keyboard price entry exists.
+Full execution uses a separately gated single-submit path. Execute requires `--enable-real-actions`, `--allow-submit-buy`, `--confirm-submit-token CONFIRM_SINGLE_BUY`, `--trusted-max-price-click-token TRUST_BUY_MAX_PRICE_CLICK`, explicit reset ratio bounds, and the exact interactive text `ARM SINGLE BUY`. After a validated reset, execute clicks `buy.max_price_click` exactly once, skips `buy.price_input` OCR, clicks `buy.confirm_button` exactly once, and verifies the direct `buy.order_table_last_row` region. No keyboard price entry exists.
 
 ```bash
-python scripts/run_live_buy_workflow.py --mode execute --enable-real-actions --allow-submit-buy --confirm-submit-token CONFIRM_SINGLE_BUY --favorite-row-index 3 --reset-at 14:00:00 --start-before-seconds 60 --success-quantity-less-than 5 --verify-window --title-contains "FC ONLINE" --fixed-profile configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json --coordinate-mode physical --engine auto --output-json exports/diagnostics/live_buy_run.json --log-file exports/logs/live_buy_run.log
+python scripts/run_live_buy_workflow.py --mode execute --enable-real-actions --allow-submit-buy --confirm-submit-token CONFIRM_SINGLE_BUY --trusted-max-price-click-token TRUST_BUY_MAX_PRICE_CLICK --favorite-row-index 3 --start-now --reset-window-start 03:55:00 --reset-window-end 04:15:00 --max-price-ocr-source digit-template --reset-ratio-min 0.7 --reset-ratio-max 1.3 --success-quantity-less-than 5 --verify-window --title-contains "FC ONLINE" --fixed-profile configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json --coordinate-mode physical --engine auto --favorite-page-ready-policy delay-only --timeout-recovery-policy favorite-row-reload --adaptive-pacing-enabled --adaptive-pacing-fast-iterations 50 --adaptive-pacing-slow-iterations 10 --adaptive-pacing-slowdown-percent 300 --output-json exports/diagnostics/live_buy_run.json --log-file exports/logs/live_buy_run.log
+```
+
+Submit-fast measurement example:
+
+```bash
+python scripts/run_live_buy_workflow.py --mode execute --enable-real-actions --allow-submit-buy --confirm-submit-token CONFIRM_SINGLE_BUY --trusted-max-price-click-token TRUST_BUY_MAX_PRICE_CLICK --favorite-row-index 3 --start-now --reset-window-start 03:55:00 --reset-window-end 04:15:00 --max-price-ocr-source digit-template --reset-ratio-min 0.7 --reset-ratio-max 1.3 --success-quantity-less-than 5 --verify-window --title-contains "FC ONLINE" --fixed-profile configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json --coordinate-mode physical --engine auto --favorite-page-ready-policy delay-only --timeout-recovery-policy favorite-row-reload --adaptive-pacing-enabled --submit-fast-path --submit-fast-after-max-price-click-ms 75 --submit-fast-force-fast-timing --submit-fast-defer-noncritical-flush --submit-fast-precompute-static-prechecks --output-json exports/diagnostics/live_buy_fast_submit.json --price-read-log-file exports/logs/buy_execute_price_reads.log
 ```
 
 Every click revalidates the armed HWND, foreground state, visibility, minimized state, physical client geometry, current client origin, profile target readiness, client bounds, FocusGuard, RegionGuard, ClickPermission, SafetyPolicy, and SafetyController. The confirmation guard records submission intent before the click and permanently forbids a second confirmation attempt. After confirmation, failures can only produce verification or post-submit terminal results; they cannot submit again.
+
+## Offline Digit Template OCR
+
+`T-105A` adds a deterministic, offline-only digit-template recognizer for the fixed-profile `buy.max_price` crop. It loads templates from `configs/ocr_digit_templates/fc_online_1920x1080_physical/v1/buy.max_price/`, segments full crop images left-to-right, matches only `0-9`, comma, and `B`, validates the B-suffix grammar, and normalizes the result to base value. It does not use Tesseract, PaddleOCR, screen capture, clicks, typing, or live workflow execution.
+
+Single-image recognition:
+
+```bash
+python scripts/recognize_digit_template_image.py --template-dir configs/ocr_digit_templates/fc_online_1920x1080_physical/v1 --target-id buy.max_price --image exports/ocr_digit_validation/fc_online_1920x1080_physical/v1/buy.max_price/images/20800B.png --save-debug exports/diagnostics/digit_template_debug --output-json exports/diagnostics/digit_template_single_20800B.json
+```
+
+Validation benchmark:
+
+```bash
+python scripts/benchmark_digit_templates.py --template-dir configs/ocr_digit_templates/fc_online_1920x1080_physical/v1 --validation-dir exports/ocr_digit_validation/fc_online_1920x1080_physical/v1/buy.max_price --target-id buy.max_price --labels-csv exports/ocr_digit_validation/fc_online_1920x1080_physical/v1/buy.max_price/labels.csv --output-json exports/diagnostics/digit_template_benchmark_buy_max_price.json --save-debug-failures exports/diagnostics/digit_template_failures
+```
+
+Debug and JSON output paths are project-local and are blocked from protected source/config/asset/test/template directories.
+
+Live shadow mode reuses the same template library but only as a comparator for `buy.max_price`. Agreement, conflict, no-read, and error events are logged as `DIGIT_TEMPLATE_SHADOW_*`; conflicts and no-reads do not abort or alter live workflow decisions.
 
 ## Safety
 

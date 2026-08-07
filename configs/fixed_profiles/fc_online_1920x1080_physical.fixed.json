@@ -6,34 +6,34 @@
   "regions": {
     "favorite.player_rows_area": {
       "x": 240,
-      "y": 240,
-      "width": 600,
-      "height": 685,
+      "y": 290,
+      "width": 820,
+      "height": 640,
       "row_height": 49,
       "visible_row_count": 14
     },
     "favorite.player_row_01": {
       "x": 240,
-      "y": 240,
-      "width": 600,
+      "y": 290,
+      "width": 820,
       "height": 49
     },
     "favorite.player_row_02": {
       "x": 240,
-      "y": 290,
-      "width": 600,
+      "y": 340,
+      "width": 820,
       "height": 49
     },
     "favorite.player_row_03": {
       "x": 240,
-      "y": 340,
-      "width": 600,
+      "y": 390,
+      "width": 820,
       "height": 49
     },
     "favorite.player_row_04": {
       "x": 240,
-      "y": 390,
-      "width": 600,
+      "y": 440,
+      "width": 820,
       "height": 49
     },
     "favorite.buy_open_button": {
@@ -52,24 +52,24 @@
     },
     "buy.max_price": {
       "x": 1350,
-      "y": 425,
+      "y": 435,
       "width": 200,
       "height": 30,
       "preprocess_hint": "grayscale_scale_2x"
     },
     "buy.price_input": {
       "x": 1125,
-      "y": 520,
+      "y": 533,
       "width": 425,
       "height": 50,
       "preprocess_hint": "grayscale_scale_2x"
     },
-    "buy.order_table": { "x": 760, "y": 345, "width": 310, "height": 400 },
+    "buy.order_table": { "x": 760, "y": 355, "width": 310, "height": 400 },
     "buy.order_table_last_row": {
       "x": 760,
-      "y": 520,
+      "y": 530,
       "width": 310,
-      "height": 20,
+      "height": 30,
       "preprocess_hint": "grayscale_scale_3x"
     },
     "sell.min_price": {
@@ -84,8 +84,7 @@
       "y": 615,
       "width": 425,
       "height": 50,
-      "preprocess_hint": "grayscale_scale_2x",
-      "note": "OCR region is valid; its separate click target is invalid."
+      "preprocess_hint": "grayscale_scale_2x"
     },
     "sell.order_table": { "x": 760, "y": 390, "width": 310, "height": 400 },
     "sell.order_table_first_row": {
@@ -97,10 +96,10 @@
     }
   },
   "click_targets": {
-    "favorite.player_row_01": { "click_x": 475, "click_y": 265 },
-    "favorite.player_row_02": { "click_x": 475, "click_y": 315 },
-    "favorite.player_row_03": { "click_x": 475, "click_y": 360 },
-    "favorite.player_row_04": { "click_x": 475, "click_y": 410 },
+    "favorite.player_row_01": { "click_x": 475, "click_y": 315 },
+    "favorite.player_row_02": { "click_x": 475, "click_y": 365 },
+    "favorite.player_row_03": { "click_x": 475, "click_y": 415 },
+    "favorite.player_row_04": { "click_x": 475, "click_y": 465 },
     "favorite.buy_open_button": {
       "click_x": 1320,
       "click_y": 960,
@@ -117,13 +116,13 @@
       "bbox_width": 200,
       "bbox_height": 42
     },
-    "buy.max_price_click": { "click_x": 1500, "click_y": 435 },
-    "buy.price_input_focus": { "click_x": 1280, "click_y": 545 },
+    "buy.max_price_click": { "click_x": 1500, "click_y": 450 },
+    "buy.price_input_focus": { "click_x": 1280, "click_y": 560 },
     "buy.confirm_button": {
       "click_x": 1240,
-      "click_y": 835,
+      "click_y": 865,
       "bbox_x": 1135,
-      "bbox_y": 813,
+      "bbox_y": 840,
       "bbox_width": 200,
       "bbox_height": 42,
       "status": "ready",
@@ -131,13 +130,13 @@
     },
     "buy.cancel_button": {
       "click_x": 1445,
-      "click_y": 835,
+      "click_y": 865,
       "bbox_x": 1350,
-      "bbox_y": 815,
+      "bbox_y": 840,
       "bbox_width": 200,
       "bbox_height": 42
     },
-    "sell.min_price_click": { "click_x": 1500, "click_y": 440 },
+    "sell.min_price_click": { "click_x": 1500, "click_y": 445 },
     "sell.price_input_focus": {
       "click_x": 1240,
       "click_y": 640,
@@ -213,7 +212,7 @@
     "Dynamic table scanning is disabled by design; direct calibrated row crops are the order-verification source."
   ],
   "metadata": {
-    "source": "T-102F user-refined physical fixed coordinates",
+    "source": "T-108A refreshed physical fixed coordinates after FC Online UI layout change",
     "rectangle_convention": "[x, x + width), [y, y + height)",
     "coordinate_mode": "physical",
     "coordinate_scaling": "none"

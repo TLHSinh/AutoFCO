@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -350,7 +351,7 @@ class FixedCoordinateOcrTests(unittest.TestCase):
         self.assertEqual(report.metadata["dpi"]["dpi_scale"], 1.5)
         self.assertTrue(report.metadata["dpi"]["dpi_virtualized"])
         self.assertEqual(report.metadata["dpi"]["estimated_physical_client_size"], {"width": 1920, "height": 1080})
-        self.assertEqual(report.resolved_regions[0].screen_region, {"x": 1360, "y": 470, "width": 200, "height": 30})
+        self.assertEqual(report.resolved_regions[0].screen_region, {"x": 1360, "y": 480, "width": 200, "height": 30})
 
     def test_logical_physical_fallback_fails_without_capture_compatibility(self) -> None:
         profile = FixedCoordinateProfile.load_from_path(
@@ -384,6 +385,88 @@ class FixedCoordinateOcrTests(unittest.TestCase):
         self.assertEqual(findings[("click_target", "buy.confirm_button")].status, "ready")
         self.assertEqual(findings[("table_contract", "buy.order_table")].status, "ready")
         self.assertEqual(findings[("table_contract", "sell.order_table")].status, "ready")
+
+    def test_t108a_refreshed_physical_profile_coordinates_are_ready(self) -> None:
+        path = Path("configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json")
+        raw_profile = json.loads(path.read_text(encoding="utf-8"))
+        profile = FixedCoordinateProfile.load_from_path(path)
+        findings = {(item.category, item.target_id): item for item in profile.validate_profile().findings}
+
+        self.assertEqual(raw_profile["metadata"]["coordinate_scaling"], "none")
+        self.assertEqual(profile.coordinate_space, "game_client_physical_pixels")
+        self.assertEqual(profile.reference_client_width, 1920)
+        self.assertEqual(profile.reference_client_height, 1080)
+
+        for target_id, region in raw_profile["regions"].items():
+            with self.subTest(region=target_id):
+                for field in ("x", "y", "width", "height"):
+                    self.assertIs(type(region[field]), int)
+                self.assertGreater(region["width"], 0)
+                self.assertGreater(region["height"], 0)
+                self.assertLessEqual(region["x"] + region["width"], 1920)
+                self.assertLessEqual(region["y"] + region["height"], 1080)
+
+        for target_id, target in raw_profile["click_targets"].items():
+            with self.subTest(click_target=target_id):
+                self.assertIs(type(target["click_x"]), int)
+                self.assertIs(type(target["click_y"]), int)
+                for field in ("bbox_x", "bbox_y", "bbox_width", "bbox_height"):
+                    if field in target:
+                        self.assertIs(type(target[field]), int)
+
+        expected_regions = {
+            "favorite.player_rows_area": {"x": 240, "y": 290, "width": 820, "height": 640},
+            "favorite.player_row_01": {"x": 240, "y": 290, "width": 820, "height": 49},
+            "favorite.player_row_02": {"x": 240, "y": 340, "width": 820, "height": 49},
+            "favorite.player_row_03": {"x": 240, "y": 390, "width": 820, "height": 49},
+            "favorite.player_row_04": {"x": 240, "y": 440, "width": 820, "height": 49},
+            "buy.max_price": {"x": 1350, "y": 435, "width": 200, "height": 30},
+            "buy.price_input": {"x": 1125, "y": 533, "width": 425, "height": 50},
+            "buy.order_table": {"x": 760, "y": 355, "width": 310, "height": 400},
+            "buy.order_table_last_row": {"x": 760, "y": 530, "width": 310, "height": 20},
+        }
+        for target_id, expected in expected_regions.items():
+            with self.subTest(target_id=target_id):
+                region = profile.regions[target_id]
+                self.assertEqual(
+                    {"x": region.x, "y": region.y, "width": region.width, "height": region.height},
+                    expected,
+                )
+                self.assertEqual(findings[("ocr_region", target_id)].status, "ready")
+
+        for index in range(1, 5):
+            target_id = f"favorite.player_row_{index:02d}"
+            row = profile.regions[target_id]
+            click = profile.click_targets[target_id]
+            with self.subTest(row_click=target_id):
+                self.assertLessEqual(row.x, click.center_x)
+                self.assertLess(click.center_x, row.right)
+                self.assertLessEqual(row.y, click.center_y)
+                self.assertLess(click.center_y, row.bottom)
+                self.assertEqual(findings[("click_target", target_id)].status, "ready")
+
+        expected_clicks = {
+            "favorite.buy_open_button": (1320, 960, {"x": 1215, "y": 940, "width": 200, "height": 42}),
+            "buy.confirm_button": (1240, 865, {"x": 1135, "y": 840, "width": 200, "height": 42}),
+            "buy.cancel_button": (1445, 865, {"x": 1350, "y": 840, "width": 200, "height": 42}),
+        }
+        for target_id, (x, y, bbox) in expected_clicks.items():
+            click = profile.click_targets[target_id]
+            with self.subTest(click_bbox=target_id):
+                self.assertEqual((click.center_x, click.center_y), (x, y))
+                self.assertEqual(click.bbox, bbox)
+                self.assertLessEqual(bbox["x"], x)
+                self.assertLess(x, bbox["x"] + bbox["width"])
+                self.assertLessEqual(bbox["y"], y)
+                self.assertLess(y, bbox["y"] + bbox["height"])
+                self.assertEqual(findings[("click_target", target_id)].status, "ready")
+
+        self.assertFalse(raw_profile["table_contracts"]["buy.order_table"]["row_scanning_enabled"])
+        self.assertFalse(raw_profile["table_contracts"]["sell.order_table"]["row_scanning_enabled"])
+        self.assertEqual(
+            raw_profile["table_contracts"]["buy.order_table"]["direct_diagnostic_target"],
+            "buy.order_table_last_row",
+        )
 
     def test_calibration_target_groups_use_direct_rows(self) -> None:
         self.assertEqual(calibration_targets_for_workflow("buy"), (

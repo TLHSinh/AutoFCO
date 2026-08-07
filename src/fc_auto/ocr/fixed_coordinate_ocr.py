@@ -239,6 +239,7 @@ class FixedCoordinateOcrReadResult:
     resolved_region: dict[str, Any]
     crop_saved_path: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
+    crop_frame: ImageFrame | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "target_id", _required_text(self.target_id, "target_id"))
@@ -655,6 +656,47 @@ class FixedCoordinateOcrService:
             },
         )
 
+    def capture_target_crop(
+        self,
+        target_id: str,
+        *,
+        workflow: str = "buy",
+        title_contains: str = "FC ONLINE",
+        verify_window: bool = True,
+        tolerance_px: int = 5,
+    ) -> ImageFrame:
+        if not verify_window:
+            raise SuppliedImageOcrError("Live fixed-coordinate crop capture requires --verify-window.")
+        clean_workflow = workflow_filter(workflow)
+        window, dpi_diagnostics, window_metadata = self._ready_window(
+            title_contains=title_contains,
+            normalize_window=False,
+            desired_client_width=self.profile.reference_client_width,
+            desired_client_height=self.profile.reference_client_height,
+            desired_window_left=0,
+            desired_window_top=0,
+            tolerance_px=tolerance_px,
+        )
+        resolved = self.resolve_targets(
+            (target_id,),
+            window=window,
+            tolerance_px=tolerance_px,
+            dpi_diagnostics=dpi_diagnostics,
+        )[0]
+        crop = self._crop_region(self._capture_source_frame(), resolved)
+        crop.metadata.update(
+            {
+                "fixed_coordinate_crop_only": True,
+                "workflow": clean_workflow,
+                "target_id": target_id,
+                "resolved_region": resolved.to_dict(),
+                "coordinate_mode": self._coordinate_mode,
+                "dpi": dpi_diagnostics.to_dict(),
+                **window_metadata,
+            }
+        )
+        return crop
+
     def _preprocessing_for_target(self, target_id: str, requested_mode: str) -> str:
         if requested_mode != "from-profile":
             return normalize_preprocessing_mode(requested_mode)
@@ -777,6 +819,7 @@ class FixedCoordinateOcrService:
                 preprocessed.frame,
                 resolved_region=resolved_region,
                 crop_saved_path=str(crop_saved_path) if crop_saved_path is not None else None,
+                crop_frame=crop,
                 crop_metadata=deepcopy(crop.metadata),
                 preprocessing=preprocessed.to_dict(),
                 compare_ocr_configs=compare_ocr_configs,
@@ -789,6 +832,7 @@ class FixedCoordinateOcrService:
             preprocessed.frame,
             resolved_region=resolved_region,
             crop_saved_path=str(crop_saved_path) if crop_saved_path is not None else None,
+            crop_frame=crop,
             crop_metadata=deepcopy(crop.metadata),
             preprocessing=preprocessed.to_dict(),
         )
@@ -800,6 +844,7 @@ class FixedCoordinateOcrService:
         *,
         resolved_region: ResolvedFixedRegion,
         crop_saved_path: str | None,
+        crop_frame: ImageFrame,
         crop_metadata: dict[str, Any],
         preprocessing: dict[str, Any],
         compare_ocr_configs: bool,
@@ -881,6 +926,7 @@ class FixedCoordinateOcrService:
                 normalized_text=best.cleaned_text or None,
                 confidence=best.confidence,
                 crop_saved_path=crop_saved_path,
+                crop_frame=crop_frame,
                 crop_metadata=crop_metadata,
                 preprocessing=preprocessing,
                 metadata=metadata,
@@ -898,6 +944,7 @@ class FixedCoordinateOcrService:
             message=_success_message(resolved_region.target_id),
             resolved_region=resolved_region.to_dict(),
             crop_saved_path=crop_saved_path,
+            crop_frame=crop_frame,
             metadata={
                 "fixed_coordinate_ocr": True,
                 "selected_engine": self._selected_engine,
@@ -916,6 +963,7 @@ class FixedCoordinateOcrService:
         *,
         resolved_region: ResolvedFixedRegion,
         crop_saved_path: str | None,
+        crop_frame: ImageFrame,
         crop_metadata: dict[str, Any],
         preprocessing: dict[str, Any],
     ) -> FixedCoordinateOcrReadResult:
@@ -924,6 +972,7 @@ class FixedCoordinateOcrService:
                 resolved_region=resolved_region,
                 message=self._unconfigured_message(),
                 crop_saved_path=crop_saved_path,
+                crop_frame=crop_frame,
                 crop_metadata=crop_metadata,
                 preprocessing=preprocessing,
                 metadata={"ocr_unavailable": True},
@@ -935,6 +984,7 @@ class FixedCoordinateOcrService:
                 resolved_region=resolved_region,
                 message=f"OCR service failed: {exc}",
                 crop_saved_path=crop_saved_path,
+                crop_frame=crop_frame,
                 crop_metadata=crop_metadata,
                 preprocessing=preprocessing,
                 metadata={"ocr_error": type(exc).__name__},
@@ -948,6 +998,7 @@ class FixedCoordinateOcrService:
                 normalized_text=normalized_text,
                 confidence=confidence,
                 crop_saved_path=crop_saved_path,
+                crop_frame=crop_frame,
                 crop_metadata=crop_metadata,
                 preprocessing=preprocessing,
                 metadata={"engine_names": engine_names},
@@ -965,6 +1016,7 @@ class FixedCoordinateOcrService:
                 normalized_text=normalized_text,
                 confidence=confidence,
                 crop_saved_path=crop_saved_path,
+                crop_frame=crop_frame,
                 crop_metadata=crop_metadata,
                 preprocessing=preprocessing,
                 metadata={
@@ -986,6 +1038,7 @@ class FixedCoordinateOcrService:
             message=_success_message(resolved_region.target_id),
             resolved_region=resolved_region.to_dict(),
             crop_saved_path=crop_saved_path,
+            crop_frame=crop_frame,
             metadata={
                 "fixed_coordinate_ocr": True,
                 "selected_engine": self._selected_engine,
@@ -1226,6 +1279,7 @@ class FixedCoordinateOcrService:
         normalized_text: str | None = None,
         confidence: float | None = None,
         crop_saved_path: str | None,
+        crop_frame: ImageFrame | None = None,
         crop_metadata: dict[str, Any],
         preprocessing: dict[str, Any],
         metadata: dict[str, Any] | None = None,
@@ -1241,6 +1295,7 @@ class FixedCoordinateOcrService:
             message=message,
             resolved_region=resolved_region.to_dict(),
             crop_saved_path=crop_saved_path,
+            crop_frame=crop_frame,
             metadata={
                 "fixed_coordinate_ocr": True,
                 "selected_engine": self._selected_engine,

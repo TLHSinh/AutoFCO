@@ -4,11 +4,16 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
 from enum import StrEnum
+import re
 from typing import Any
 
 
 class LiveBuyWorkflowError(RuntimeError):
     """Raised when a controlled live BUY run cannot continue safely."""
+
+
+CONFIRM_SUBMIT_TOKEN = "CONFIRM_SINGLE_BUY"
+TRUSTED_MAX_PRICE_CLICK_TOKEN = "TRUST_BUY_MAX_PRICE_CLICK"
 
 
 class LiveBuyState(StrEnum):
@@ -29,11 +34,17 @@ class LiveBuyState(StrEnum):
     COMPARING_PRICE = "COMPARING_PRICE"
     NO_RESET = "NO_RESET"
     CLOSING_BUY_WINDOW = "CLOSING_BUY_WINDOW"
+    BUY_CLOSED = "BUY_CLOSED"
+    TIMEOUT_OR_ROW_RELOAD_RECOVERY = "TIMEOUT_OR_ROW_RELOAD_RECOVERY"
+    RESET_CANDIDATE_REJECTED = "RESET_CANDIDATE_REJECTED"
     RESET_DETECTED = "RESET_DETECTED"
     MONITOR_TEST_COMPLETED = "MONITOR_TEST_COMPLETED"
     MONITOR_TIMEOUT = "MONITOR_TIMEOUT"
     SELECTING_NEW_MAX_PRICE = "SELECTING_NEW_MAX_PRICE"
+    WAITING_FOR_PRICE_INPUT = "WAITING_FOR_PRICE_INPUT"
     VERIFYING_PRICE_INPUT = "VERIFYING_PRICE_INPUT"
+    RESET_PRICE_TEST_COMPLETED = "RESET_PRICE_TEST_COMPLETED"
+    RESET_PRICE_TEST_FAILED = "RESET_PRICE_TEST_FAILED"
     SUBMITTING_BUY_ONCE = "SUBMITTING_BUY_ONCE"
     WAITING_FOR_FAVORITE_PAGE = "WAITING_FOR_FAVORITE_PAGE"
     REOPENING_BUY_FOR_VERIFICATION = "REOPENING_BUY_FOR_VERIFICATION"
@@ -65,6 +76,7 @@ TERMINAL_LIVE_BUY_STATES = frozenset(
 class LiveBuyMode(StrEnum):
     CLICK_SMOKE_TEST = "click-smoke-test"
     MONITOR_TEST = "monitor-test"
+    RESET_PRICE_TEST = "reset-price-test"
     EXECUTE = "execute"
 
 
@@ -74,16 +86,26 @@ class LiveBuyTiming:
     buy_window_open_timeout_ms: int = 4000
     after_open_click_ms: int = 700
     after_cancel_click_ms: int = 60
-    after_max_price_click_ms: int = 60
+    after_max_price_click_ms: int = 150
     after_confirm_click_ms: int = 150
+    post_submit_reopen_delay_ms: int = 700
+    post_submit_verify_timeout_ms: int = 4000
+    post_submit_verify_poll_ms: int = 150
+    order_row_ocr_retry_limit: int = 5
+    order_row_ocr_retry_delay_ms: int = 150
     favorite_page_timeout_ms: int = 2000
     ocr_retry_delay_ms: int = 150
+    price_input_verify_timeout_ms: int = 2500
+    price_input_poll_ms: int = 100
+    price_input_stable_reads: int = 1
     loop_delay_ms: int = 20
     max_monitor_seconds: int = 240
     max_iterations: int = 1000
     foreground_acquire_timeout_ms: int = 10000
     foreground_poll_ms: int = 100
     foreground_stable_ms: int = 300
+    timeout_recovery_anchor_row_delay_ms: int = 300
+    timeout_recovery_target_row_delay_ms: int | None = None
 
     def __post_init__(self) -> None:
         settle_fields = (
@@ -92,19 +114,42 @@ class LiveBuyTiming:
             "after_cancel_click_ms",
             "after_max_price_click_ms",
             "after_confirm_click_ms",
+            "post_submit_reopen_delay_ms",
+            "post_submit_verify_poll_ms",
+            "order_row_ocr_retry_delay_ms",
             "ocr_retry_delay_ms",
-            "loop_delay_ms",
+            "timeout_recovery_anchor_row_delay_ms",
         )
         for name in settle_fields:
             value = getattr(self, name)
             if not _is_int(value) or value < 10:
                 raise LiveBuyWorkflowError(f"{name} must be an integer >= 10 ms.")
-        for name in ("buy_window_open_timeout_ms", "favorite_page_timeout_ms", "max_monitor_seconds"):
+        if not _is_int(self.loop_delay_ms) or self.loop_delay_ms < 0:
+            raise LiveBuyWorkflowError("loop_delay_ms must be an integer >= 0 ms.")
+        if self.timeout_recovery_target_row_delay_ms is not None:
+            if (
+                not _is_int(self.timeout_recovery_target_row_delay_ms)
+                or self.timeout_recovery_target_row_delay_ms < 10
+            ):
+                raise LiveBuyWorkflowError("timeout_recovery_target_row_delay_ms must be an integer >= 10 ms.")
+        for name in ("buy_window_open_timeout_ms", "favorite_page_timeout_ms"):
             value = getattr(self, name)
             if not _is_int(value) or value <= 0:
                 raise LiveBuyWorkflowError(f"{name} must be a positive integer.")
-        if not _is_int(self.max_iterations) or self.max_iterations <= 0:
-            raise LiveBuyWorkflowError("max_iterations must be a positive integer.")
+        if not _is_int(self.post_submit_verify_timeout_ms) or self.post_submit_verify_timeout_ms <= 0:
+            raise LiveBuyWorkflowError("post_submit_verify_timeout_ms must be a positive integer.")
+        if not _is_int(self.order_row_ocr_retry_limit) or self.order_row_ocr_retry_limit < 1:
+            raise LiveBuyWorkflowError("order_row_ocr_retry_limit must be an integer >= 1.")
+        if not _is_int(self.max_monitor_seconds) or self.max_monitor_seconds < 0:
+            raise LiveBuyWorkflowError("max_monitor_seconds must be an integer >= 0.")
+        if not _is_int(self.price_input_verify_timeout_ms) or self.price_input_verify_timeout_ms <= 0:
+            raise LiveBuyWorkflowError("price_input_verify_timeout_ms must be a positive integer.")
+        if not _is_int(self.price_input_poll_ms) or self.price_input_poll_ms < 20:
+            raise LiveBuyWorkflowError("price_input_poll_ms must be an integer >= 20 ms.")
+        if not _is_int(self.price_input_stable_reads) or self.price_input_stable_reads <= 0:
+            raise LiveBuyWorkflowError("price_input_stable_reads must be a positive integer.")
+        if not _is_int(self.max_iterations) or self.max_iterations < 0:
+            raise LiveBuyWorkflowError("max_iterations must be an integer >= 0.")
         if not _is_int(self.foreground_acquire_timeout_ms) or self.foreground_acquire_timeout_ms <= 0:
             raise LiveBuyWorkflowError("foreground_acquire_timeout_ms must be a positive integer.")
         if not _is_int(self.foreground_poll_ms) or self.foreground_poll_ms < 20:
@@ -122,14 +167,143 @@ class LiveBuyTiming:
             "after_cancel_click_ms": self.after_cancel_click_ms,
             "after_max_price_click_ms": self.after_max_price_click_ms,
             "after_confirm_click_ms": self.after_confirm_click_ms,
+            "post_submit_reopen_delay_ms": self.post_submit_reopen_delay_ms,
+            "post_submit_verify_timeout_ms": self.post_submit_verify_timeout_ms,
+            "post_submit_verify_poll_ms": self.post_submit_verify_poll_ms,
+            "order_row_ocr_retry_limit": self.order_row_ocr_retry_limit,
+            "order_row_ocr_retry_delay_ms": self.order_row_ocr_retry_delay_ms,
             "favorite_page_timeout_ms": self.favorite_page_timeout_ms,
             "ocr_retry_delay_ms": self.ocr_retry_delay_ms,
+            "price_input_verify_timeout_ms": self.price_input_verify_timeout_ms,
+            "price_input_poll_ms": self.price_input_poll_ms,
+            "price_input_stable_reads": self.price_input_stable_reads,
             "loop_delay_ms": self.loop_delay_ms,
             "max_monitor_seconds": self.max_monitor_seconds,
             "max_iterations": self.max_iterations,
             "foreground_acquire_timeout_ms": self.foreground_acquire_timeout_ms,
             "foreground_poll_ms": self.foreground_poll_ms,
             "foreground_stable_ms": self.foreground_stable_ms,
+            "timeout_recovery_anchor_row_delay_ms": self.timeout_recovery_anchor_row_delay_ms,
+            "timeout_recovery_target_row_delay_ms": self.timeout_recovery_target_row_delay_ms,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class AdaptivePacingConfig:
+    enabled: bool = False
+    fast_iterations: int = 50
+    slow_iterations: int = 10
+    slowdown_percent: int = 300
+    include_row_select: bool = False
+
+    def __post_init__(self) -> None:
+        for name in ("enabled", "include_row_select"):
+            if not isinstance(getattr(self, name), bool):
+                raise LiveBuyWorkflowError(f"adaptive pacing {name} must be a boolean.")
+        if not _is_int(self.fast_iterations) or self.fast_iterations < 1:
+            raise LiveBuyWorkflowError("adaptive_pacing_fast_iterations must be an integer >= 1.")
+        if not _is_int(self.slow_iterations) or self.slow_iterations < 1:
+            raise LiveBuyWorkflowError("adaptive_pacing_slow_iterations must be an integer >= 1.")
+        if not _is_int(self.slowdown_percent) or self.slowdown_percent < 100:
+            raise LiveBuyWorkflowError("adaptive_pacing_slowdown_percent must be an integer >= 100.")
+
+    @property
+    def multiplier(self) -> float:
+        return self.slowdown_percent / 100.0
+
+    def mode_for_iteration(self, iteration: int) -> str:
+        if not self.enabled:
+            return "fast"
+        cycle = self.fast_iterations + self.slow_iterations
+        position = (iteration - 1) % cycle
+        return "fast" if position < self.fast_iterations else "slow"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "enabled": self.enabled,
+            "fast_iterations": self.fast_iterations,
+            "slow_iterations": self.slow_iterations,
+            "slowdown_percent": self.slowdown_percent,
+            "multiplier": self.multiplier,
+            "include_row_select": self.include_row_select,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class SubmitFastPathConfig:
+    enabled: bool = False
+    after_max_price_click_ms: int | None = None
+    force_fast_timing: bool | None = None
+    defer_noncritical_flush: bool | None = None
+    precompute_static_prechecks: bool | None = None
+    keep_confirm_button_ready: bool = True
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.enabled, bool):
+            raise LiveBuyWorkflowError("submit_fast_path enabled must be a boolean.")
+        for name in ("force_fast_timing", "defer_noncritical_flush", "precompute_static_prechecks"):
+            value = getattr(self, name)
+            if value is not None and not isinstance(value, bool):
+                raise LiveBuyWorkflowError(f"submit_fast_{name} must be a boolean when supplied.")
+            if value is None:
+                object.__setattr__(self, name, self.enabled)
+        if not isinstance(self.keep_confirm_button_ready, bool):
+            raise LiveBuyWorkflowError("submit_fast_keep_confirm_button_ready must be a boolean.")
+        if not self.keep_confirm_button_ready:
+            raise LiveBuyWorkflowError("submit_fast_keep_confirm_button_ready must remain enabled in T-106E.1.")
+        if self.after_max_price_click_ms is not None:
+            if not _is_int(self.after_max_price_click_ms) or self.after_max_price_click_ms < 0:
+                raise LiveBuyWorkflowError("submit_fast_after_max_price_click_ms must be an integer >= 0.")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "enabled": self.enabled,
+            "after_max_price_click_ms": self.after_max_price_click_ms,
+            "force_fast_timing": self.force_fast_timing,
+            "defer_noncritical_flush": self.defer_noncritical_flush,
+            "precompute_static_prechecks": self.precompute_static_prechecks,
+            "keep_confirm_button_ready": self.keep_confirm_button_ready,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class TimeoutRecoveryConfig:
+    policy: str = "abort"
+    anchor_row_index: int = 1
+    max_attempts: int = 20
+    slow_iterations_after: int = 0
+    row_reload_on_reset_candidate_rejected: bool = False
+
+    def __post_init__(self) -> None:
+        policy = str(self.policy).strip().lower()
+        if policy not in {"abort", "favorite-row-reload"}:
+            raise LiveBuyWorkflowError("timeout_recovery_policy must be abort or favorite-row-reload.")
+        object.__setattr__(self, "policy", policy)
+        if not _is_int(self.anchor_row_index) or self.anchor_row_index < 1:
+            raise LiveBuyWorkflowError("timeout_recovery_anchor_row_index must be a positive integer.")
+        if not _is_int(self.max_attempts) or self.max_attempts < 1:
+            raise LiveBuyWorkflowError("timeout_recovery_max_attempts must be an integer >= 1.")
+        if not _is_int(self.slow_iterations_after) or self.slow_iterations_after < 0:
+            raise LiveBuyWorkflowError("timeout_recovery_slow_iterations_after must be an integer >= 0.")
+        if not isinstance(self.row_reload_on_reset_candidate_rejected, bool):
+            raise LiveBuyWorkflowError("row_reload_on_reset_candidate_rejected must be a boolean.")
+
+    @property
+    def enabled(self) -> bool:
+        return self.policy == "favorite-row-reload"
+
+    @property
+    def anchor_target_id(self) -> str:
+        return f"favorite.player_row_{self.anchor_row_index:02d}"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "policy": self.policy,
+            "anchor_row_index": self.anchor_row_index,
+            "anchor_target_id": self.anchor_target_id,
+            "max_attempts": self.max_attempts,
+            "slow_iterations_after": self.slow_iterations_after,
+            "row_reload_on_reset_candidate_rejected": self.row_reload_on_reset_candidate_rejected,
         }
 
 
@@ -205,10 +379,22 @@ class LiveBuyConfig:
     enable_real_actions: bool = False
     allow_submit_buy: bool = False
     confirm_submit_token: str | None = None
+    trusted_max_price_click_token: str | None = None
+    stop_on_reset: bool = True
     interactive_arm_confirmed: bool = False
     fixed_profile_path: str = "configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json"
     coordinate_mode: str = "physical"
     engine: str = "auto"
+    digit_template_shadow_enabled: bool = False
+    max_price_ocr_source: str = "engine"
+    reset_ratio_min: float | None = None
+    reset_ratio_max: float | None = None
+    reset_window_start: str | None = None
+    reset_window_end: str | None = None
+    favorite_page_ready_policy: str = "verify"
+    timeout_recovery: TimeoutRecoveryConfig = field(default_factory=TimeoutRecoveryConfig)
+    adaptive_pacing: AdaptivePacingConfig = field(default_factory=AdaptivePacingConfig)
+    submit_fast_path: SubmitFastPathConfig = field(default_factory=SubmitFastPathConfig)
 
     def __post_init__(self) -> None:
         try:
@@ -220,8 +406,57 @@ class LiveBuyConfig:
             raise LiveBuyWorkflowError("favorite_row_index must be a positive integer.")
         if not isinstance(self.schedule, LiveBuySchedule):
             raise LiveBuyWorkflowError("Live BUY schedule is required.")
+        source = str(self.max_price_ocr_source).strip().lower()
+        if source not in {"engine", "digit-template"}:
+            raise LiveBuyWorkflowError("max_price_ocr_source must be engine or digit-template.")
+        if source == "digit-template" and mode not in {
+            LiveBuyMode.MONITOR_TEST,
+            LiveBuyMode.RESET_PRICE_TEST,
+            LiveBuyMode.EXECUTE,
+        }:
+            raise LiveBuyWorkflowError(
+                "Digit-template max-price decision OCR is allowed only in monitor-test, reset-price-test, and execute."
+            )
+        object.__setattr__(self, "max_price_ocr_source", source)
+        supplied_reset_window = (self.reset_window_start is not None, self.reset_window_end is not None)
+        if any(supplied_reset_window) and not all(supplied_reset_window):
+            raise LiveBuyWorkflowError("reset_window_start and reset_window_end must be supplied together.")
+        if self.reset_window_enabled and mode not in {
+            LiveBuyMode.MONITOR_TEST,
+            LiveBuyMode.RESET_PRICE_TEST,
+            LiveBuyMode.EXECUTE,
+        }:
+            raise LiveBuyWorkflowError("Reset-window monitoring is supported only in monitor-test, reset-price-test, and execute.")
+        if self.reset_window_enabled:
+            start_display, _ = normalize_reset_window_time(
+                self.reset_window_start or "",
+                field_name="reset_window_start",
+            )
+            end_display, _ = normalize_reset_window_time(
+                self.reset_window_end or "",
+                field_name="reset_window_end",
+            )
+            object.__setattr__(self, "reset_window_start", start_display)
+            object.__setattr__(self, "reset_window_end", end_display)
+        policy = str(self.favorite_page_ready_policy).strip().lower()
+        if policy not in {"verify", "delay-only"}:
+            raise LiveBuyWorkflowError("favorite_page_ready_policy must be verify or delay-only.")
+        object.__setattr__(self, "favorite_page_ready_policy", policy)
         if not isinstance(self.timing, LiveBuyTiming):
             raise LiveBuyWorkflowError("Live BUY timing configuration is required.")
+        if not isinstance(self.timeout_recovery, TimeoutRecoveryConfig):
+            raise LiveBuyWorkflowError("Live BUY timeout recovery configuration is required.")
+        if not isinstance(self.adaptive_pacing, AdaptivePacingConfig):
+            raise LiveBuyWorkflowError("Live BUY adaptive pacing configuration is required.")
+        if not isinstance(self.submit_fast_path, SubmitFastPathConfig):
+            raise LiveBuyWorkflowError("Live BUY submit-fast-path configuration is required.")
+        if self.submit_fast_path.enabled and mode != LiveBuyMode.EXECUTE:
+            raise LiveBuyWorkflowError("submit-fast-path is supported only in execute mode.")
+        if not self.reset_window_enabled:
+            if self.timing.max_iterations <= 0:
+                raise LiveBuyWorkflowError("max_iterations must be positive unless reset-window mode is enabled.")
+            if self.timing.max_monitor_seconds <= 0:
+                raise LiveBuyWorkflowError("max_monitor_seconds must be positive unless reset-window mode is enabled.")
         if not isinstance(self.title_contains, str) or not self.title_contains.strip():
             raise LiveBuyWorkflowError("title_contains is required.")
         if not _is_int(self.tolerance_px) or self.tolerance_px < 0:
@@ -235,6 +470,19 @@ class LiveBuyConfig:
         for name in ("enable_real_actions", "allow_submit_buy", "interactive_arm_confirmed"):
             if not isinstance(getattr(self, name), bool):
                 raise LiveBuyWorkflowError(f"{name} must be a boolean.")
+        if not isinstance(self.stop_on_reset, bool):
+            raise LiveBuyWorkflowError("stop_on_reset must be a boolean.")
+        ratio_min = _optional_float(self.reset_ratio_min)
+        ratio_max = _optional_float(self.reset_ratio_max)
+        if (ratio_min is None) != (ratio_max is None):
+            raise LiveBuyWorkflowError("reset_ratio_min and reset_ratio_max must be supplied together.")
+        if ratio_min is not None and ratio_max is not None:
+            if ratio_min <= 0 or ratio_max <= 0:
+                raise LiveBuyWorkflowError("reset ratio bounds must be positive.")
+            if ratio_min > ratio_max:
+                raise LiveBuyWorkflowError("reset_ratio_min must be <= reset_ratio_max.")
+        object.__setattr__(self, "reset_ratio_min", ratio_min)
+        object.__setattr__(self, "reset_ratio_max", ratio_max)
         if self.enable_real_actions and not self.interactive_arm_confirmed:
             raise LiveBuyWorkflowError("Real actions require the exact interactive arm confirmation.")
 
@@ -248,9 +496,38 @@ class LiveBuyConfig:
             self.mode == LiveBuyMode.EXECUTE
             and self.enable_real_actions
             and self.allow_submit_buy
-            and self.confirm_submit_token == "CONFIRM_SINGLE_BUY"
+            and self.confirm_submit_token == CONFIRM_SUBMIT_TOKEN
             and self.interactive_arm_confirmed
         )
+
+    @property
+    def trusted_max_price_click_token_valid(self) -> bool:
+        return self.trusted_max_price_click_token == TRUSTED_MAX_PRICE_CLICK_TOKEN
+
+    @property
+    def trusted_max_price_click_permission(self) -> bool:
+        return (
+            self.mode == LiveBuyMode.EXECUTE
+            and self.enable_real_actions
+            and self.interactive_arm_confirmed
+            and self.trusted_max_price_click_token_valid
+        )
+
+    @property
+    def reset_window_enabled(self) -> bool:
+        return self.reset_window_start is not None and self.reset_window_end is not None
+
+    @property
+    def reset_window_start_seconds(self) -> int | None:
+        if self.reset_window_start is None:
+            return None
+        return normalize_reset_window_time(self.reset_window_start, field_name="reset_window_start")[1]
+
+    @property
+    def reset_window_end_seconds(self) -> int | None:
+        if self.reset_window_end is None:
+            return None
+        return normalize_reset_window_time(self.reset_window_end, field_name="reset_window_end")[1]
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -265,12 +542,34 @@ class LiveBuyConfig:
             "ocr_retry_limit": self.ocr_retry_limit,
             "enable_real_actions": self.enable_real_actions,
             "allow_submit_buy": self.allow_submit_buy,
-            "confirm_submit_token_valid": self.confirm_submit_token == "CONFIRM_SINGLE_BUY",
+            "confirm_submit_token_valid": self.confirm_submit_token == CONFIRM_SUBMIT_TOKEN,
+            "trusted_max_price_click_token_present": bool(self.trusted_max_price_click_token),
+            "trusted_max_price_click_token_valid": self.trusted_max_price_click_token_valid,
+            "trusted_max_price_click_permission": self.trusted_max_price_click_permission,
+            "stop_on_reset": self.stop_on_reset,
             "interactive_arm_confirmed": self.interactive_arm_confirmed,
             "submit_permission": self.submit_permission,
             "fixed_profile_path": self.fixed_profile_path,
             "coordinate_mode": self.coordinate_mode,
             "engine": self.engine,
+            "digit_template_shadow_enabled": self.digit_template_shadow_enabled,
+            "max_price_ocr_source": self.max_price_ocr_source,
+            "reset_ratio_min": self.reset_ratio_min,
+            "reset_ratio_max": self.reset_ratio_max,
+            "reset_window_start": self.reset_window_start,
+            "reset_window_end": self.reset_window_end,
+            "reset_window_enabled": self.reset_window_enabled,
+            "reset_window_active": self.reset_window_enabled,
+            "reset_window_start_seconds": self.reset_window_start_seconds,
+            "reset_window_end_seconds": self.reset_window_end_seconds,
+            "max_iterations_user_value": self.timing.max_iterations,
+            "iteration_cap_enabled": self.timing.max_iterations > 0,
+            "max_monitor_seconds_user_value": self.timing.max_monitor_seconds,
+            "monitor_seconds_cap_enabled": self.timing.max_monitor_seconds > 0,
+            "favorite_page_ready_policy": self.favorite_page_ready_policy,
+            "timeout_recovery": self.timeout_recovery.to_dict(),
+            "adaptive_pacing": self.adaptive_pacing.to_dict(),
+            "submit_fast_path": self.submit_fast_path.to_dict(),
         }
 
 
@@ -286,6 +585,7 @@ class LivePriceRead:
     tesseract_config_id: str | None = None
     parse_source: str = "direct"
     metadata: dict[str, Any] = field(default_factory=dict)
+    crop_frame: Any | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if not self.target_id or not self.raw_text.strip():
@@ -383,6 +683,49 @@ class BuySubmissionGuard:
         }
 
 
+@dataclass(slots=True)
+class ResetPriceSelectionGuard:
+    armed_run_id: str
+    selection_attempted: bool = False
+    selection_click_count: int = 0
+    selection_clicked_at: datetime | None = None
+    selected_price: int | None = None
+    target_id: str | None = None
+
+    def prepare_selection(self, *, target_id: str, price_base_value: int) -> None:
+        if self.selection_attempted or self.selection_click_count != 0:
+            raise LiveBuyWorkflowError("A reset-price selection has already been attempted for this run.")
+        if not _is_int(price_base_value) or price_base_value <= 0:
+            raise LiveBuyWorkflowError("Reset selection price must be positive.")
+        self.selection_attempted = True
+        self.target_id = target_id
+        self.selected_price = price_base_value
+
+    def record_selection_clicked(self, timestamp: datetime) -> None:
+        if not self.selection_attempted:
+            raise LiveBuyWorkflowError("Reset-price selection intent must be recorded before clicking.")
+        if self.selection_click_count != 0:
+            raise LiveBuyWorkflowError("A second reset-price selection click is forbidden.")
+        self.selection_click_count = 1
+        self.selection_clicked_at = timestamp
+
+    def assert_no_second_selection(self) -> None:
+        if self.selection_attempted or self.selection_click_count >= 1:
+            raise LiveBuyWorkflowError("A second reset-price selection request is forbidden.")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "armed_run_id": self.armed_run_id,
+            "selection_attempted": self.selection_attempted,
+            "selection_click_count": self.selection_click_count,
+            "selection_clicked_at": (
+                self.selection_clicked_at.isoformat() if self.selection_clicked_at else None
+            ),
+            "selected_price": self.selected_price,
+            "target_id": self.target_id,
+        }
+
+
 @dataclass(frozen=True, slots=True)
 class LiveBuyEvent:
     run_id: str
@@ -460,6 +803,7 @@ class LiveBuyResult:
     order_row: LiveOrderRowRead | None
     success_quantity_less_than: int
     submission_guard: BuySubmissionGuard
+    reset_price_selection_guard: ResetPriceSelectionGuard | None
     events: tuple[LiveBuyEvent, ...]
     message: str
     metadata: dict[str, Any] = field(default_factory=dict)
@@ -490,6 +834,11 @@ class LiveBuyResult:
             "order_row": self.order_row.to_dict() if self.order_row else None,
             "success_quantity_less_than": self.success_quantity_less_than,
             "submission_guard": self.submission_guard.to_dict(),
+            "reset_price_selection_guard": (
+                self.reset_price_selection_guard.to_dict()
+                if self.reset_price_selection_guard
+                else None
+            ),
             "events": [event.to_dict() for event in self.events],
             "message": self.message,
             "metadata": deepcopy(self.metadata),
@@ -498,3 +847,30 @@ class LiveBuyResult:
 
 def _is_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _optional_float(value: object) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise LiveBuyWorkflowError("reset ratio bounds must be numbers.")
+    if isinstance(value, (int, float)):
+        return float(value)
+    raise LiveBuyWorkflowError("reset ratio bounds must be numbers.")
+
+
+def normalize_reset_window_time(value: str, *, field_name: str) -> tuple[str, int]:
+    match = re.fullmatch(r"(\d{2}):(\d{2})(?::(\d{2}))?", value)
+    if match is None:
+        raise LiveBuyWorkflowError(f"{field_name} must use HH:MM:SS format; HH:MM is accepted as HH:MM:00.")
+    hour = int(match.group(1))
+    minute = int(match.group(2))
+    second = int(match.group(3) or "0")
+    if hour > 23:
+        raise LiveBuyWorkflowError(f"{field_name} hour must be between 00 and 23.")
+    if minute > 59:
+        raise LiveBuyWorkflowError(f"{field_name} minute must be between 00 and 59.")
+    if second > 59:
+        raise LiveBuyWorkflowError(f"{field_name} second must be between 00 and 59.")
+    normalized = f"{hour:02d}:{minute:02d}:{second:02d}"
+    return normalized, hour * 3600 + minute * 60 + second
