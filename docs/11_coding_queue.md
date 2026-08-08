@@ -110,6 +110,7 @@ This milestone adds the first explicitly authorized real-click workflow for BUY 
 | T-106A Execute Single BUY Completion       | DONE    | Execute can use digit-template max-price OCR behind full gates, click max price once, confirm once, and verify the direct BUY order row. |
 | T-106D BUY Execute Pacing/Recovery         | DONE    | Execute suppresses blind cancel on unproven BUY modal timeouts, can row-reload safely, supports adaptive pacing, and journals reset-to-submit timing. |
 | T-106E.1 BUY Submit Fast Path              | DONE    | Opt-in execute submit-fast path shortens/measures the post max-price-click submit delay while preserving confirm readiness, semantic click, and all submit guards. |
+| T-106E.2-SKIP Confirm Readiness Skip       | DONE    | Explicit execute submit-fast opt-in can skip only confirm_button_ready(); all other dynamic guards and guarded confirm click path remain enabled. |
 | T-108A Fixed Profile Layout Refresh        | DONE    | Physical 1920x1080 profile coordinates refreshed after UI layout change; no-click capture diagnostics added for overlays, crops, and JSON reports. |
 
 ## 3. Completed Tickets

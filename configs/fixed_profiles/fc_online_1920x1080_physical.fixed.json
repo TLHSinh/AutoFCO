@@ -69,7 +69,7 @@
       "x": 760,
       "y": 530,
       "width": 310,
-      "height": 30,
+      "height": 20,
       "preprocess_hint": "grayscale_scale_3x"
     },
     "sell.min_price": {

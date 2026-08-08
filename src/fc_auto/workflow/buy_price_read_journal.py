@@ -214,6 +214,10 @@ class BuyPriceReadSummary:
     submit_fast_after_max_price_click_ms: int | None = None
     submit_fast_force_fast_timing: bool | None = None
     submit_fast_deferred_flush_enabled: bool | None = None
+    submit_fast_skip_confirm_button_ready: bool = False
+    submit_fast_confirm_button_ready_skipped: bool = False
+    submit_fast_confirm_button_ready_skipped_at: datetime | None = None
+    submit_fast_readiness_skip_under_50ms_acknowledged: bool | None = None
     submit_fast_static_precheck_ready_at: datetime | None = None
     submit_fast_path_started_at: datetime | None = None
     submit_fast_max_price_click_requested_at: datetime | None = None
@@ -357,6 +361,16 @@ class BuyPriceReadSummary:
             "submit_fast_after_max_price_click_ms": self.submit_fast_after_max_price_click_ms,
             "submit_fast_force_fast_timing": self.submit_fast_force_fast_timing,
             "submit_fast_deferred_flush_enabled": self.submit_fast_deferred_flush_enabled,
+            "submit_fast_skip_confirm_button_ready": self.submit_fast_skip_confirm_button_ready,
+            "submit_fast_confirm_button_ready_skipped": self.submit_fast_confirm_button_ready_skipped,
+            "submit_fast_confirm_button_ready_skipped_at": (
+                self.submit_fast_confirm_button_ready_skipped_at.isoformat()
+                if self.submit_fast_confirm_button_ready_skipped_at
+                else None
+            ),
+            "submit_fast_readiness_skip_under_50ms_acknowledged": (
+                self.submit_fast_readiness_skip_under_50ms_acknowledged
+            ),
             "submit_fast_static_precheck_ready_at": (
                 self.submit_fast_static_precheck_ready_at.isoformat()
                 if self.submit_fast_static_precheck_ready_at
@@ -939,6 +953,12 @@ class BuyPriceReadJournal:
             submit_fast_after_max_price_click_ms=fast.get("SubmitFastAfterMaxPriceClickMs"),
             submit_fast_force_fast_timing=fast.get("SubmitFastForceFastTiming"),
             submit_fast_deferred_flush_enabled=fast.get("SubmitFastDeferredFlushEnabled"),
+            submit_fast_skip_confirm_button_ready=bool(fast.get("SubmitFastSkipConfirmButtonReady", False)),
+            submit_fast_confirm_button_ready_skipped=bool(fast.get("SubmitFastConfirmButtonReadySkipped", False)),
+            submit_fast_confirm_button_ready_skipped_at=_parse_dt(fast.get("SubmitFastConfirmButtonReadySkippedAt")),
+            submit_fast_readiness_skip_under_50ms_acknowledged=fast.get(
+                "SubmitFastReadinessSkipUnder50msAcknowledged"
+            ),
             submit_fast_static_precheck_ready_at=_parse_dt(fast.get("SubmitFastStaticPrecheckReadyAt")),
             submit_fast_path_started_at=_parse_dt(fast.get("SubmitFastPathStartedAt")),
             submit_fast_max_price_click_requested_at=_parse_dt(fast.get("SubmitFastMaxPriceClickRequestedAt")),
@@ -1198,6 +1218,10 @@ def _summary_line(summary: BuyPriceReadSummary) -> str:
         f"SubmitFastAfterMaxPriceClickMs={summary.submit_fast_after_max_price_click_ms}\n"
         f"SubmitFastForceFastTiming={summary.submit_fast_force_fast_timing}\n"
         f"SubmitFastDeferredFlushEnabled={summary.submit_fast_deferred_flush_enabled}\n"
+        f"SubmitFastSkipConfirmButtonReady={str(summary.submit_fast_skip_confirm_button_ready).lower()}\n"
+        f"SubmitFastConfirmButtonReadySkipped={str(summary.submit_fast_confirm_button_ready_skipped).lower()}\n"
+        f"SubmitFastConfirmButtonReadySkippedAt={summary.submit_fast_confirm_button_ready_skipped_at.isoformat() if summary.submit_fast_confirm_button_ready_skipped_at else None}\n"
+        f"SubmitFastReadinessSkipUnder50msAcknowledged={summary.submit_fast_readiness_skip_under_50ms_acknowledged}\n"
         f"SubmitFastStaticPrecheckReadyAt={summary.submit_fast_static_precheck_ready_at.isoformat() if summary.submit_fast_static_precheck_ready_at else None}\n"
         f"SubmitFastPathStartedAt={summary.submit_fast_path_started_at.isoformat() if summary.submit_fast_path_started_at else None}\n"
         f"SubmitFastMaxPriceClickRequestedAt={summary.submit_fast_max_price_click_requested_at.isoformat() if summary.submit_fast_max_price_click_requested_at else None}\n"

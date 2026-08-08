@@ -474,6 +474,8 @@ class LiveBuyScriptTests(unittest.TestCase):
                 "--submit-fast-defer-noncritical-flush",
                 "--submit-fast-precompute-static-prechecks",
                 "--submit-fast-keep-confirm-button-ready",
+                "--submit-fast-skip-confirm-button-ready",
+                "--allow-submit-fast-readiness-skip-under-50ms",
             ]
         )
         self.assertTrue(args.submit_fast_path)
@@ -482,6 +484,8 @@ class LiveBuyScriptTests(unittest.TestCase):
         self.assertTrue(args.submit_fast_defer_noncritical_flush)
         self.assertTrue(args.submit_fast_precompute_static_prechecks)
         self.assertTrue(args.submit_fast_keep_confirm_button_ready)
+        self.assertTrue(args.submit_fast_skip_confirm_button_ready)
+        self.assertTrue(args.allow_submit_fast_readiness_skip_under_50ms)
 
     def test_submit_fast_path_rejects_non_execute_before_arming(self) -> None:
         calls: list[object] = []
@@ -536,6 +540,164 @@ class LiveBuyScriptTests(unittest.TestCase):
         self.assertFalse(prompts)
         self.assertFalse(calls)
         self.assertIn("must remain enabled", " ".join(output))
+
+    def test_submit_fast_skip_confirm_ready_requires_submit_fast_path(self) -> None:
+        calls: list[object] = []
+        prompts: list[str] = []
+        output: list[str] = []
+        code = self.script.main(
+            [
+                "--mode",
+                "execute",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--allow-submit-buy",
+                "--confirm-submit-token",
+                "CONFIRM_SINGLE_BUY",
+                "--trusted-max-price-click-token",
+                "TRUST_BUY_MAX_PRICE_CLICK",
+                "--reset-ratio-min",
+                "0.5",
+                "--reset-ratio-max",
+                "1.5",
+                "--submit-fast-skip-confirm-button-ready",
+            ],
+            input_func=lambda prompt: prompts.append(prompt) or "ARM SINGLE BUY",
+            output=output.append,
+            workflow_builder=lambda *args: calls.append(args),
+        )
+        self.assertEqual(code, 2)
+        self.assertFalse(prompts)
+        self.assertFalse(calls)
+        self.assertIn("requires --submit-fast-path", " ".join(output))
+
+    def test_submit_fast_skip_confirm_ready_rejects_monitor_test(self) -> None:
+        calls: list[object] = []
+        prompts: list[str] = []
+        output: list[str] = []
+        code = self.script.main(
+            [
+                "--mode",
+                "monitor-test",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--submit-fast-path",
+                "--submit-fast-skip-confirm-button-ready",
+            ],
+            input_func=lambda prompt: prompts.append(prompt) or "ARM BUY MONITOR TEST",
+            output=output.append,
+            workflow_builder=lambda *args: calls.append(args),
+        )
+        self.assertEqual(code, 2)
+        self.assertFalse(prompts)
+        self.assertFalse(calls)
+        self.assertIn("execute mode", " ".join(output))
+
+    def test_submit_fast_skip_confirm_ready_under_50_requires_ack(self) -> None:
+        calls: list[object] = []
+        prompts: list[str] = []
+        output: list[str] = []
+        code = self.script.main(
+            [
+                "--mode",
+                "execute",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--allow-submit-buy",
+                "--confirm-submit-token",
+                "CONFIRM_SINGLE_BUY",
+                "--trusted-max-price-click-token",
+                "TRUST_BUY_MAX_PRICE_CLICK",
+                "--reset-ratio-min",
+                "0.5",
+                "--reset-ratio-max",
+                "1.5",
+                "--submit-fast-path",
+                "--submit-fast-after-max-price-click-ms",
+                "20",
+                "--submit-fast-skip-confirm-button-ready",
+            ],
+            input_func=lambda prompt: prompts.append(prompt) or "ARM SINGLE BUY",
+            output=output.append,
+            workflow_builder=lambda *args: calls.append(args),
+        )
+        self.assertEqual(code, 2)
+        self.assertFalse(prompts)
+        self.assertFalse(calls)
+        self.assertIn("--allow-submit-fast-readiness-skip-under-50ms", " ".join(output))
+
+    def test_submit_fast_skip_confirm_ready_under_50_with_ack_passes_validation(self) -> None:
+        workflow = StubWorkflow(stub_config(mode="execute", real=True))
+
+        def builder(args, armed, run_id):
+            self.assertTrue(armed)
+            self.assertTrue(args.submit_fast_skip_confirm_button_ready)
+            self.assertTrue(args.allow_submit_fast_readiness_skip_under_50ms)
+            return (workflow, None)
+
+        code = self.script.main(
+            [
+                "--mode",
+                "execute",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--allow-submit-buy",
+                "--confirm-submit-token",
+                "CONFIRM_SINGLE_BUY",
+                "--trusted-max-price-click-token",
+                "TRUST_BUY_MAX_PRICE_CLICK",
+                "--reset-ratio-min",
+                "0.5",
+                "--reset-ratio-max",
+                "1.5",
+                "--submit-fast-path",
+                "--submit-fast-after-max-price-click-ms",
+                "20",
+                "--submit-fast-skip-confirm-button-ready",
+                "--allow-submit-fast-readiness-skip-under-50ms",
+            ],
+            input_func=lambda prompt: "ARM SINGLE BUY",
+            output=lambda value: None,
+            workflow_builder=builder,
+        )
+        self.assertEqual(code, 0)
+
+    def test_submit_fast_keep_and_skip_confirm_ready_conflict(self) -> None:
+        calls: list[object] = []
+        prompts: list[str] = []
+        output: list[str] = []
+        code = self.script.main(
+            [
+                "--mode",
+                "execute",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--allow-submit-buy",
+                "--confirm-submit-token",
+                "CONFIRM_SINGLE_BUY",
+                "--trusted-max-price-click-token",
+                "TRUST_BUY_MAX_PRICE_CLICK",
+                "--reset-ratio-min",
+                "0.5",
+                "--reset-ratio-max",
+                "1.5",
+                "--submit-fast-path",
+                "--submit-fast-keep-confirm-button-ready",
+                "--submit-fast-skip-confirm-button-ready",
+            ],
+            input_func=lambda prompt: prompts.append(prompt) or "ARM SINGLE BUY",
+            output=output.append,
+            workflow_builder=lambda *args: calls.append(args),
+        )
+        self.assertEqual(code, 2)
+        self.assertFalse(prompts)
+        self.assertFalse(calls)
+        self.assertIn("conflicts", " ".join(output))
 
     def test_parser_accepts_digit_template_shadow_options(self) -> None:
         args = self.script.build_parser().parse_args(

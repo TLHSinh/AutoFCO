@@ -130,6 +130,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--submit-fast-defer-noncritical-flush", action=argparse.BooleanOptionalAction, default=None)
     parser.add_argument("--submit-fast-precompute-static-prechecks", action=argparse.BooleanOptionalAction, default=None)
     parser.add_argument("--submit-fast-keep-confirm-button-ready", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument("--submit-fast-skip-confirm-button-ready", action="store_true")
+    parser.add_argument("--allow-submit-fast-readiness-skip-under-50ms", action="store_true")
     parser.add_argument("--foreground-acquire-timeout-ms", type=int, default=10000)
     parser.add_argument("--foreground-poll-ms", type=int, default=100)
     parser.add_argument("--foreground-stable-ms", type=int, default=300)
@@ -155,6 +157,7 @@ def main(
     output: Callable[[str], None] = print,
     workflow_builder: Callable[[argparse.Namespace, bool, str], tuple[LiveBuyWorkflow, StructuredLogger | None]] | None = None,
 ) -> int:
+    supplied_argv = list(sys.argv[1:] if argv is None else argv)
     args = build_parser().parse_args(argv)
     if args.mode is None:
         _print_guidance(output, dry_run_info=args.dry_run_info)
@@ -181,6 +184,33 @@ def main(
     if args.submit_fast_path and args.mode != LiveBuyMode.EXECUTE.value:
         output("NOT_READY: --submit-fast-path is supported only in execute mode.")
         return 2
+    if args.submit_fast_skip_confirm_button_ready:
+        if not args.submit_fast_path:
+            output("NOT_READY: --submit-fast-skip-confirm-button-ready requires --submit-fast-path.")
+            return 2
+        if args.mode != LiveBuyMode.EXECUTE.value:
+            output("NOT_READY: --submit-fast-skip-confirm-button-ready is supported only in execute mode.")
+            return 2
+        if args.workflow != "buy":
+            output("NOT_READY: --submit-fast-skip-confirm-button-ready is supported only for BUY workflow.")
+            return 2
+        if "--submit-fast-keep-confirm-button-ready" in supplied_argv:
+            output(
+                "NOT_READY: --submit-fast-keep-confirm-button-ready conflicts with "
+                "--submit-fast-skip-confirm-button-ready."
+            )
+            return 2
+        actual_submit_fast_wait_ms = (
+            args.submit_fast_after_max_price_click_ms
+            if args.submit_fast_after_max_price_click_ms is not None
+            else args.after_max_price_click_ms
+        )
+        if actual_submit_fast_wait_ms < 50 and not args.allow_submit_fast_readiness_skip_under_50ms:
+            output(
+                "NOT_READY: submit-fast confirm readiness skip with after-max-price-click <50ms requires "
+                "--allow-submit-fast-readiness-skip-under-50ms"
+            )
+            return 2
     if args.submit_fast_after_max_price_click_ms is not None and args.submit_fast_after_max_price_click_ms < 0:
         output("NOT_READY: --submit-fast-after-max-price-click-ms must be >= 0.")
         return 2
@@ -324,6 +354,8 @@ def _build_workflow(
         defer_noncritical_flush=args.submit_fast_defer_noncritical_flush,
         precompute_static_prechecks=args.submit_fast_precompute_static_prechecks,
         keep_confirm_button_ready=args.submit_fast_keep_confirm_button_ready,
+        skip_confirm_button_ready=args.submit_fast_skip_confirm_button_ready,
+        allow_readiness_skip_under_50ms=args.allow_submit_fast_readiness_skip_under_50ms,
     )
     schedule = LiveBuySchedule(
         reset_at=args.reset_at,
@@ -564,6 +596,8 @@ def _arming_summary(config: LiveBuyConfig) -> str:
         f"submit_fast_defer_noncritical_flush: {str(config.submit_fast_path.defer_noncritical_flush).lower()}\n"
         f"submit_fast_precompute_static_prechecks: {str(config.submit_fast_path.precompute_static_prechecks).lower()}\n"
         f"submit_fast_keep_confirm_button_ready: {str(config.submit_fast_path.keep_confirm_button_ready).lower()}\n"
+        f"submit_fast_skip_confirm_button_ready: {str(config.submit_fast_path.skip_confirm_button_ready).lower()}\n"
+        f"allow_submit_fast_readiness_skip_under_50ms: {str(config.submit_fast_path.allow_readiness_skip_under_50ms).lower()}\n"
         "keyboard_price_entry: disabled\n"
         "single_submit_limit: 1 (not configurable)"
     )

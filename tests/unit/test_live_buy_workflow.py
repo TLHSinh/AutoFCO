@@ -309,6 +309,8 @@ def build_workflow(
     submit_fast_force_fast_timing: bool | None = None,
     submit_fast_defer_noncritical_flush: bool | None = None,
     submit_fast_precompute_static_prechecks: bool | None = None,
+    submit_fast_skip_confirm_button_ready: bool = False,
+    allow_submit_fast_readiness_skip_under_50ms: bool = False,
 ):
     profile = FixedCoordinateProfile.load_from_path(PROFILE_PATH)
     window_provider = provider or MutableWindowProvider([candidate()])
@@ -396,6 +398,8 @@ def build_workflow(
             force_fast_timing=submit_fast_force_fast_timing,
             defer_noncritical_flush=submit_fast_defer_noncritical_flush,
             precompute_static_prechecks=submit_fast_precompute_static_prechecks,
+            skip_confirm_button_ready=submit_fast_skip_confirm_button_ready,
+            allow_readiness_skip_under_50ms=allow_submit_fast_readiness_skip_under_50ms,
         ),
     )
     workflow = LiveBuyWorkflow(
@@ -2127,6 +2131,167 @@ class LiveBuyWorkflowTests(unittest.TestCase):
         self.assertIn("SUBMIT_FAST_CONFIRM_RESOLVE_COMPLETED", event_types)
         self.assertIn("CLICK_ALLOWED", event_types)
 
+    def test_submit_fast_skip_confirm_ready_does_not_call_readiness_but_still_confirms(self) -> None:
+        readiness = SequencedReadiness([True, True, True, True, True, True, True, True])
+        workflow, _, _ = build_workflow(
+            self.success_reader(),
+            readiness=readiness,
+            submit_fast_path=True,
+            submit_fast_after_max_price_click_ms=50,
+            submit_fast_skip_confirm_button_ready=True,
+        )
+        result = workflow.run()
+        event_types = [event.event_type for event in result.events]
+        click_order = [event.target_id for event in result.events if event.event_type == "CLICK_EXECUTED"]
+
+        self.assertTrue(result.success)
+        self.assertEqual(readiness.confirm_calls, 0)
+        self.assertIn("SUBMIT_FAST_CONFIRM_BUTTON_READY_SKIPPED", event_types)
+        self.assertNotIn("SUBMIT_FAST_CONFIRM_BUTTON_READY_STARTED", event_types)
+        self.assertNotIn("SUBMIT_FAST_CONFIRM_BUTTON_READY_PASSED", event_types)
+        self.assertIn("SUBMIT_FAST_CONFIRM_RESOLVE_STARTED", event_types)
+        self.assertIn("SUBMIT_FAST_CONFIRM_RESOLVE_COMPLETED", event_types)
+        self.assertEqual(click_order.count("buy.confirm_button"), 1)
+        self.assertEqual(result.submission_guard.confirmation_click_count, 1)
+
+    def test_submit_fast_skip_confirm_ready_under_50_ack_event_is_emitted(self) -> None:
+        workflow, _, _ = build_workflow(
+            self.success_reader(),
+            submit_fast_path=True,
+            submit_fast_after_max_price_click_ms=20,
+            submit_fast_skip_confirm_button_ready=True,
+            allow_submit_fast_readiness_skip_under_50ms=True,
+        )
+        result = workflow.run()
+        event_types = [event.event_type for event in result.events]
+        skip_event = next(
+            event for event in result.events if event.event_type == "SUBMIT_FAST_CONFIRM_BUTTON_READY_SKIPPED"
+        )
+
+        self.assertTrue(result.success)
+        self.assertIn("SUBMIT_FAST_CONFIRM_BUTTON_READY_SKIP_UNDER_50MS_ACKNOWLEDGED", event_types)
+        self.assertEqual(skip_event.metadata["submit_fast_after_max_price_click_ms"], 20)
+        self.assertTrue(skip_event.metadata["risk_acknowledged"])
+
+    def test_submit_fast_skip_confirm_ready_resolve_failure_blocks_confirm(self) -> None:
+        workflow, _, _ = build_workflow(
+            self.success_reader(),
+            submit_fast_path=True,
+            submit_fast_after_max_price_click_ms=50,
+            submit_fast_skip_confirm_button_ready=True,
+        )
+        original_resolve = workflow.verifier.resolve_click
+
+        def fail_resolve(target_id: str):
+            if target_id == "buy.confirm_button" and workflow.reset_selection_guard.selection_click_count == 1:
+                raise LiveBuyWorkflowError("resolve failed")
+            return original_resolve(target_id)
+
+        workflow.verifier.resolve_click = fail_resolve  # type: ignore[method-assign]
+        result = workflow.run()
+        click_order = [event.target_id for event in result.events if event.event_type == "CLICK_EXECUTED"]
+        event_types = [event.event_type for event in result.events]
+
+        self.assertEqual(result.final_state, LiveBuyState.ABORTED)
+        self.assertIn("SUBMIT_FAST_CONFIRM_BUTTON_READY_SKIPPED", event_types)
+        self.assertEqual(click_order.count("buy.max_price_click"), 1)
+        self.assertNotIn("buy.confirm_button", click_order)
+        self.assertFalse(result.submission_guard.submission_attempted)
+
+    def test_submit_fast_skip_confirm_ready_window_failure_blocks_confirm(self) -> None:
+        workflow, _, _ = build_workflow(
+            self.success_reader(),
+            submit_fast_path=True,
+            submit_fast_after_max_price_click_ms=50,
+            submit_fast_skip_confirm_button_ready=True,
+        )
+        original_verify = workflow.verifier.verify_window
+
+        def fail_verify():
+            if workflow.reset_selection_guard.selection_click_count == 1:
+                raise LiveBuyWorkflowError("window failed")
+            return original_verify()
+
+        workflow.verifier.verify_window = fail_verify  # type: ignore[method-assign]
+        result = workflow.run()
+        click_order = [event.target_id for event in result.events if event.event_type == "CLICK_EXECUTED"]
+        event_types = [event.event_type for event in result.events]
+
+        self.assertEqual(result.final_state, LiveBuyState.ABORTED)
+        self.assertNotIn("SUBMIT_FAST_CONFIRM_BUTTON_READY_SKIPPED", event_types)
+        self.assertEqual(click_order.count("buy.max_price_click"), 1)
+        self.assertNotIn("buy.confirm_button", click_order)
+        self.assertFalse(result.submission_guard.submission_attempted)
+
+    def test_submit_fast_skip_confirm_ready_confirmation_count_guard_blocks_confirm(self) -> None:
+        workflow, _, _ = build_workflow(
+            self.success_reader(),
+            submit_fast_path=True,
+            submit_fast_after_max_price_click_ms=50,
+            submit_fast_skip_confirm_button_ready=True,
+        )
+        original_verify = workflow.verifier.verify_window
+
+        def poison_confirmation_count_after_selection():
+            if workflow.reset_selection_guard.selection_click_count == 1:
+                workflow.guard.confirmation_click_count = 1
+            return original_verify()
+
+        workflow.verifier.verify_window = poison_confirmation_count_after_selection  # type: ignore[method-assign]
+        result = workflow.run()
+        click_order = [event.target_id for event in result.events if event.event_type == "CLICK_EXECUTED"]
+
+        self.assertEqual(result.final_state, LiveBuyState.ABORTED)
+        self.assertEqual(click_order.count("buy.max_price_click"), 1)
+        self.assertNotIn("buy.confirm_button", click_order)
+
+    def test_submit_fast_skip_confirm_ready_does_not_retry_confirm_after_click_failure(self) -> None:
+        backend = FailingMouseBackend(fail_on_click=4)
+        workflow, mouse, _ = build_workflow(
+            self.success_reader(),
+            mouse_backend=backend,
+            submit_fast_path=True,
+            submit_fast_after_max_price_click_ms=50,
+            submit_fast_skip_confirm_button_ready=True,
+        )
+        result = workflow.run()
+        click_order = [event.target_id for event in result.events if event.event_type == "CLICK_EXECUTED"]
+
+        self.assertEqual(result.final_state, LiveBuyState.ABORTED)
+        self.assertEqual(click_order.count("buy.confirm_button"), 0)
+        self.assertEqual(backend.attempts, 4)
+        self.assertFalse(result.submission_guard.submission_attempted)
+        self.assertEqual(result.submission_guard.confirmation_click_count, 0)
+
+    def test_submit_fast_skip_confirm_ready_preserves_monitor_and_reset_price_restrictions(self) -> None:
+        monitor_reader = SequenceOcrReader(
+            [
+                price("18,900B", 18_900_000_000_000),
+                price("19,800B", 19_800_000_000_000),
+            ],
+            input_prices=[],
+            order_rows=[],
+        )
+        monitor, _, _ = build_workflow(monitor_reader, mode="monitor-test", max_iterations=2)
+        monitor_result = monitor.run()
+        reset_reader = SequenceOcrReader(
+            [
+                price("18,900B", 18_900_000_000_000),
+                price("19,800B", 19_800_000_000_000),
+            ],
+            input_prices=[],
+            order_rows=[],
+        )
+        reset, _, _ = build_workflow(reset_reader, mode="reset-price-test", max_iterations=2)
+        reset_result = reset.run()
+        monitor_clicks = [event.target_id for event in monitor_result.events if event.event_type == "CLICK_EXECUTED"]
+        reset_clicks = [event.target_id for event in reset_result.events if event.event_type == "CLICK_EXECUTED"]
+
+        self.assertNotIn("buy.max_price_click", monitor_clicks)
+        self.assertNotIn("buy.confirm_button", monitor_clicks)
+        self.assertIn("buy.max_price_click", reset_clicks)
+        self.assertNotIn("buy.confirm_button", reset_clicks)
+
     def test_submit_fast_submission_intent_precedes_confirm_click(self) -> None:
         workflow, _, _ = build_workflow(self.success_reader(), submit_fast_path=True)
         result = workflow.run()
@@ -2205,6 +2370,38 @@ class LiveBuyWorkflowTests(unittest.TestCase):
         self.assertIsNotNone(metadata["MsSubmitFastConfirmButtonReadyDuration"])
         self.assertGreaterEqual(metadata["MsSubmitFastResetDetectedToConfirmClicked"], 0)
         self.assertGreaterEqual(summary["ms_submit_fast_reset_detected_to_confirm_clicked"], 0)
+
+    def test_submit_fast_skip_timing_fields_are_in_result_and_journal_summary(self) -> None:
+        clock = VirtualClock()
+        journal = BuyPriceReadJournal(
+            run_id="submit-fast-skip-summary-run",
+            mode="execute",
+            favorite_row="favorite.player_row_03",
+            workflow_started_at=clock.now(),
+            clock=clock.now,
+            monotonic=clock.monotonic,
+        )
+        workflow, _, _ = build_workflow(
+            self.success_reader(),
+            price_journal=journal,
+            submit_fast_path=True,
+            submit_fast_after_max_price_click_ms=50,
+            submit_fast_skip_confirm_button_ready=True,
+        )
+        workflow.clock = clock.now
+        workflow.monotonic = clock.monotonic
+        workflow.sleeper = clock.sleep
+        result = workflow.run()
+        metadata = result.metadata["submit_fast_timing"]
+        summary = journal.summary.to_dict()
+
+        self.assertTrue(metadata["SubmitFastConfirmButtonReadySkipped"])
+        self.assertTrue(metadata["SubmitFastSkipConfirmButtonReady"])
+        self.assertIsNotNone(metadata["SubmitFastConfirmButtonReadySkippedAt"])
+        self.assertEqual(metadata["MsSubmitFastConfirmButtonReadyDuration"], 0)
+        self.assertTrue(summary["submit_fast_confirm_button_ready_skipped"])
+        self.assertTrue(summary["submit_fast_skip_confirm_button_ready"])
+        self.assertEqual(summary["ms_submit_fast_confirm_button_ready_duration"], 0)
 
     def test_reset_candidate_rejected_never_clicks_max_price_or_confirm(self) -> None:
         reader = SequenceOcrReader(

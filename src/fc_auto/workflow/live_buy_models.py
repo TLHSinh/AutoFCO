@@ -237,6 +237,8 @@ class SubmitFastPathConfig:
     defer_noncritical_flush: bool | None = None
     precompute_static_prechecks: bool | None = None
     keep_confirm_button_ready: bool = True
+    skip_confirm_button_ready: bool = False
+    allow_readiness_skip_under_50ms: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.enabled, bool):
@@ -251,9 +253,24 @@ class SubmitFastPathConfig:
             raise LiveBuyWorkflowError("submit_fast_keep_confirm_button_ready must be a boolean.")
         if not self.keep_confirm_button_ready:
             raise LiveBuyWorkflowError("submit_fast_keep_confirm_button_ready must remain enabled in T-106E.1.")
+        if not isinstance(self.skip_confirm_button_ready, bool):
+            raise LiveBuyWorkflowError("submit_fast_skip_confirm_button_ready must be a boolean.")
+        if not isinstance(self.allow_readiness_skip_under_50ms, bool):
+            raise LiveBuyWorkflowError("allow_submit_fast_readiness_skip_under_50ms must be a boolean.")
+        if self.skip_confirm_button_ready and not self.enabled:
+            raise LiveBuyWorkflowError("--submit-fast-skip-confirm-button-ready requires --submit-fast-path.")
         if self.after_max_price_click_ms is not None:
             if not _is_int(self.after_max_price_click_ms) or self.after_max_price_click_ms < 0:
                 raise LiveBuyWorkflowError("submit_fast_after_max_price_click_ms must be an integer >= 0.")
+            if (
+                self.skip_confirm_button_ready
+                and self.after_max_price_click_ms < 50
+                and not self.allow_readiness_skip_under_50ms
+            ):
+                raise LiveBuyWorkflowError(
+                    "submit-fast confirm readiness skip with after-max-price-click <50ms requires "
+                    "--allow-submit-fast-readiness-skip-under-50ms"
+                )
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -263,6 +280,8 @@ class SubmitFastPathConfig:
             "defer_noncritical_flush": self.defer_noncritical_flush,
             "precompute_static_prechecks": self.precompute_static_prechecks,
             "keep_confirm_button_ready": self.keep_confirm_button_ready,
+            "skip_confirm_button_ready": self.skip_confirm_button_ready,
+            "allow_readiness_skip_under_50ms": self.allow_readiness_skip_under_50ms,
         }
 
 
@@ -452,6 +471,19 @@ class LiveBuyConfig:
             raise LiveBuyWorkflowError("Live BUY submit-fast-path configuration is required.")
         if self.submit_fast_path.enabled and mode != LiveBuyMode.EXECUTE:
             raise LiveBuyWorkflowError("submit-fast-path is supported only in execute mode.")
+        if self.submit_fast_path.skip_confirm_button_ready and mode != LiveBuyMode.EXECUTE:
+            raise LiveBuyWorkflowError("--submit-fast-skip-confirm-button-ready is supported only in execute mode.")
+        if self.submit_fast_path.skip_confirm_button_ready:
+            submit_fast_wait_ms = (
+                self.submit_fast_path.after_max_price_click_ms
+                if self.submit_fast_path.after_max_price_click_ms is not None
+                else self.timing.after_max_price_click_ms
+            )
+            if submit_fast_wait_ms < 50 and not self.submit_fast_path.allow_readiness_skip_under_50ms:
+                raise LiveBuyWorkflowError(
+                    "submit-fast confirm readiness skip with after-max-price-click <50ms requires "
+                    "--allow-submit-fast-readiness-skip-under-50ms"
+                )
         if not self.reset_window_enabled:
             if self.timing.max_iterations <= 0:
                 raise LiveBuyWorkflowError("max_iterations must be positive unless reset-window mode is enabled.")

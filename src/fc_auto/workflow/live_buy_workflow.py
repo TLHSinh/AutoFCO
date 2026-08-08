@@ -1329,22 +1329,27 @@ class LiveBuyWorkflow:
         if not self.buy_modal_proven_open:
             raise LiveBuyWorkflowError("BUY confirmation requires a proven-open BUY modal.")
         self.verifier.verify_window()
-        if submit_fast:
+        if submit_fast and self.config.submit_fast_path.skip_confirm_button_ready:
+            self._record_submit_fast_confirm_button_ready_skip()
+        elif submit_fast:
             self._mark_submit_fast_timing(
                 "confirm_button_ready_started",
                 "SUBMIT_FAST_CONFIRM_BUTTON_READY_STARTED",
                 "Submit-fast-path confirm-button readiness check started.",
                 target_id="buy.confirm_button",
             )
-        if not self.verifier.confirm_button_ready():
-            raise LiveBuyWorkflowError("BUY confirm button state could not be established in its fixed ROI.")
-        if submit_fast:
+            if not self.verifier.confirm_button_ready():
+                raise LiveBuyWorkflowError("BUY confirm button state could not be established in its fixed ROI.")
             self._mark_submit_fast_timing(
                 "confirm_button_ready_passed",
                 "SUBMIT_FAST_CONFIRM_BUTTON_READY_PASSED",
                 "Submit-fast-path confirm-button readiness check passed.",
                 target_id="buy.confirm_button",
             )
+        else:
+            if not self.verifier.confirm_button_ready():
+                raise LiveBuyWorkflowError("BUY confirm button state could not be established in its fixed ROI.")
+        if submit_fast:
             self._mark_submit_fast_timing(
                 "confirm_resolve_started",
                 "SUBMIT_FAST_CONFIRM_RESOLVE_STARTED",
@@ -1477,6 +1482,52 @@ class LiveBuyWorkflow:
             self.recorder.flush()
         self._delay_ms(self._effective_delay_ms("after_confirm_click_ms"))
 
+    def _record_submit_fast_confirm_button_ready_skip(self) -> None:
+        self._set_submit_fast_time("confirm_button_ready_skipped")
+        metadata = {
+            "submit_fast_skip_confirm_button_ready": True,
+            "allow_submit_fast_readiness_skip_under_50ms": (
+                self.config.submit_fast_path.allow_readiness_skip_under_50ms
+            ),
+            "submit_fast_after_max_price_click_ms": self._submit_fast_after_max_price_click_delay_ms(),
+            "risk_acknowledged": True,
+            "skipped_check": "verifier.confirm_button_ready",
+            "checks_still_enabled": [
+                "verifier.verify_window",
+                "verifier.resolve_click",
+                "ClickPermission",
+                "FocusGuard",
+                "RegionGuard",
+                "SafetyPolicy",
+                "single_submit_guard",
+                "SUBMISSION_INTENT_RECORDED_before_confirm",
+                "_click_buy_confirm_button",
+            ],
+            **self._submit_fast_timing_metadata(),
+        }
+        self._emit(
+            "SUBMIT_FAST_CONFIRM_BUTTON_READY_SKIPPED",
+            "Submit-fast-path skipped confirm_button_ready() by explicit opt-in; all other dynamic pre-confirm checks remain enabled.",
+            target_id="buy.confirm_button",
+            result="skipped_by_explicit_opt_in",
+            metadata=metadata,
+        )
+        if (
+            self._submit_fast_after_max_price_click_delay_ms() < 50
+            and self.config.submit_fast_path.allow_readiness_skip_under_50ms
+        ):
+            self._emit(
+                "SUBMIT_FAST_CONFIRM_BUTTON_READY_SKIP_UNDER_50MS_ACKNOWLEDGED",
+                "Submit-fast-path confirm readiness skip under 50ms was explicitly acknowledged.",
+                target_id="buy.confirm_button",
+                result="acknowledged",
+                metadata={
+                    "submit_fast_after_max_price_click_ms": self._submit_fast_after_max_price_click_delay_ms(),
+                    "allow_submit_fast_readiness_skip_under_50ms": True,
+                    **self._submit_fast_timing_metadata(),
+                },
+            )
+
     def _submit_fast_after_max_price_click_delay_ms(self) -> int:
         configured = self.config.submit_fast_path.after_max_price_click_ms
         if configured is not None:
@@ -1544,6 +1595,12 @@ class LiveBuyWorkflow:
             else None,
             "SubmitFastForceFastTiming": self.config.submit_fast_path.force_fast_timing,
             "SubmitFastDeferredFlushEnabled": self.config.submit_fast_path.defer_noncritical_flush,
+            "SubmitFastSkipConfirmButtonReady": self.config.submit_fast_path.skip_confirm_button_ready,
+            "SubmitFastConfirmButtonReadySkipped": "confirm_button_ready_skipped" in self.submit_fast_times,
+            "SubmitFastConfirmButtonReadySkippedAt": _iso(self.submit_fast_times.get("confirm_button_ready_skipped")),
+            "SubmitFastReadinessSkipUnder50msAcknowledged": (
+                self.config.submit_fast_path.allow_readiness_skip_under_50ms
+            ),
             "SubmitFastStaticPrecheckReadyAt": _iso(self.submit_fast_times.get("static_precheck_ready")),
             "SubmitFastPathStartedAt": _iso(self.submit_fast_times.get("path_started")),
             "SubmitFastMaxPriceClickRequestedAt": _iso(self.submit_fast_times.get("max_price_click_requested")),
@@ -1567,6 +1624,14 @@ class LiveBuyWorkflow:
         }
 
     def _submit_fast_delta_metadata(self) -> dict[str, int | None]:
+        confirm_button_ready_duration = (
+            0
+            if "confirm_button_ready_skipped" in self.submit_fast_times
+            else self._ms_between_submit_fast_keys(
+                "confirm_button_ready_started",
+                "confirm_button_ready_passed",
+            )
+        )
         return {
             "MsResetDetectedToSubmitFastPathStarted": self._ms_from_reset_monotonic("path_started"),
             "MsResetDetectedToSubmitFastMaxPriceClickExecuted": self._ms_from_reset_monotonic("max_price_click_executed"),
@@ -1582,10 +1647,7 @@ class LiveBuyWorkflow:
                 "dynamic_precheck_started",
                 "confirm_resolve_completed",
             ),
-            "MsSubmitFastConfirmButtonReadyDuration": self._ms_between_submit_fast_keys(
-                "confirm_button_ready_started",
-                "confirm_button_ready_passed",
-            ),
+            "MsSubmitFastConfirmButtonReadyDuration": confirm_button_ready_duration,
             "MsSubmitFastConfirmResolveDuration": self._ms_between_submit_fast_keys(
                 "confirm_resolve_started",
                 "confirm_resolve_completed",
