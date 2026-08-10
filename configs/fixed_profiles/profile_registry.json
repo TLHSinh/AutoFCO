@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "profiles": [
+    {
+      "profile_id": "fc_online_1920x1080_physical_external_scale150",
+      "environment_name": "external_2560x1440_scale150_second_screen_only",
+      "logical_client_width": 1280,
+      "logical_client_height": 720,
+      "physical_client_width": 1920,
+      "physical_client_height": 1080,
+      "windows_scale_percent": 150,
+      "fixed_profile": "configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json",
+      "digit_template_dir": "configs/ocr_digit_templates/fc_online_1920x1080_physical/v1",
+      "status": "validated",
+      "coordinate_mode": "physical"
+    },
+    {
+      "profile_id": "fc_online_1600x900_physical_laptop_scale125",
+      "environment_name": "laptop_1920x1080_scale125",
+      "logical_client_width": 1280,
+      "logical_client_height": 720,
+      "physical_client_width": 1600,
+      "physical_client_height": 900,
+      "windows_scale_percent": 125,
+      "fixed_profile": "configs/fixed_profiles/fc_online_1600x900_physical.laptop_1080p_scale125.derived.fixed.json",
+      "digit_template_dir": "configs/ocr_digit_templates/fc_online_1600x900_physical/v1",
+      "status": "validated",
+      "coordinate_mode": "physical",
+      "digit_template_min_confidence": {
+        "buy.max_price": 0.5
+      },
+      "derived_from": "configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json",
+      "scale_x": 0.8333333333333334,
+      "scale_y": 0.8333333333333334
+    }
+  ]
+}

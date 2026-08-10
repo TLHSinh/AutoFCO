@@ -98,6 +98,36 @@ class DigitTemplateBenchmarkReport:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class DigitTemplateThresholdSweepSummary:
+    threshold: float
+    accepted_count: int
+    accepted_correct_text_count: int
+    accepted_correct_base_value_count: int
+    false_accept_count: int
+    no_read_count: int
+    exact_text_accuracy: float
+    exact_base_value_accuracy: float
+    lowest_correct_confidence: float | None
+    highest_incorrect_confidence: float | None
+    worst_accepted_confidence: float | None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "threshold": self.threshold,
+            "accepted_count": self.accepted_count,
+            "accepted_correct_text_count": self.accepted_correct_text_count,
+            "accepted_correct_base_value_count": self.accepted_correct_base_value_count,
+            "false_accept_count": self.false_accept_count,
+            "no_read_count": self.no_read_count,
+            "exact_text_accuracy": self.exact_text_accuracy,
+            "exact_base_value_accuracy": self.exact_base_value_accuracy,
+            "lowest_correct_confidence": self.lowest_correct_confidence,
+            "highest_incorrect_confidence": self.highest_incorrect_confidence,
+            "worst_accepted_confidence": self.worst_accepted_confidence,
+        }
+
+
 class DigitTemplateRecognizer:
     def __init__(
         self,
@@ -516,6 +546,75 @@ def run_digit_template_benchmark(
         failure_examples=tuple(failures[:10]),
         results=tuple(result_rows),
     )
+
+
+def summarize_threshold_benchmark(
+    report: DigitTemplateBenchmarkReport,
+    *,
+    threshold: float,
+) -> DigitTemplateThresholdSweepSummary:
+    if threshold < 0.0 or threshold > 1.0:
+        raise DigitTemplateRecognizerError("threshold must be between 0.0 and 1.0.")
+    accepted_rows = [row for row in report.results if row.get("valid") is True]
+    correct_confidences = [
+        float(row["confidence"])
+        for row in report.results
+        if row.get("text_match") is True and isinstance(row.get("confidence"), (int, float))
+    ]
+    incorrect_confidences = [
+        float(row["confidence"])
+        for row in report.results
+        if row.get("text_match") is not True and isinstance(row.get("confidence"), (int, float))
+    ]
+    accepted_confidences = [
+        float(row["confidence"])
+        for row in accepted_rows
+        if isinstance(row.get("confidence"), (int, float))
+    ]
+    return DigitTemplateThresholdSweepSummary(
+        threshold=round(threshold, 6),
+        accepted_count=len(accepted_rows),
+        accepted_correct_text_count=sum(1 for row in accepted_rows if row.get("text_match") is True),
+        accepted_correct_base_value_count=sum(1 for row in accepted_rows if row.get("base_value_match") is True),
+        false_accept_count=report.false_accept_count,
+        no_read_count=report.no_read_count,
+        exact_text_accuracy=report.exact_text_accuracy,
+        exact_base_value_accuracy=report.exact_base_value_accuracy,
+        lowest_correct_confidence=round(min(correct_confidences), 6) if correct_confidences else None,
+        highest_incorrect_confidence=round(max(incorrect_confidences), 6) if incorrect_confidences else None,
+        worst_accepted_confidence=round(min(accepted_confidences), 6) if accepted_confidences else None,
+    )
+
+
+def run_digit_template_threshold_sweep(
+    *,
+    template_dir: Path | str,
+    target_id: str,
+    validation_dir: Path | str,
+    labels_csv: Path | str,
+    thresholds: Sequence[float],
+    min_margin: float = 0.06,
+    strict_min_margin: float = 0.08,
+) -> tuple[DigitTemplateThresholdSweepSummary, ...]:
+    summaries: list[DigitTemplateThresholdSweepSummary] = []
+    for threshold in thresholds:
+        recognizer = DigitTemplateRecognizer(
+            template_dir=template_dir,
+            target_id=target_id,
+            thresholds=DigitTemplateThresholds(
+                min_score=threshold,
+                min_margin=min_margin,
+                strict_min_score=threshold,
+                strict_min_margin=strict_min_margin,
+            ),
+        )
+        report = run_digit_template_benchmark(
+            recognizer=recognizer,
+            validation_dir=validation_dir,
+            labels_csv=labels_csv,
+        )
+        summaries.append(summarize_threshold_benchmark(report, threshold=threshold))
+    return tuple(summaries)
 
 
 def resolve_safe_output_path(path: Path) -> Path:

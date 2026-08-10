@@ -30,7 +30,7 @@ DEFAULT_CROP_OUTPUT_DIR = REPO_ROOT / "exports" / "captures"
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = ArgumentParser(description="Run fixed 1920x1080 coordinate capture-to-OCR diagnostics.")
+    parser = ArgumentParser(description="Run fixed-profile coordinate capture-to-OCR diagnostics.")
     parser.add_argument("--dry-run-info", action="store_true", help="Print guidance and supported fixed targets.")
     parser.add_argument("--validate-profile", action="store_true", help="Validate profile coordinates without capture.")
     parser.add_argument("--print-profile-summary", action="store_true", help="Print profile validation summary.")
@@ -108,7 +108,10 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         profile = FixedCoordinateProfile.load_from_path(args.fixed_profile)
-        profile.validate_fixed_client_profile()
+        profile.validate_fixed_client_profile(
+            expected_width=profile.reference_client_width,
+            expected_height=profile.reference_client_height,
+        )
         coordinate_mode = profile.validate_coordinate_mode(args.coordinate_mode or profile.coordinate_mode)
     except GameWindowError as exc:
         print(f"Fixed profile error: {exc}")
@@ -185,6 +188,8 @@ def main(argv: list[str] | None = None) -> int:
         dpi_awareness_service=dpi_service,
         dpi_awareness_result=dpi_awareness,
         physical_capture_compatible=physical_capture_compatible,
+        approved_client_width=profile.reference_client_width,
+        approved_client_height=profile.reference_client_height,
     )
 
     reports = []
@@ -242,7 +247,7 @@ def _print_header(
     modes: tuple[str, ...],
     coordinate_mode: str,
 ) -> None:
-    print("Fixed 1920x1080 Coordinate OCR Diagnostic")
+    print("Fixed Profile Coordinate OCR Diagnostic")
     print("Mode: no capture unless --live-capture is supplied; no clicks, typing, or action execution.")
     print(f"Profile: {profile.profile_id}")
     print(f"Fixed client: {profile.reference_client_width}x{profile.reference_client_height}")

@@ -526,7 +526,7 @@ class FixedCoordinateProfile:
                 warnings.append("Click point is outside its declared bounding box.")
         valid = target.enabled and point_in_bounds and bbox_in_bounds
         if not point_in_bounds:
-            warnings.append("Click point is outside the 1920x1080 game-client bounds.")
+            warnings.append("Click point is outside the fixed game-client bounds.")
         if not bbox_in_bounds:
             warnings.append("Click target bounding box is outside the game-client bounds.")
         if not valid:

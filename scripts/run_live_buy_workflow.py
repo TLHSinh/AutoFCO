@@ -7,7 +7,7 @@ import logging
 from pathlib import Path
 import sys
 import time as time_module
-from typing import Callable, Sequence
+from typing import Any, Callable, Sequence
 from uuid import uuid4
 
 
@@ -28,6 +28,13 @@ from fc_auto.ocr.ocr_backend_factory import OcrBackendFactory
 from fc_auto.safety.safety_policy import SafetyMode, SafetyPolicy
 from fc_auto.window.dpi_awareness import DpiAwarenessService
 from fc_auto.window.fixed_coordinate_profile import FixedCoordinateProfile
+from fc_auto.window.fixed_profile_registry import (
+    FixedProfileRegistry,
+    FixedProfileRegistryEntry,
+    FixedProfileRegistryError,
+    SelectedProfileContext,
+    inspect_profile_geometry,
+)
 from fc_auto.window.window_provider import WindowsWindowProvider
 from fc_auto.workflow.buy_state_verifier import BuyStateVerifier, FixedRegionTemplateReadiness
 from fc_auto.workflow.buy_price_read_journal import BuyPriceReadJournal
@@ -59,6 +66,7 @@ from fc_auto.workflow.live_buy_workflow import (
 
 
 DEFAULT_PROFILE = Path("configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json")
+DEFAULT_PROFILE_REGISTRY = Path("configs/fixed_profiles/profile_registry.json")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -81,6 +89,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--verify-window", action="store_true")
     parser.add_argument("--title-contains", default="FC ONLINE")
     parser.add_argument("--fixed-profile", type=Path, default=DEFAULT_PROFILE)
+    parser.add_argument("--profile-registry", type=Path, default=DEFAULT_PROFILE_REGISTRY)
+    parser.add_argument("--allow-unvalidated-profile-diagnostic", action="store_true")
     parser.add_argument("--coordinate-mode", choices=("physical",), default="physical")
     parser.add_argument("--tolerance-px", type=int, default=5)
     parser.add_argument("--engine", choices=("auto", "tesseract", "paddle", "fake", "none"), default="auto")
@@ -145,6 +155,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--digit-template-min-margin", type=float, default=0.06)
     parser.add_argument("--digit-template-strict-min-score", type=float, default=0.92)
     parser.add_argument("--digit-template-strict-min-margin", type=float, default=0.08)
+    parser.add_argument("--digit-template-min-confidence-override", action="append", default=[])
     parser.add_argument("--digit-template-log-file", type=Path)
     parser.add_argument("--digit-template-save-debug-failures", action="store_true")
     return parser
@@ -162,8 +173,18 @@ def main(
     if args.mode is None:
         _print_guidance(output, dry_run_info=args.dry_run_info)
         return 0
+    try:
+        args.digit_template_min_confidence_override_map = _parse_digit_template_min_confidence_overrides(
+            args.digit_template_min_confidence_override
+        )
+    except LiveBuyWorkflowError as exc:
+        output(f"NOT_READY: {exc}")
+        return 2
     if not args.verify_window:
         output("NOT_READY: --verify-window is required for click-smoke-test, monitor-test, reset-price-test, and execute modes.")
+        return 2
+    if _is_auto_path(args.digit_template_template_dir) and not _is_auto_path(args.fixed_profile):
+        output("NOT_READY: --digit-template-template-dir auto requires --fixed-profile auto.")
         return 2
     non_submit_modes = {LiveBuyMode.MONITOR_TEST.value, LiveBuyMode.RESET_PRICE_TEST.value}
     shadow_modes = {LiveBuyMode.MONITOR_TEST.value, LiveBuyMode.RESET_PRICE_TEST.value, LiveBuyMode.EXECUTE.value}
@@ -240,6 +261,9 @@ def main(
         output(f"NOT_READY: {args.mode} is non-submit only; submit flags are rejected fail-closed.")
         return 2
     if args.mode == LiveBuyMode.EXECUTE.value:
+        if args.allow_unvalidated_profile_diagnostic:
+            output("NOT_READY: execute does not allow --allow-unvalidated-profile-diagnostic.")
+            return 2
         if not args.enable_real_actions:
             output("NOT_READY: execute requires --enable-real-actions.")
             return 2
@@ -357,6 +381,42 @@ def _build_workflow(
         skip_confirm_button_ready=args.submit_fast_skip_confirm_button_ready,
         allow_readiness_skip_under_50ms=args.allow_submit_fast_readiness_skip_under_50ms,
     )
+    dpi_service = DpiAwarenessService()
+    dpi_result = dpi_service.request_process_awareness()
+    window_provider = WindowsWindowProvider()
+    fixed_profile_path, digit_template_template_dir, profile_auto_detection = _resolve_profile_and_template_paths(
+        args,
+        window_provider=window_provider,
+    )
+    try:
+        profile = FixedCoordinateProfile.load_from_path(fixed_profile_path)
+        profile.validate_fixed_client_profile(
+            expected_width=profile.reference_client_width,
+            expected_height=profile.reference_client_height,
+        )
+        profile.validate_coordinate_mode(args.coordinate_mode)
+    except Exception as exc:
+        raise LiveBuyWorkflowError(f"Fixed profile is not ready: {exc}") from exc
+    selected_profile_context = _build_selected_profile_context(
+        args,
+        profile=profile,
+        fixed_profile_path=fixed_profile_path,
+        digit_template_dir=digit_template_template_dir,
+        profile_auto_detection=profile_auto_detection,
+    )
+    _validate_profile_against_selected_context(profile, selected_profile_context)
+    _validate_profile_status_for_mode(
+        mode=args.mode,
+        selected_profile_context=selected_profile_context,
+        allow_unvalidated_profile_diagnostic=args.allow_unvalidated_profile_diagnostic,
+        submit_fast_skip_confirm_button_ready=args.submit_fast_skip_confirm_button_ready,
+    )
+    digit_template_thresholds, digit_template_threshold_sources = _resolve_digit_template_confidence_thresholds(
+        args,
+        selected_profile_context=selected_profile_context,
+    )
+    if selected_profile_context.allow_unvalidated_profile_diagnostic:
+        profile_auto_detection["unvalidated_diagnostic_allowed"] = True
     schedule = LiveBuySchedule(
         reset_at=args.reset_at,
         reset_datetime=args.reset_datetime,
@@ -405,11 +465,16 @@ def _build_workflow(
         trusted_max_price_click_token=args.trusted_max_price_click_token,
         stop_on_reset=args.stop_on_reset,
         interactive_arm_confirmed=arm_confirmed,
-        fixed_profile_path=str(args.fixed_profile),
+        fixed_profile_path=str(fixed_profile_path),
+        profile_auto_detection=profile_auto_detection,
+        selected_profile_context=selected_profile_context.to_dict(),
         coordinate_mode=args.coordinate_mode,
         engine=args.engine,
+        digit_template_template_dir=str(digit_template_template_dir),
         digit_template_shadow_enabled=args.digit_template_shadow,
         max_price_ocr_source=args.max_price_ocr_source,
+        digit_template_confidence_thresholds=digit_template_thresholds,
+        digit_template_confidence_threshold_sources=digit_template_threshold_sources,
         reset_ratio_min=args.reset_ratio_min,
         reset_ratio_max=args.reset_ratio_max,
         reset_window_start=args.reset_window_start,
@@ -419,13 +484,6 @@ def _build_workflow(
         adaptive_pacing=adaptive_pacing,
         submit_fast_path=submit_fast_path,
     )
-
-    dpi_service = DpiAwarenessService()
-    dpi_result = dpi_service.request_process_awareness()
-    profile = FixedCoordinateProfile.load_from_path(args.fixed_profile)
-    profile.validate_fixed_client_profile()
-    profile.validate_coordinate_mode(args.coordinate_mode)
-    window_provider = WindowsWindowProvider()
 
     backend_factory = OcrBackendFactory(tesseract_cmd=args.tesseract_cmd)
     backend = backend_factory.create_service(args.engine)
@@ -450,6 +508,8 @@ def _build_workflow(
         dpi_awareness_service=dpi_service,
         dpi_awareness_result=dpi_result,
         physical_capture_compatible=True,
+        approved_client_width=selected_profile_context.physical_client_width,
+        approved_client_height=selected_profile_context.physical_client_height,
     )
     readiness = FixedRegionTemplateReadiness(profile=profile)
     verifier = BuyStateVerifier(
@@ -510,15 +570,25 @@ def _build_workflow(
     )
     digit_template_service = None
     if args.digit_template_shadow or args.max_price_ocr_source == "digit-template":
+        min_score = args.digit_template_min_score
+        strict_min_score = args.digit_template_strict_min_score
+        min_margin = args.digit_template_min_margin
+        strict_min_margin = args.digit_template_strict_min_margin
+        selected_min_confidence = config.digit_template_confidence_threshold_for("buy.max_price")
+        if selected_min_confidence is not None:
+            min_score = selected_min_confidence
+            strict_min_score = selected_min_confidence
+            min_margin = 0.0
+            strict_min_margin = 0.0
         digit_template_service = DigitTemplateShadowService(
             DigitTemplateShadowConfig(
                 enabled=True,
                 write_log=args.digit_template_shadow,
-                template_dir=args.digit_template_template_dir,
-                min_score=args.digit_template_min_score,
-                min_margin=args.digit_template_min_margin,
-                strict_min_score=args.digit_template_strict_min_score,
-                strict_min_margin=args.digit_template_strict_min_margin,
+                template_dir=digit_template_template_dir,
+                min_score=min_score,
+                min_margin=min_margin,
+                strict_min_score=strict_min_score,
+                strict_min_margin=strict_min_margin,
                 log_file=args.digit_template_log_file,
                 save_debug_failures=args.digit_template_save_debug_failures,
                 debug_failures_dir=DEFAULT_DIGIT_TEMPLATE_DEBUG_FAILURES_DIR,
@@ -566,7 +636,15 @@ def _arming_summary(config: LiveBuyConfig) -> str:
         f"submission: {submit_mode}\n"
         f"favorite_row: {config.row_target_id}\n"
         f"success_quantity_less_than: {config.success_quantity_less_than}\n"
+        f"fixed_profile_path: {config.fixed_profile_path}\n"
+        f"profile_auto_detected: {str(bool(config.profile_auto_detection)).lower()}\n"
+        f"profile_status: {_summary_profile_status(config)}\n"
+        f"profile_physical_client: {_summary_profile_size(config)}\n"
+        f"allow_unvalidated_profile_diagnostic: {str(bool(config.profile_auto_detection.get('unvalidated_diagnostic_allowed'))).lower()}\n"
         f"max_price_ocr_source: {config.max_price_ocr_source}\n"
+        f"digit_template_confidence_thresholds: {config.digit_template_confidence_thresholds}\n"
+        f"digit_template_confidence_threshold_sources: {config.digit_template_confidence_threshold_sources}\n"
+        f"digit_template_template_dir: {config.digit_template_template_dir}\n"
         f"confirm_token_present: {str(bool(config.confirm_submit_token)).lower()}\n"
         f"confirm_token_verified: {str(config.confirm_submit_token == CONFIRM_SUBMIT_TOKEN).lower()}\n"
         f"trusted_max_price_click_token_present: {str(bool(config.trusted_max_price_click_token)).lower()}\n"
@@ -603,8 +681,268 @@ def _arming_summary(config: LiveBuyConfig) -> str:
     )
 
 
+def _summary_profile_status(config: LiveBuyConfig) -> str:
+    if config.selected_profile_context.get("status"):
+        return str(config.selected_profile_context["status"])
+    selected = config.profile_auto_detection.get("selected_profile")
+    if isinstance(selected, dict) and selected.get("status"):
+        return str(selected["status"])
+    return "profile_metadata_or_legacy"
+
+
+def _summary_profile_size(config: LiveBuyConfig) -> str:
+    width = config.selected_profile_context.get("physical_client_width")
+    height = config.selected_profile_context.get("physical_client_height")
+    if isinstance(width, int) and isinstance(height, int):
+        return f"{width}x{height}"
+    return "loaded_profile"
+
+
 def _safety_max_retry_for_workflow(max_iterations: int) -> int:
     return max_iterations if max_iterations > 0 else 1_000_000
+
+
+def _resolve_profile_and_template_paths(
+    args: argparse.Namespace,
+    *,
+    window_provider: WindowsWindowProvider,
+) -> tuple[Path, Path, dict[str, Any]]:
+    if not _is_auto_path(args.fixed_profile):
+        if _is_auto_path(args.digit_template_template_dir):
+            raise LiveBuyWorkflowError("--digit-template-template-dir auto requires --fixed-profile auto.")
+        return (Path(args.fixed_profile), Path(args.digit_template_template_dir), {})
+
+    try:
+        registry = FixedProfileRegistry.load(args.profile_registry)
+        inspection = inspect_profile_geometry(
+            title_contains=args.title_contains,
+            registry=registry,
+            coordinate_mode=args.coordinate_mode,
+            window_provider=window_provider,
+        )
+    except FixedProfileRegistryError as exc:
+        raise LiveBuyWorkflowError(f"PROFILE_AUTO_DETECT_FAILED: {exc}") from exc
+    except Exception as exc:
+        raise LiveBuyWorkflowError(f"PROFILE_AUTO_DETECT_FAILED: {exc}") from exc
+
+    if inspection.status == "ambiguous":
+        raise LiveBuyWorkflowError("PROFILE_AUTO_DETECT_AMBIGUOUS: multiple profiles match current physical geometry.")
+    if inspection.status != "matched" or inspection.selected_profile is None:
+        raise LiveBuyWorkflowError(
+            "PROFILE_AUTO_DETECT_FAILED: no validated fixed profile matched current physical geometry."
+        )
+    selected = inspection.selected_profile
+    metadata = inspection.to_dict()
+    metadata["profile_registry"] = str(args.profile_registry)
+    metadata["fixed_profile_auto_requested"] = True
+    metadata["digit_template_template_dir_auto_requested"] = _is_auto_path(args.digit_template_template_dir)
+    fixed_profile_path = _project_local_path(selected.fixed_profile)
+    metadata["resolved_fixed_profile_path"] = str(fixed_profile_path)
+    if _is_auto_path(args.digit_template_template_dir):
+        digit_template_dir = _project_local_path(selected.digit_template_dir)
+    else:
+        digit_template_dir = Path(args.digit_template_template_dir)
+    metadata["resolved_digit_template_dir"] = str(digit_template_dir)
+    metadata["selected_profile_context"] = SelectedProfileContext.from_registry_entry(
+        selected,
+        fixed_profile_path=fixed_profile_path,
+        digit_template_dir=digit_template_dir,
+        allow_unvalidated_profile_diagnostic=args.allow_unvalidated_profile_diagnostic,
+    ).to_dict()
+    return (fixed_profile_path, digit_template_dir, metadata)
+
+
+def _build_selected_profile_context(
+    args: argparse.Namespace,
+    *,
+    profile: FixedCoordinateProfile,
+    fixed_profile_path: Path,
+    digit_template_dir: Path,
+    profile_auto_detection: dict[str, Any],
+) -> SelectedProfileContext:
+    context_data = profile_auto_detection.get("selected_profile_context")
+    if isinstance(context_data, dict):
+        return SelectedProfileContext.from_dict(context_data)
+    registry_entry = _registry_entry_for_explicit_profile(args.profile_registry, fixed_profile_path)
+    if registry_entry is not None:
+        return SelectedProfileContext.from_registry_entry(
+            registry_entry,
+            fixed_profile_path=fixed_profile_path,
+            digit_template_dir=digit_template_dir,
+            allow_unvalidated_profile_diagnostic=args.allow_unvalidated_profile_diagnostic,
+        )
+    if profile.reference_client_width == 1920 and profile.reference_client_height == 1080:
+        return SelectedProfileContext.diagnostic_from_profile(
+            profile_id=profile.profile_id,
+            fixed_profile_path=fixed_profile_path,
+            digit_template_dir=digit_template_dir,
+            physical_client_width=1920,
+            physical_client_height=1080,
+            status="validated",
+            coordinate_mode=args.coordinate_mode,
+            allow_unvalidated_profile_diagnostic=False,
+        )
+    status = _profile_metadata_status(profile)
+    if args.mode == LiveBuyMode.MONITOR_TEST.value and args.allow_unvalidated_profile_diagnostic:
+        return SelectedProfileContext.diagnostic_from_profile(
+            profile_id=profile.profile_id,
+            fixed_profile_path=fixed_profile_path,
+            digit_template_dir=digit_template_dir,
+            physical_client_width=profile.reference_client_width,
+            physical_client_height=profile.reference_client_height,
+            status=status,
+            coordinate_mode=args.coordinate_mode,
+            allow_unvalidated_profile_diagnostic=True,
+        )
+    raise LiveBuyWorkflowError(
+        "PROFILE_GEOMETRY_REJECTED: explicit fixed profile is not registry-approved; non-1920 profiles are "
+        "diagnostic-only for monitor-test with --allow-unvalidated-profile-diagnostic."
+    )
+
+
+def _registry_entry_for_explicit_profile(
+    registry_path: Path,
+    fixed_profile_path: Path,
+) -> FixedProfileRegistryEntry | None:
+    try:
+        registry = FixedProfileRegistry.load(registry_path)
+    except FixedProfileRegistryError:
+        return None
+    expected = _normalize_for_match(fixed_profile_path)
+    for entry in registry.profiles:
+        if _normalize_for_match(_project_local_path(entry.fixed_profile)) == expected:
+            return entry
+    return None
+
+
+def _validate_profile_against_selected_context(
+    profile: FixedCoordinateProfile,
+    selected_profile_context: SelectedProfileContext,
+) -> None:
+    if profile.reference_client_width != selected_profile_context.physical_client_width:
+        raise LiveBuyWorkflowError(
+            "PROFILE_GEOMETRY_REJECTED: loaded profile width does not match selected profile context."
+        )
+    if profile.reference_client_height != selected_profile_context.physical_client_height:
+        raise LiveBuyWorkflowError(
+            "PROFILE_GEOMETRY_REJECTED: loaded profile height does not match selected profile context."
+        )
+    if profile.coordinate_mode != selected_profile_context.coordinate_mode:
+        raise LiveBuyWorkflowError(
+            "PROFILE_GEOMETRY_REJECTED: loaded profile coordinate mode does not match selected profile context."
+        )
+
+
+def _validate_profile_status_for_mode(
+    *,
+    mode: str,
+    selected_profile_context: SelectedProfileContext,
+    allow_unvalidated_profile_diagnostic: bool,
+    submit_fast_skip_confirm_button_ready: bool,
+) -> None:
+    if selected_profile_context.status != "unvalidated":
+        return
+    if mode == LiveBuyMode.MONITOR_TEST.value and allow_unvalidated_profile_diagnostic:
+        return
+    if mode == LiveBuyMode.EXECUTE.value:
+        suffix = " Submit-fast readiness skip also requires a validated profile." if submit_fast_skip_confirm_button_ready else ""
+        raise LiveBuyWorkflowError(f"PROFILE_NOT_VALIDATED_FOR_EXECUTE: execute requires a validated profile.{suffix}")
+    raise LiveBuyWorkflowError(
+        "PROFILE_NOT_VALIDATED: unvalidated fixed profiles are allowed only in monitor-test with "
+        "--allow-unvalidated-profile-diagnostic."
+    )
+
+
+def _resolve_digit_template_confidence_thresholds(
+    args: argparse.Namespace,
+    *,
+    selected_profile_context: SelectedProfileContext,
+) -> tuple[dict[str, float], dict[str, str]]:
+    thresholds = dict(selected_profile_context.digit_template_min_confidence)
+    sources = {target_id: "profile_registry" for target_id in thresholds}
+    overrides = getattr(args, "digit_template_min_confidence_override_map", None)
+    if overrides is None:
+        overrides = _parse_digit_template_min_confidence_overrides(
+            getattr(args, "digit_template_min_confidence_override", [])
+        )
+    if not overrides:
+        return thresholds, sources
+
+    mode = str(args.mode)
+    if mode == LiveBuyMode.EXECUTE.value:
+        if selected_profile_context.status != "validated":
+            raise LiveBuyWorkflowError(
+                "DIGIT_TEMPLATE_CONFIDENCE_THRESHOLD_OVERRIDE_REJECTED: execute requires a validated "
+                "registry profile for confidence overrides."
+            )
+        for target_id, override_value in overrides.items():
+            registry_value = selected_profile_context.digit_template_confidence_for(target_id)
+            if registry_value is None or abs(registry_value - override_value) > 0.000001:
+                raise LiveBuyWorkflowError(
+                    "DIGIT_TEMPLATE_CONFIDENCE_THRESHOLD_OVERRIDE_REJECTED: execute can only use "
+                    "overrides that exactly match the selected registry threshold."
+                )
+    elif mode != LiveBuyMode.MONITOR_TEST.value:
+        raise LiveBuyWorkflowError(
+            "DIGIT_TEMPLATE_CONFIDENCE_THRESHOLD_OVERRIDE_REJECTED: live confidence overrides are "
+            "diagnostic-only and supported only in monitor-test or validated execute registry matches."
+        )
+
+    for target_id, override_value in overrides.items():
+        thresholds[target_id] = override_value
+        sources[target_id] = "override"
+    return thresholds, sources
+
+
+def _parse_digit_template_min_confidence_overrides(values: Sequence[str] | None) -> dict[str, float]:
+    overrides: dict[str, float] = {}
+    for raw in values or []:
+        if "=" not in raw:
+            raise LiveBuyWorkflowError(
+                "--digit-template-min-confidence-override must use TARGET=VALUE, for example buy.max_price=0.50."
+            )
+        target_id, raw_value = raw.split("=", 1)
+        target_id = target_id.strip()
+        if not target_id:
+            raise LiveBuyWorkflowError("--digit-template-min-confidence-override target cannot be empty.")
+        try:
+            value = float(raw_value.strip())
+        except ValueError as exc:
+            raise LiveBuyWorkflowError(
+                f"--digit-template-min-confidence-override for {target_id} must be numeric."
+            ) from exc
+        if value < 0.50 or value > 1.00:
+            raise LiveBuyWorkflowError(
+                "--digit-template-min-confidence-override values must be between 0.50 and 1.00."
+            )
+        if target_id in overrides:
+            raise LiveBuyWorkflowError(
+                f"--digit-template-min-confidence-override was supplied more than once for {target_id}."
+            )
+        overrides[target_id] = value
+    return overrides
+
+
+def _profile_metadata_status(profile: FixedCoordinateProfile) -> str:
+    raw_status = (profile.metadata or {}).get("status")
+    if isinstance(raw_status, str) and raw_status.strip().lower() == "unvalidated":
+        return "unvalidated"
+    return "validated"
+
+
+def _is_auto_path(value: object) -> bool:
+    return str(value).strip().lower() == "auto"
+
+
+def _project_local_path(path: Path) -> Path:
+    return path if path.is_absolute() else ROOT / path
+
+
+def _normalize_for_match(path: Path) -> str:
+    try:
+        return str(path.resolve()).lower()
+    except OSError:
+        return str(path.absolute()).lower()
 
 
 def _print_guidance(output: Callable[[str], None], *, dry_run_info: bool) -> None:
@@ -625,6 +963,7 @@ def _print_guidance(output: Callable[[str], None], *, dry_run_info: bool) -> Non
         output("timeout recovery: --timeout-recovery-policy favorite-row-reload suppresses blind cancel and reloads row 01 -> target row after pre-submit BUY-open timeouts.")
         output("adaptive pacing: --adaptive-pacing-enabled alternates configured fast iterations with slowed iterations using multiplier percent.")
         output("submit-fast-path: optional execute-only path reduces noncritical reset-to-confirm delay while keeping confirm readiness and click guards.")
+        output("--fixed-profile auto selects a prebuilt physical fixed profile by exact current FC Online client geometry; no runtime coordinate scaling is used.")
         output("monitor-test arming text: ARM BUY MONITOR TEST.")
         output("reset-price-test arming text: ARM BUY RESET PRICE TEST.")
         output("Real modes require exact interactive console arming text before scheduling begins.")

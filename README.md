@@ -144,6 +144,29 @@ Candidate diagnostics are written only under `exports/diagnostics` when `--save-
 
 `T-108A` refreshes the physical profile after the FC Online UI layout change. BUY-critical targets now use `buy.max_price y=435`, `buy.price_input y=533`, `buy.order_table y=355`, `buy.order_table_last_row y=530`, and confirm/cancel button bboxes at `y=840`. Dynamic table scanning remains disabled; BUY order verification still reads the direct `buy.order_table_last_row` crop.
 
+`T-109A` adds multi-geometry fixed-profile support without runtime coordinate scaling. The registry at `configs/fixed_profiles/profile_registry.json` maps exact physical client sizes to prebuilt profiles. `1920x1080` remains validated; the derived laptop `1600x900` profile at `configs/fixed_profiles/fc_online_1600x900_physical.laptop_1080p_scale125.derived.fixed.json` starts as `unvalidated` until laptop capture, digit-template benchmark, and monitor-test diagnostics pass. Execute rejects unvalidated profiles, and monitor-test requires `--allow-unvalidated-profile-diagnostic` to use one.
+
+`T-109B` makes the live fixed-profile validators registry-aware. When `--fixed-profile auto` selects `1600x900`, downstream BUY max-price OCR uses the selected profile size instead of the legacy `1920x1080` approval guard. Execute still requires a validated registry profile; unvalidated `1600x900` remains monitor-test diagnostic only.
+
+`T-109C` adds profile-specific digit-template confidence policy. The laptop `1600x900` registry entry carries `digit_template_min_confidence: {"buy.max_price": 0.50}`, so auto-selected monitor diagnostics can use the validated laptop OCR threshold without lowering the global `1920x1080` defaults. Overrides use `--digit-template-min-confidence-override TARGET=VALUE` and are diagnostic-only except when execute uses a validated registry profile and the override exactly matches the registry value.
+
+Inspect geometry and generate the derived profile with:
+
+```bash
+python scripts/inspect_game_geometry.py --title-contains "FC ONLINE" --profile-registry configs/fixed_profiles/profile_registry.json
+python scripts/generate_scaled_fixed_profile.py --source-profile configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json --target-client-width 1600 --target-client-height 900 --output configs/fixed_profiles/fc_online_1600x900_physical.laptop_1080p_scale125.derived.fixed.json
+```
+
+Laptop 1600x900 no-click validation commands:
+
+```bash
+python scripts/capture_fixed_profile_regions.py --title-contains "FC ONLINE" --fixed-profile configs/fixed_profiles/fc_online_1600x900_physical.laptop_1080p_scale125.derived.fixed.json --coordinate-mode physical --output-dir exports/diagnostics/fixed_profile_validation/laptop_1600x900/favorite_check --targets favorite.player_rows_area,favorite.player_row_01,favorite.player_row_02,favorite.player_row_03,favorite.player_row_04,favorite.buy_open_button --draw-clicks --draw-regions --save-crops --save-json
+python scripts/capture_fixed_profile_regions.py --title-contains "FC ONLINE" --fixed-profile configs/fixed_profiles/fc_online_1600x900_physical.laptop_1080p_scale125.derived.fixed.json --coordinate-mode physical --output-dir exports/diagnostics/fixed_profile_validation/laptop_1600x900/buy_modal_check --targets buy.max_price,buy.price_input,buy.order_table,buy.order_table_last_row,buy.max_price_click,buy.confirm_button,buy.cancel_button --draw-clicks --draw-regions --save-crops --save-json
+python scripts/benchmark_digit_templates.py --template-dir configs/ocr_digit_templates/fc_online_1600x900_physical/v1 --validation-dir exports/ocr_digit_validation/fc_online_1600x900_physical/v1/buy.max_price --target-id buy.max_price --labels-csv exports/ocr_digit_validation/fc_online_1600x900_physical/v1/buy.max_price/labels.csv --output-json exports/diagnostics/digit_template_benchmark_buy_max_price_1600x900.json --save-debug-failures exports/diagnostics/digit_template_failures_1600x900
+python scripts/benchmark_digit_templates.py --template-dir configs/ocr_digit_templates/fc_online_1600x900_physical/v1 --validation-dir exports/ocr_digit_validation/fc_online_1600x900_physical/v1/buy.max_price --target-id buy.max_price --labels-csv exports/ocr_digit_validation/fc_online_1600x900_physical/v1/buy.max_price/labels.csv --min-confidence 0.50 --output-json exports/diagnostics/digit_template_benchmark_buy_max_price_1600x900_conf050.json --save-debug-failures exports/diagnostics/digit_template_failures_1600x900_conf050
+python scripts/benchmark_digit_templates.py --template-dir configs/ocr_digit_templates/fc_online_1600x900_physical/v1 --validation-dir exports/ocr_digit_validation/fc_online_1600x900_physical/v1/buy.max_price --target-id buy.max_price --labels-csv exports/ocr_digit_validation/fc_online_1600x900_physical/v1/buy.max_price/labels.csv --confidence-threshold-sweep 0.50,0.55,0.60,0.62,0.65,0.70,0.75,0.80,0.85,0.89 --output-json exports/diagnostics/digit_template_threshold_sweep_1600x900.json
+```
+
 For no-click visual coordinate QA, capture the manually prepared FC Online client with:
 
 ```bash
@@ -196,6 +219,8 @@ python scripts/run_live_buy_workflow.py --mode reset-price-test --enable-real-ac
 python scripts/run_live_buy_workflow.py --mode monitor-test --enable-real-actions --workflow buy --favorite-row-index 3 --start-now --verify-window --title-contains "FC ONLINE" --fixed-profile configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json --coordinate-mode physical --engine auto --max-price-ocr-source digit-template --price-read-console
 python scripts/run_live_buy_workflow.py --mode reset-price-test --enable-real-actions --workflow buy --favorite-row-index 3 --start-now --verify-window --title-contains "FC ONLINE" --fixed-profile configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json --coordinate-mode physical --engine auto --max-price-ocr-source digit-template
 ```
+
+For automatic fixed-profile selection, use `--fixed-profile auto --profile-registry configs/fixed_profiles/profile_registry.json --digit-template-template-dir auto`. Selection is an exact physical client-size match. There is no execute fallback and no runtime coordinate scaling. A `1600x900` unvalidated profile can be used only for monitor diagnostics with `--allow-unvalidated-profile-diagnostic`; execute must wait until that profile is marked validated in the registry after manual validation.
 
 `T-105D.1` adds reset-window monitoring for `monitor-test`, `reset-price-test`, and guarded `execute`. Supplying `--reset-window-start HH:MM:SS --reset-window-end HH:MM:SS` waits before the first player-row click when started early, runs continuously while the local time is inside the window, and stops safely when the window expires. `HH:MM` is still accepted and normalized to `HH:MM:00`; cross-midnight windows such as `23:55:00` to `00:15:00` are supported. In reset-window mode, omitted limits default to unlimited loop caps; `--max-iterations 0` and `--max-monitor-seconds 0` also mean unlimited, while positive values remain optional safety caps.
 

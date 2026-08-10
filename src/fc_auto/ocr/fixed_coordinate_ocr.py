@@ -436,6 +436,8 @@ class FixedCoordinateOcrService:
         dpi_awareness_service: DpiAwarenessService | None = None,
         dpi_awareness_result: DpiAwarenessResult | None = None,
         physical_capture_compatible: bool = False,
+        approved_client_width: int | None = None,
+        approved_client_height: int | None = None,
     ) -> None:
         self._profile = profile
         self._fixed_profile_path = Path(fixed_profile_path)
@@ -455,12 +457,16 @@ class FixedCoordinateOcrService:
         self._dpi_awareness_service = dpi_awareness_service or DpiAwarenessService()
         self._dpi_awareness_result = dpi_awareness_result
         self._physical_capture_compatible = physical_capture_compatible
+        self._approved_client_width = approved_client_width
+        self._approved_client_height = approved_client_height
 
     @property
     def profile(self) -> FixedCoordinateProfile:
         if self._profile is None:
             self._profile = FixedCoordinateProfile.load_from_path(self._fixed_profile_path)
-        self._profile.validate_fixed_client_profile()
+        expected_width = self._approved_client_width or 1920
+        expected_height = self._approved_client_height or 1080
+        self._profile.validate_fixed_client_profile(expected_width=expected_width, expected_height=expected_height)
         self._profile.validate_coordinate_mode(self._coordinate_mode)
         return self._profile
 

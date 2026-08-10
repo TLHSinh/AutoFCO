@@ -112,6 +112,9 @@ This milestone adds the first explicitly authorized real-click workflow for BUY 
 | T-106E.1 BUY Submit Fast Path              | DONE    | Opt-in execute submit-fast path shortens/measures the post max-price-click submit delay while preserving confirm readiness, semantic click, and all submit guards. |
 | T-106E.2-SKIP Confirm Readiness Skip       | DONE    | Explicit execute submit-fast opt-in can skip only confirm_button_ready(); all other dynamic guards and guarded confirm click path remain enabled. |
 | T-108A Fixed Profile Layout Refresh        | DONE    | Physical 1920x1080 profile coordinates refreshed after UI layout change; no-click capture diagnostics added for overlays, crops, and JSON reports. |
+| T-109A Multi-Geometry Fixed Profiles       | DONE    | Profile registry, offline-derived 1600x900 physical profile, geometry inspection, and `--fixed-profile auto` selection added. 1600x900 remains unvalidated and blocked from execute until manual capture/OCR/monitor evidence exists. |
+| T-109B Registry-Aware Profile Guard        | DONE    | Downstream live BUY/OCR validation now uses the selected registry-approved physical client size, allowing 1600x900 monitor diagnostics while execute still rejects unvalidated geometry. |
+| T-109C Profile OCR Confidence Thresholds   | DONE    | Registry-selected digit-template confidence thresholds now support the laptop 1600x900 `buy.max_price` dataset at 0.50 without lowering global 1920x1080 defaults; benchmark threshold sweep diagnostics added. |
 
 ## 3. Completed Tickets
 
@@ -218,6 +221,8 @@ Completed foundation tickets:
 - `T-106D`
 - `T-106E.1`
 - `T-108A`
+- `T-109A`
+- `T-109B`
 
 Current verification:
 

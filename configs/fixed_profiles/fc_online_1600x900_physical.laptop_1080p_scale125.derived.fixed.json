@@ -1,0 +1,276 @@
+{
+  "profile_id": "fc_online_1600x900_physical_laptop_scale125_derived",
+  "coordinate_space": "game_client_physical_pixels",
+  "client_width": 1600,
+  "client_height": 900,
+  "regions": {
+    "favorite.player_rows_area": {
+      "x": 200,
+      "y": 242,
+      "width": 683,
+      "height": 533,
+      "row_height": 41,
+      "visible_row_count": 14
+    },
+    "favorite.player_row_01": {
+      "x": 200,
+      "y": 242,
+      "width": 683,
+      "height": 41
+    },
+    "favorite.player_row_02": {
+      "x": 200,
+      "y": 283,
+      "width": 683,
+      "height": 41
+    },
+    "favorite.player_row_03": {
+      "x": 200,
+      "y": 325,
+      "width": 683,
+      "height": 41
+    },
+    "favorite.player_row_04": {
+      "x": 200,
+      "y": 367,
+      "width": 683,
+      "height": 41
+    },
+    "favorite.buy_open_button": {
+      "x": 1013,
+      "y": 783,
+      "width": 167,
+      "height": 35,
+      "expected_text": "Mua cau thu"
+    },
+    "favorite.sell_open_button": {
+      "x": 1196,
+      "y": 783,
+      "width": 167,
+      "height": 35,
+      "expected_text": "Ban"
+    },
+    "buy.max_price": {
+      "x": 1125,
+      "y": 363,
+      "width": 167,
+      "height": 25,
+      "preprocess_hint": "grayscale_scale_2x"
+    },
+    "buy.price_input": {
+      "x": 938,
+      "y": 444,
+      "width": 354,
+      "height": 42,
+      "preprocess_hint": "grayscale_scale_2x"
+    },
+    "buy.order_table": {
+      "x": 633,
+      "y": 296,
+      "width": 258,
+      "height": 333
+    },
+    "buy.order_table_last_row": {
+      "x": 633,
+      "y": 442,
+      "width": 258,
+      "height": 17,
+      "preprocess_hint": "grayscale_scale_3x"
+    },
+    "sell.min_price": {
+      "x": 1125,
+      "y": 363,
+      "width": 167,
+      "height": 25,
+      "preprocess_hint": "grayscale_scale_2x"
+    },
+    "sell.price_input": {
+      "x": 938,
+      "y": 513,
+      "width": 354,
+      "height": 42,
+      "preprocess_hint": "grayscale_scale_2x"
+    },
+    "sell.order_table": {
+      "x": 633,
+      "y": 325,
+      "width": 258,
+      "height": 333
+    },
+    "sell.order_table_first_row": {
+      "x": 633,
+      "y": 496,
+      "width": 258,
+      "height": 21,
+      "preprocess_hint": "scale_3x"
+    }
+  },
+  "click_targets": {
+    "favorite.player_row_01": {
+      "click_x": 396,
+      "click_y": 263
+    },
+    "favorite.player_row_02": {
+      "click_x": 396,
+      "click_y": 304
+    },
+    "favorite.player_row_03": {
+      "click_x": 396,
+      "click_y": 346
+    },
+    "favorite.player_row_04": {
+      "click_x": 396,
+      "click_y": 388
+    },
+    "favorite.buy_open_button": {
+      "click_x": 1100,
+      "click_y": 800,
+      "bbox_x": 1013,
+      "bbox_y": 783,
+      "bbox_width": 167,
+      "bbox_height": 35
+    },
+    "favorite.sell_open_button": {
+      "click_x": 1283,
+      "click_y": 800,
+      "bbox_x": 1196,
+      "bbox_y": 783,
+      "bbox_width": 167,
+      "bbox_height": 35
+    },
+    "buy.max_price_click": {
+      "click_x": 1250,
+      "click_y": 375
+    },
+    "buy.price_input_focus": {
+      "click_x": 1067,
+      "click_y": 467
+    },
+    "buy.confirm_button": {
+      "click_x": 1033,
+      "click_y": 721,
+      "bbox_x": 946,
+      "bbox_y": 700,
+      "bbox_width": 167,
+      "bbox_height": 35,
+      "status": "ready",
+      "note": "Corrected click point is inside the declared bounding box."
+    },
+    "buy.cancel_button": {
+      "click_x": 1204,
+      "click_y": 721,
+      "bbox_x": 1125,
+      "bbox_y": 700,
+      "bbox_width": 167,
+      "bbox_height": 35
+    },
+    "sell.min_price_click": {
+      "click_x": 1250,
+      "click_y": 371
+    },
+    "sell.price_input_focus": {
+      "click_x": 1033,
+      "click_y": 533,
+      "enabled": true,
+      "status": "ready",
+      "note": "Corrected y=640 replaces the legacy invalid y=6240 typo."
+    },
+    "sell.confirm_button": {
+      "click_x": 1038,
+      "click_y": 733,
+      "bbox_x": 950,
+      "bbox_y": 717,
+      "bbox_width": 167,
+      "bbox_height": 35
+    },
+    "sell.cancel_button": {
+      "click_x": 1208,
+      "click_y": 733,
+      "bbox_x": 1125,
+      "bbox_y": 717,
+      "bbox_width": 167,
+      "bbox_height": 35
+    }
+  },
+  "table_contracts": {
+    "favorite.player_rows_area": {
+      "row_height": 41,
+      "visible_row_count": 14,
+      "row_scanning_enabled": false,
+      "status": "diagnostic_only"
+    },
+    "buy.order_table": {
+      "table_target": "buy.order_table",
+      "price_column": {
+        "x": 742,
+        "width": 100
+      },
+      "quantity_column": {
+        "x": 842,
+        "width": 50
+      },
+      "header_height": null,
+      "data_start_y": null,
+      "row_height": null,
+      "visible_row_count": null,
+      "row_scanning_enabled": false,
+      "status": "disabled",
+      "direct_diagnostic_target": "buy.order_table_last_row",
+      "note": "Dynamic row scanning is disabled by design; direct last-row OCR is the current source of truth."
+    },
+    "sell.order_table": {
+      "table_target": "sell.order_table",
+      "quantity_column": {
+        "x": 658,
+        "width": 25
+      },
+      "price_column": {
+        "x": 708,
+        "width": 100
+      },
+      "header_height": null,
+      "data_start_y": null,
+      "row_height": null,
+      "visible_row_count": null,
+      "row_scanning_enabled": false,
+      "status": "disabled",
+      "direct_diagnostic_target": "sell.order_table_first_row",
+      "note": "Dynamic row scanning is disabled by design; direct first-row OCR is the current source of truth."
+    }
+  },
+  "preprocess_hints": {
+    "buy.max_price": "grayscale_scale_2x",
+    "buy.price_input": "grayscale_scale_2x",
+    "buy.order_table_last_row": "grayscale_scale_3x",
+    "sell.min_price": "grayscale_scale_2x",
+    "sell.price_input": "grayscale_scale_2x",
+    "sell.order_table_first_row": "scale_3x"
+  },
+  "expected_text_hints": {},
+  "notes": [
+    "Coordinates are physical game-client pixels for a 1920x1080 client.",
+    "No production coordinate scaling or dynamic visual detection is used.",
+    "A logical 1280x720 window at 150 percent DPI may use this profile only after DPI and physical-capture validation.",
+    "Click targets are stored and validated only; this diagnostic never executes them.",
+    "Dynamic table scanning is disabled by design; direct calibrated row crops are the order-verification source.",
+    "This 1600x900 profile is offline-derived from the validated 1920x1080 physical profile; runtime coordinate scaling is not allowed."
+  ],
+  "metadata": {
+    "source": "T-108A refreshed physical fixed coordinates after FC Online UI layout change",
+    "rectangle_convention": "[x, x + width), [y, y + height)",
+    "coordinate_mode": "physical",
+    "coordinate_scaling": "offline_derived_not_runtime",
+    "status": "unvalidated",
+    "derived_from": "configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json",
+    "source_client_width": 1920,
+    "source_client_height": 1080,
+    "target_client_width": 1600,
+    "target_client_height": 900,
+    "scale_x": 0.8333333333333334,
+    "scale_y": 0.8333333333333334,
+    "requires_capture_validation": true,
+    "requires_ocr_template_validation": true,
+    "runtime_scaling_allowed": false,
+    "rounding": "ROUND_HALF_UP"
+  }
+}

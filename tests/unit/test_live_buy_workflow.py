@@ -311,6 +311,8 @@ def build_workflow(
     submit_fast_precompute_static_prechecks: bool | None = None,
     submit_fast_skip_confirm_button_ready: bool = False,
     allow_submit_fast_readiness_skip_under_50ms: bool = False,
+    digit_template_confidence_thresholds: dict[str, float] | None = None,
+    digit_template_confidence_threshold_sources: dict[str, str] | None = None,
 ):
     profile = FixedCoordinateProfile.load_from_path(PROFILE_PATH)
     window_provider = provider or MutableWindowProvider([candidate()])
@@ -374,6 +376,8 @@ def build_workflow(
         interactive_arm_confirmed=real_actions,
         digit_template_shadow_enabled=digit_template_shadow is not None,
         max_price_ocr_source=max_price_ocr_source,
+        digit_template_confidence_thresholds=digit_template_confidence_thresholds or {},
+        digit_template_confidence_threshold_sources=digit_template_confidence_threshold_sources or {},
         reset_ratio_min=reset_ratio_min if mode == "execute" else None,
         reset_ratio_max=reset_ratio_max if mode == "execute" else None,
         reset_window_start=reset_window_start,
@@ -841,6 +845,26 @@ class BuyStateVerifierTests(unittest.TestCase):
 
 
 class LiveBuyWorkflowTests(unittest.TestCase):
+    def test_digit_template_threshold_event_is_emitted_from_profile_context(self) -> None:
+        workflow, _, _ = build_workflow(
+            SequenceOcrReader(
+                [price("18,900B", 18_900_000_000_000)],
+                input_prices=[],
+                order_rows=[],
+            ),
+            mode="click-smoke-test",
+            digit_template_confidence_thresholds={"buy.max_price": 0.5},
+            digit_template_confidence_threshold_sources={"buy.max_price": "profile_registry"},
+        )
+
+        result = workflow.run()
+
+        events = [event for event in result.events if event.event_type == "DIGIT_TEMPLATE_CONFIDENCE_THRESHOLD_SELECTED"]
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0].metadata["target_id"], "buy.max_price")
+        self.assertEqual(events[0].metadata["threshold"], 0.5)
+        self.assertEqual(events[0].metadata["source"], "profile_registry")
+
     def success_reader(self, *, quantity: int = 2) -> SequenceOcrReader:
         return SequenceOcrReader(
             [

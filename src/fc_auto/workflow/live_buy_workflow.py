@@ -624,6 +624,8 @@ class LiveBuyWorkflow:
                 "digit_template_decision_enabled": self.config.max_price_ocr_source == "digit-template",
             },
         )
+        self._emit_digit_template_confidence_threshold_events()
+        self._emit_profile_auto_detection_events()
         if self.config.adaptive_pacing.enabled:
             self._emit(
                 "ADAPTIVE_PACING_CONFIGURED",
@@ -750,6 +752,100 @@ class LiveBuyWorkflow:
         )
         if self.config.reset_ratio_min is None or self.config.reset_ratio_max is None:
             raise LiveBuyWorkflowError("--reset-ratio-min and --reset-ratio-max are required for execute mode.")
+
+    def _emit_profile_auto_detection_events(self) -> None:
+        metadata = self.config.profile_auto_detection
+        selected_context = self.config.selected_profile_context
+        if selected_context:
+            self._emit(
+                "PROFILE_GEOMETRY_APPROVED",
+                "Fixed profile geometry is approved for the selected live BUY mode.",
+                result="approved",
+                metadata={
+                    **deepcopy(selected_context),
+                    "mode": self.config.mode.value,
+                    "diagnostic_allowed": bool(selected_context.get("allow_unvalidated_profile_diagnostic")),
+                },
+            )
+            if selected_context.get("selected_from_registry"):
+                self._emit(
+                    "PROFILE_GEOMETRY_APPROVED_BY_REGISTRY",
+                    "Fixed profile geometry was approved by the profile registry.",
+                    result="approved_by_registry",
+                    metadata={
+                        **deepcopy(selected_context),
+                        "mode": self.config.mode.value,
+                    },
+                )
+        if not metadata:
+            return
+        selected = metadata.get("selected_profile") if isinstance(metadata.get("selected_profile"), dict) else {}
+        fixed_profile = selected.get("fixed_profile") if isinstance(selected, dict) else None
+        digit_template_dir = selected.get("digit_template_dir") if isinstance(selected, dict) else None
+        status = selected.get("status") if isinstance(selected, dict) else None
+        self._emit(
+            "PROFILE_AUTO_DETECTED",
+            "Fixed profile was auto-detected from exact physical client geometry.",
+            metadata=metadata,
+        )
+        if fixed_profile:
+            self._emit(
+                "PROFILE_AUTO_SELECTED_FIXED_PROFILE",
+                f"Auto-selected fixed profile: {fixed_profile}.",
+                metadata={"fixed_profile": fixed_profile, "profile_id": selected.get("profile_id")},
+            )
+        if digit_template_dir:
+            self._emit(
+                "PROFILE_AUTO_SELECTED_DIGIT_TEMPLATE_DIR",
+                f"Auto-selected digit-template directory: {digit_template_dir}.",
+                metadata={"digit_template_dir": digit_template_dir, "profile_id": selected.get("profile_id")},
+            )
+        if status:
+            self._emit(
+                "PROFILE_AUTO_STATUS",
+                f"Auto-selected profile status: {status}.",
+                result=str(status),
+                metadata={"status": status, "profile_id": selected.get("profile_id")},
+            )
+            if metadata.get("unvalidated_diagnostic_allowed"):
+                self._emit(
+                    "PROFILE_UNVALIDATED_DIAGNOSTIC_ALLOWED",
+                    "Unvalidated fixed profile is allowed for monitor-test diagnostics only; submission remains blocked.",
+                    result="diagnostic_allowed",
+                    metadata={"status": status, "profile_id": selected.get("profile_id")},
+                )
+
+    def _emit_digit_template_confidence_threshold_events(self) -> None:
+        threshold = self.config.digit_template_confidence_threshold_for(BUY_MAX_PRICE_TARGET)
+        if threshold is None:
+            return
+        selected_context = self.config.selected_profile_context
+        width = selected_context.get("physical_client_width")
+        height = selected_context.get("physical_client_height")
+        source = self.config.digit_template_confidence_threshold_source_for(BUY_MAX_PRICE_TARGET) or "unknown"
+        metadata = {
+            "target_id": BUY_MAX_PRICE_TARGET,
+            "profile_id": selected_context.get("profile_id"),
+            "client_size": f"{width}x{height}" if isinstance(width, int) and isinstance(height, int) else None,
+            "physical_client_width": width,
+            "physical_client_height": height,
+            "threshold": threshold,
+            "source": source,
+            "selected_profile_context": deepcopy(selected_context),
+        }
+        self._emit(
+            "DIGIT_TEMPLATE_CONFIDENCE_THRESHOLD_SELECTED",
+            f"Digit-template confidence threshold for {BUY_MAX_PRICE_TARGET}: {threshold:.2f}.",
+            target_id=BUY_MAX_PRICE_TARGET,
+            metadata=metadata,
+        )
+        if source == "override":
+            self._emit(
+                "DIGIT_TEMPLATE_CONFIDENCE_THRESHOLD_OVERRIDE_USED",
+                "Digit-template confidence threshold override is active for diagnostics.",
+                target_id=BUY_MAX_PRICE_TARGET,
+                metadata=metadata,
+            )
 
     def _run_execute_monitoring(self) -> LiveBuyResult:
         self._set_state(LiveBuyState.MONITORING_RESET)
@@ -998,7 +1094,10 @@ class LiveBuyWorkflow:
             raise LiveBuyWorkflowError("BUY confirmation is blocked: trusted max-price-click token was not verified.")
         if self.config.reset_ratio_min is None or self.config.reset_ratio_max is None:
             raise LiveBuyWorkflowError("BUY confirmation requires explicit reset ratio bounds.")
-        self.verifier.profile.validate_fixed_client_profile()
+        self.verifier.profile.validate_fixed_client_profile(
+            expected_width=self.config.approved_profile_width or self.verifier.profile.reference_client_width,
+            expected_height=self.config.approved_profile_height or self.verifier.profile.reference_client_height,
+        )
         self.verifier.profile.validate_coordinate_mode(self.config.coordinate_mode)
         findings = {
             (item.category, item.target_id): item

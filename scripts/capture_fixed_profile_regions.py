@@ -35,7 +35,10 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         profile = FixedCoordinateProfile.load_from_path(args.fixed_profile)
-        profile.validate_fixed_client_profile()
+        profile.validate_fixed_client_profile(
+            expected_width=profile.reference_client_width,
+            expected_height=profile.reference_client_height,
+        )
         coordinate_mode = profile.validate_coordinate_mode(args.coordinate_mode)
         targets = resolve_targets(profile, args.targets)
     except GameWindowError as exc:

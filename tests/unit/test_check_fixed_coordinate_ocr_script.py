@@ -233,6 +233,31 @@ class CheckFixedCoordinateOcrScriptTests(unittest.TestCase):
         self.assertEqual(service.kwargs["coordinate_mode"], "physical")
         self.assertIn("Coordinate mode: physical", output.getvalue())
 
+    def test_live_mode_passes_loaded_1600_profile_size_to_service(self) -> None:
+        script = load_script()
+        script.FixedCoordinateOcrService = FakeFixedCoordinateOcrService
+        output = StringIO()
+
+        with redirect_stdout(output):
+            exit_code = script.main([
+                "--live-capture",
+                "--verify-window",
+                "--coordinate-mode",
+                "physical",
+                "--target",
+                "buy.max_price",
+                "--engine",
+                "fake",
+                "--fixed-profile",
+                "configs/fixed_profiles/fc_online_1600x900_physical.laptop_1080p_scale125.derived.fixed.json",
+            ])
+
+        self.assertEqual(exit_code, 0)
+        service = FakeFixedCoordinateOcrService.instances[0]
+        self.assertEqual(service.kwargs["approved_client_width"], 1600)
+        self.assertEqual(service.kwargs["approved_client_height"], 900)
+        self.assertIn("Fixed client: 1600x900", output.getvalue())
+
     def test_preprocess_all_calls_service_for_each_mode(self) -> None:
         script = load_script()
         script.FixedCoordinateOcrService = FakeFixedCoordinateOcrService

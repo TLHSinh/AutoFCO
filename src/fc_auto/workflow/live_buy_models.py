@@ -402,10 +402,15 @@ class LiveBuyConfig:
     stop_on_reset: bool = True
     interactive_arm_confirmed: bool = False
     fixed_profile_path: str = "configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json"
+    profile_auto_detection: dict[str, Any] = field(default_factory=dict)
+    selected_profile_context: dict[str, Any] = field(default_factory=dict)
     coordinate_mode: str = "physical"
     engine: str = "auto"
+    digit_template_template_dir: str = "configs/ocr_digit_templates/fc_online_1920x1080_physical/v1"
     digit_template_shadow_enabled: bool = False
     max_price_ocr_source: str = "engine"
+    digit_template_confidence_thresholds: dict[str, float] = field(default_factory=dict)
+    digit_template_confidence_threshold_sources: dict[str, str] = field(default_factory=dict)
     reset_ratio_min: float | None = None
     reset_ratio_max: float | None = None
     reset_window_start: str | None = None
@@ -499,6 +504,29 @@ class LiveBuyConfig:
             raise LiveBuyWorkflowError("ocr_retry_limit must be a positive integer.")
         if self.coordinate_mode != "physical":
             raise LiveBuyWorkflowError("T-104A requires coordinate_mode physical.")
+        if not isinstance(self.digit_template_template_dir, str) or not self.digit_template_template_dir.strip():
+            raise LiveBuyWorkflowError("digit_template_template_dir must be a non-empty string.")
+        object.__setattr__(
+            self,
+            "digit_template_confidence_thresholds",
+            _validate_digit_template_threshold_map(self.digit_template_confidence_thresholds),
+        )
+        if not isinstance(self.digit_template_confidence_threshold_sources, dict):
+            raise LiveBuyWorkflowError("digit_template_confidence_threshold_sources must be a dictionary.")
+        object.__setattr__(
+            self,
+            "digit_template_confidence_threshold_sources",
+            {
+                str(target): str(source)
+                for target, source in self.digit_template_confidence_threshold_sources.items()
+            },
+        )
+        if not isinstance(self.profile_auto_detection, dict):
+            raise LiveBuyWorkflowError("profile_auto_detection metadata must be a dictionary.")
+        object.__setattr__(self, "profile_auto_detection", deepcopy(self.profile_auto_detection))
+        if not isinstance(self.selected_profile_context, dict):
+            raise LiveBuyWorkflowError("selected_profile_context metadata must be a dictionary.")
+        object.__setattr__(self, "selected_profile_context", deepcopy(self.selected_profile_context))
         for name in ("enable_real_actions", "allow_submit_buy", "interactive_arm_confirmed"):
             if not isinstance(getattr(self, name), bool):
                 raise LiveBuyWorkflowError(f"{name} must be a boolean.")
@@ -561,6 +589,22 @@ class LiveBuyConfig:
             return None
         return normalize_reset_window_time(self.reset_window_end, field_name="reset_window_end")[1]
 
+    @property
+    def approved_profile_width(self) -> int | None:
+        value = self.selected_profile_context.get("physical_client_width")
+        return int(value) if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
+
+    @property
+    def approved_profile_height(self) -> int | None:
+        value = self.selected_profile_context.get("physical_client_height")
+        return int(value) if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
+
+    def digit_template_confidence_threshold_for(self, target_id: str) -> float | None:
+        return self.digit_template_confidence_thresholds.get(str(target_id))
+
+    def digit_template_confidence_threshold_source_for(self, target_id: str) -> str | None:
+        return self.digit_template_confidence_threshold_sources.get(str(target_id))
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "mode": self.mode.value,
@@ -582,10 +626,17 @@ class LiveBuyConfig:
             "interactive_arm_confirmed": self.interactive_arm_confirmed,
             "submit_permission": self.submit_permission,
             "fixed_profile_path": self.fixed_profile_path,
+            "profile_auto_detection": deepcopy(self.profile_auto_detection),
+            "selected_profile_context": deepcopy(self.selected_profile_context),
             "coordinate_mode": self.coordinate_mode,
             "engine": self.engine,
+            "digit_template_template_dir": self.digit_template_template_dir,
             "digit_template_shadow_enabled": self.digit_template_shadow_enabled,
             "max_price_ocr_source": self.max_price_ocr_source,
+            "digit_template_confidence_thresholds": deepcopy(self.digit_template_confidence_thresholds),
+            "digit_template_confidence_threshold_sources": deepcopy(
+                self.digit_template_confidence_threshold_sources
+            ),
             "reset_ratio_min": self.reset_ratio_min,
             "reset_ratio_max": self.reset_ratio_max,
             "reset_window_start": self.reset_window_start,
@@ -889,6 +940,25 @@ def _optional_float(value: object) -> float | None:
     if isinstance(value, (int, float)):
         return float(value)
     raise LiveBuyWorkflowError("reset ratio bounds must be numbers.")
+
+
+def _validate_digit_template_threshold_map(value: object) -> dict[str, float]:
+    if not isinstance(value, dict):
+        raise LiveBuyWorkflowError("digit_template_confidence_thresholds must be a dictionary.")
+    parsed: dict[str, float] = {}
+    for raw_target, raw_threshold in value.items():
+        target = str(raw_target).strip()
+        if not target:
+            raise LiveBuyWorkflowError("digit-template confidence threshold target_id cannot be empty.")
+        if isinstance(raw_threshold, bool) or not isinstance(raw_threshold, (int, float)):
+            raise LiveBuyWorkflowError(f"digit-template confidence threshold for {target} must be numeric.")
+        threshold = float(raw_threshold)
+        if threshold < 0.50 or threshold > 1.00:
+            raise LiveBuyWorkflowError(
+                f"digit-template confidence threshold for {target} must be between 0.50 and 1.00."
+            )
+        parsed[target] = threshold
+    return parsed
 
 
 def normalize_reset_window_time(value: str, *, field_name: str) -> tuple[str, int]:

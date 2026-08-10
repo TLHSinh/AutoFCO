@@ -325,6 +325,12 @@ T-106E.2-SKIP keeps that default unchanged and adds a separate execute-only opt-
 
 T-108A refreshes the fixed physical profile after an FC Online UI layout change. Workflow code remains semantic and unchanged; it resolves the updated profile targets at runtime. Dynamic table scanning stays disabled, BUY submit gates stay unchanged, and post-submit BUY verification still uses the calibrated direct `buy.order_table_last_row` crop.
 
+T-109A adds multi-geometry fixed-profile selection. The workflow may accept `--fixed-profile auto` and uses `configs/fixed_profiles/profile_registry.json` to match the current FC Online physical client size exactly against a prebuilt fixed profile. `1920x1080` selects the validated external-monitor profile; `1600x900` selects the laptop-derived profile but that profile remains `unvalidated` until capture, digit-template benchmark, and monitor-test diagnostics pass. Runtime coordinate scaling is never performed in live workflows. Execute rejects unvalidated profiles, including submit-fast readiness-skip runs; monitor-test can use an unvalidated profile only with `--allow-unvalidated-profile-diagnostic`, and submission remains impossible in that mode.
+
+T-109B removes the downstream live BUY/OCR assumption that every fixed profile must be `1920x1080`. The selected profile context now carries the registry-approved physical client size into fixed-coordinate OCR and submit prechecks. This permits the registry-selected `1600x900` laptop profile to run monitor-test diagnostics after explicit unvalidated-profile approval, while execute remains blocked until the profile registry marks that geometry validated.
+
+T-109C adds registry-selected digit-template confidence thresholds. The laptop `1600x900` profile applies `buy.max_price=0.50` only for that profile/target, while `1920x1080` keeps the existing digit-template defaults. The workflow emits `DIGIT_TEMPLATE_CONFIDENCE_THRESHOLD_SELECTED` with the target, profile, client size, threshold, and source. `--digit-template-min-confidence-override TARGET=VALUE` is diagnostic-only for monitor-test unless execute is using a validated profile and the override exactly matches the registry value.
+
 7. Sell Workflow
 7.1 Goal
 

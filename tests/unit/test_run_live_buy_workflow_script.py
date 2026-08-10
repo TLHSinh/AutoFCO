@@ -5,6 +5,9 @@ import importlib.util
 from pathlib import Path
 import unittest
 
+from fc_auto.window.fixed_coordinate_profile import FixedCoordinateProfile
+from fc_auto.window.game_window import GameClientBounds, GameWindowCandidate, GameWindowRect
+from fc_auto.window.game_window_finder import FakeWindowProvider
 from fc_auto.workflow.live_buy_models import (
     LiveBuyConfig,
     LiveBuySchedule,
@@ -14,6 +17,8 @@ from fc_auto.workflow.live_buy_models import (
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT_PATH = ROOT / "scripts/run_live_buy_workflow.py"
+REGISTRY_PATH = ROOT / "configs/fixed_profiles/profile_registry.json"
+DERIVED_PROFILE_PATH = ROOT / "configs/fixed_profiles/fc_online_1600x900_physical.laptop_1080p_scale125.derived.fixed.json"
 
 
 def load_script():
@@ -63,6 +68,25 @@ def stub_config(*, mode: str, real: bool) -> LiveBuyConfig:
         reset_ratio_min=0.5 if mode == "execute" else None,
         reset_ratio_max=1.5 if mode == "execute" else None,
         interactive_arm_confirmed=real,
+    )
+
+
+def make_window(width: int, height: int, *, dpi_scale: float = 1.0) -> GameWindowCandidate:
+    return GameWindowCandidate(
+        hwnd=100,
+        title="FC ONLINE",
+        class_name="FakeGame",
+        process_id=10,
+        process_name="game.exe",
+        window_rect=GameWindowRect(left=0, top=0, right=width, bottom=height),
+        client_bounds=GameClientBounds(
+            rect=GameWindowRect(left=0, top=0, right=width, bottom=height),
+            origin_x=0,
+            origin_y=0,
+        ),
+        visible=True,
+        minimized=False,
+        metadata={"dpi_scale": dpi_scale, "hwnd_dpi": int(96 * dpi_scale)},
     )
 
 
@@ -728,8 +752,396 @@ class LiveBuyScriptTests(unittest.TestCase):
         self.assertEqual(args.digit_template_min_margin, 0.07)
         self.assertEqual(args.digit_template_strict_min_score, 0.93)
         self.assertEqual(args.digit_template_strict_min_margin, 0.09)
+        self.assertEqual(args.digit_template_min_confidence_override, [])
         self.assertEqual(args.digit_template_log_file, Path("exports/logs/shadow.jsonl"))
         self.assertTrue(args.digit_template_save_debug_failures)
+
+    def test_parser_accepts_digit_template_min_confidence_override(self) -> None:
+        args = self.script.build_parser().parse_args(
+            [
+                "--mode",
+                "monitor-test",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--digit-template-min-confidence-override",
+                "buy.max_price=0.50",
+            ]
+        )
+
+        self.assertEqual(args.digit_template_min_confidence_override, ["buy.max_price=0.50"])
+
+    def test_digit_template_min_confidence_override_rejects_out_of_range(self) -> None:
+        output: list[str] = []
+        calls: list[object] = []
+
+        code = self.script.main(
+            [
+                "--mode",
+                "monitor-test",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--digit-template-min-confidence-override",
+                "buy.max_price=0.49",
+            ],
+            input_func=lambda prompt: "ARM BUY MONITOR TEST",
+            output=output.append,
+            workflow_builder=lambda *args: calls.append(args),  # type: ignore[arg-type]
+        )
+
+        self.assertEqual(code, 2)
+        self.assertFalse(calls)
+        self.assertIn("between 0.50 and 1.00", " ".join(output))
+
+    def test_parser_accepts_auto_profile_options(self) -> None:
+        args = self.script.build_parser().parse_args(
+            [
+                "--mode",
+                "monitor-test",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--fixed-profile",
+                "auto",
+                "--profile-registry",
+                "configs/fixed_profiles/profile_registry.json",
+                "--digit-template-template-dir",
+                "auto",
+                "--allow-unvalidated-profile-diagnostic",
+            ]
+        )
+        self.assertEqual(str(args.fixed_profile), "auto")
+        self.assertEqual(args.profile_registry, Path("configs/fixed_profiles/profile_registry.json"))
+        self.assertEqual(str(args.digit_template_template_dir), "auto")
+        self.assertTrue(args.allow_unvalidated_profile_diagnostic)
+
+    def test_digit_template_auto_requires_fixed_profile_auto(self) -> None:
+        calls: list[object] = []
+        output: list[str] = []
+        code = self.script.main(
+            [
+                "--mode",
+                "monitor-test",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--digit-template-template-dir",
+                "auto",
+            ],
+            input_func=lambda prompt: "ARM BUY MONITOR TEST",
+            output=output.append,
+            workflow_builder=lambda *args: calls.append(args),
+        )
+        self.assertEqual(code, 2)
+        self.assertFalse(calls)
+        self.assertIn("--fixed-profile auto", " ".join(output))
+
+    def test_auto_profile_selects_1920_validated_profile(self) -> None:
+        args = self.script.build_parser().parse_args(
+            [
+                "--mode",
+                "monitor-test",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--fixed-profile",
+                "auto",
+                "--profile-registry",
+                str(REGISTRY_PATH),
+                "--digit-template-template-dir",
+                "auto",
+            ]
+        )
+        profile_path, template_dir, metadata = self.script._resolve_profile_and_template_paths(
+            args,
+            window_provider=FakeWindowProvider([make_window(1920, 1080, dpi_scale=1.5)]),
+        )
+        self.assertTrue(str(profile_path).endswith("fc_online_1920x1080_physical.fixed.json"))
+        self.assertTrue(str(template_dir).endswith("fc_online_1920x1080_physical\\v1") or str(template_dir).endswith("fc_online_1920x1080_physical/v1"))
+        self.assertEqual(metadata["selected_profile"]["status"], "validated")
+
+    def test_auto_profile_selects_1600_unvalidated_profile(self) -> None:
+        args = self.script.build_parser().parse_args(
+            [
+                "--mode",
+                "monitor-test",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--fixed-profile",
+                "auto",
+                "--profile-registry",
+                str(REGISTRY_PATH),
+                "--digit-template-template-dir",
+                "auto",
+            ]
+        )
+        profile_path, template_dir, metadata = self.script._resolve_profile_and_template_paths(
+            args,
+            window_provider=FakeWindowProvider([make_window(1600, 900, dpi_scale=1.25)]),
+        )
+        self.assertTrue(str(profile_path).endswith("fc_online_1600x900_physical.laptop_1080p_scale125.derived.fixed.json"))
+        self.assertTrue(str(template_dir).endswith("fc_online_1600x900_physical\\v1") or str(template_dir).endswith("fc_online_1600x900_physical/v1"))
+        self.assertEqual(metadata["selected_profile"]["status"], "unvalidated")
+        self.assertEqual(
+            metadata["selected_profile_context"]["digit_template_min_confidence"]["buy.max_price"],
+            0.5,
+        )
+
+    def test_registry_threshold_is_selected_for_1600_context(self) -> None:
+        args = self.script.build_parser().parse_args(
+            [
+                "--mode",
+                "monitor-test",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--fixed-profile",
+                "auto",
+                "--profile-registry",
+                str(REGISTRY_PATH),
+                "--digit-template-template-dir",
+                "auto",
+                "--allow-unvalidated-profile-diagnostic",
+            ]
+        )
+        _, _, metadata = self.script._resolve_profile_and_template_paths(
+            args,
+            window_provider=FakeWindowProvider([make_window(1600, 900, dpi_scale=1.25)]),
+        )
+        context = self.script.SelectedProfileContext.from_dict(metadata["selected_profile_context"])
+
+        thresholds, sources = self.script._resolve_digit_template_confidence_thresholds(
+            args,
+            selected_profile_context=context,
+        )
+
+        self.assertEqual(thresholds["buy.max_price"], 0.5)
+        self.assertEqual(sources["buy.max_price"], "profile_registry")
+
+    def test_monitor_test_override_can_replace_threshold_diagnostically(self) -> None:
+        args = self.script.build_parser().parse_args(
+            [
+                "--mode",
+                "monitor-test",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--digit-template-min-confidence-override",
+                "buy.max_price=0.55",
+            ]
+        )
+        args.digit_template_min_confidence_override_map = (
+            self.script._parse_digit_template_min_confidence_overrides(
+                args.digit_template_min_confidence_override
+            )
+        )
+        context = self.script.SelectedProfileContext.diagnostic_from_profile(
+            profile_id="diagnostic",
+            fixed_profile_path=Path("configs/fixed_profiles/fc_online_1600x900_physical.laptop_1080p_scale125.derived.fixed.json"),
+            digit_template_dir=Path("configs/ocr_digit_templates/fc_online_1600x900_physical/v1"),
+            physical_client_width=1600,
+            physical_client_height=900,
+            status="unvalidated",
+            coordinate_mode="physical",
+            allow_unvalidated_profile_diagnostic=True,
+        )
+
+        thresholds, sources = self.script._resolve_digit_template_confidence_thresholds(
+            args,
+            selected_profile_context=context,
+        )
+
+        self.assertEqual(thresholds["buy.max_price"], 0.55)
+        self.assertEqual(sources["buy.max_price"], "override")
+
+    def test_execute_override_must_match_validated_registry_threshold(self) -> None:
+        args = self.script.build_parser().parse_args(
+            [
+                "--mode",
+                "execute",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--allow-submit-buy",
+                "--confirm-submit-token",
+                "CONFIRM_SINGLE_BUY",
+                "--trusted-max-price-click-token",
+                "TRUST_BUY_MAX_PRICE_CLICK",
+                "--reset-ratio-min",
+                "0.5",
+                "--reset-ratio-max",
+                "1.5",
+                "--digit-template-min-confidence-override",
+                "buy.max_price=0.55",
+            ]
+        )
+        args.digit_template_min_confidence_override_map = (
+            self.script._parse_digit_template_min_confidence_overrides(
+                args.digit_template_min_confidence_override
+            )
+        )
+        context = self.script.SelectedProfileContext.diagnostic_from_profile(
+            profile_id="validated",
+            fixed_profile_path=Path("configs/fixed_profiles/fc_online_1600x900_physical.laptop_1080p_scale125.derived.fixed.json"),
+            digit_template_dir=Path("configs/ocr_digit_templates/fc_online_1600x900_physical/v1"),
+            physical_client_width=1600,
+            physical_client_height=900,
+            status="validated",
+            coordinate_mode="physical",
+            allow_unvalidated_profile_diagnostic=False,
+            digit_template_min_confidence={"buy.max_price": 0.5},
+        )
+
+        with self.assertRaisesRegex(Exception, "OVERRIDE_REJECTED"):
+            self.script._resolve_digit_template_confidence_thresholds(
+                args,
+                selected_profile_context=context,
+            )
+
+    def test_auto_profile_no_match_fails_closed(self) -> None:
+        args = self.script.build_parser().parse_args(
+            [
+                "--mode",
+                "monitor-test",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--fixed-profile",
+                "auto",
+                "--profile-registry",
+                str(REGISTRY_PATH),
+            ]
+        )
+        with self.assertRaisesRegex(Exception, "PROFILE_AUTO_DETECT_FAILED"):
+            self.script._resolve_profile_and_template_paths(
+                args,
+                window_provider=FakeWindowProvider([make_window(1700, 900)]),
+            )
+
+    def test_execute_rejects_unvalidated_profile(self) -> None:
+        profile = FixedCoordinateProfile.load_from_path(DERIVED_PROFILE_PATH)
+        context = self.script.SelectedProfileContext.diagnostic_from_profile(
+            profile_id=profile.profile_id,
+            fixed_profile_path=DERIVED_PROFILE_PATH,
+            digit_template_dir=Path("configs/ocr_digit_templates/fc_online_1600x900_physical/v1"),
+            physical_client_width=1600,
+            physical_client_height=900,
+            status="unvalidated",
+            coordinate_mode="physical",
+            allow_unvalidated_profile_diagnostic=False,
+        )
+        with self.assertRaisesRegex(Exception, "PROFILE_NOT_VALIDATED_FOR_EXECUTE"):
+            self.script._validate_profile_status_for_mode(
+                mode="execute",
+                selected_profile_context=context,
+                allow_unvalidated_profile_diagnostic=False,
+                submit_fast_skip_confirm_button_ready=True,
+            )
+
+    def test_monitor_test_requires_diagnostic_flag_for_unvalidated_profile(self) -> None:
+        profile = FixedCoordinateProfile.load_from_path(DERIVED_PROFILE_PATH)
+        context = self.script.SelectedProfileContext.diagnostic_from_profile(
+            profile_id=profile.profile_id,
+            fixed_profile_path=DERIVED_PROFILE_PATH,
+            digit_template_dir=Path("configs/ocr_digit_templates/fc_online_1600x900_physical/v1"),
+            physical_client_width=1600,
+            physical_client_height=900,
+            status="unvalidated",
+            coordinate_mode="physical",
+            allow_unvalidated_profile_diagnostic=False,
+        )
+        with self.assertRaisesRegex(Exception, "PROFILE_NOT_VALIDATED"):
+            self.script._validate_profile_status_for_mode(
+                mode="monitor-test",
+                selected_profile_context=context,
+                allow_unvalidated_profile_diagnostic=False,
+                submit_fast_skip_confirm_button_ready=False,
+            )
+        allowed_context = self.script.SelectedProfileContext.diagnostic_from_profile(
+            profile_id=profile.profile_id,
+            fixed_profile_path=DERIVED_PROFILE_PATH,
+            digit_template_dir=Path("configs/ocr_digit_templates/fc_online_1600x900_physical/v1"),
+            physical_client_width=1600,
+            physical_client_height=900,
+            status="unvalidated",
+            coordinate_mode="physical",
+            allow_unvalidated_profile_diagnostic=True,
+        )
+        self.script._validate_profile_status_for_mode(
+            mode="monitor-test",
+            selected_profile_context=allowed_context,
+            allow_unvalidated_profile_diagnostic=True,
+            submit_fast_skip_confirm_button_ready=False,
+        )
+
+    def test_1600_validated_context_passes_execute_validation(self) -> None:
+        profile = FixedCoordinateProfile.load_from_path(DERIVED_PROFILE_PATH)
+        context = self.script.SelectedProfileContext.diagnostic_from_profile(
+            profile_id=profile.profile_id,
+            fixed_profile_path=DERIVED_PROFILE_PATH,
+            digit_template_dir=Path("configs/ocr_digit_templates/fc_online_1600x900_physical/v1"),
+            physical_client_width=1600,
+            physical_client_height=900,
+            status="validated",
+            coordinate_mode="physical",
+            allow_unvalidated_profile_diagnostic=False,
+        )
+
+        self.script._validate_profile_status_for_mode(
+            mode="execute",
+            selected_profile_context=context,
+            allow_unvalidated_profile_diagnostic=False,
+            submit_fast_skip_confirm_button_ready=True,
+        )
+
+    def test_selected_context_rejects_profile_geometry_mismatch(self) -> None:
+        profile = FixedCoordinateProfile.load_from_path(DERIVED_PROFILE_PATH)
+        context = self.script.SelectedProfileContext.diagnostic_from_profile(
+            profile_id=profile.profile_id,
+            fixed_profile_path=DERIVED_PROFILE_PATH,
+            digit_template_dir=Path("configs/ocr_digit_templates/fc_online_1600x900_physical/v1"),
+            physical_client_width=1920,
+            physical_client_height=1080,
+            status="validated",
+            coordinate_mode="physical",
+            allow_unvalidated_profile_diagnostic=False,
+        )
+
+        with self.assertRaisesRegex(Exception, "PROFILE_GEOMETRY_REJECTED"):
+            self.script._validate_profile_against_selected_context(profile, context)
+
+    def test_execute_rejects_unvalidated_diagnostic_flag_before_running(self) -> None:
+        calls: list[object] = []
+        output: list[str] = []
+
+        code = self.script.main(
+            [
+                "--mode",
+                "execute",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--allow-submit-buy",
+                "--confirm-submit-token",
+                "CONFIRM_SINGLE_BUY",
+                "--trusted-max-price-click-token",
+                "TRUST_BUY_MAX_PRICE_CLICK",
+                "--reset-ratio-min",
+                "0.5",
+                "--reset-ratio-max",
+                "1.5",
+                "--allow-unvalidated-profile-diagnostic",
+            ],
+            input_func=lambda prompt: "ARM SINGLE BUY",
+            output=output.append,
+            workflow_builder=lambda *args: calls.append(args),  # type: ignore[arg-type]
+        )
+
+        self.assertEqual(code, 2)
+        self.assertFalse(calls)
+        self.assertIn("execute does not allow --allow-unvalidated-profile-diagnostic", " ".join(output))
 
     def test_parser_exposes_max_price_ocr_source_with_engine_default(self) -> None:
         args = self.script.build_parser().parse_args(

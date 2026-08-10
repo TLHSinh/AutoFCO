@@ -14,6 +14,7 @@ from fc_auto.ocr.digit_template_recognizer import (
     DigitTemplateRecognizerError,
     load_benchmark_labels,
     run_digit_template_benchmark,
+    run_digit_template_threshold_sweep,
 )
 
 
@@ -171,6 +172,28 @@ class DigitTemplateBenchmarkTests(unittest.TestCase):
         self.assertEqual(report.no_read_count, 1)
         self.assertEqual(report.false_accept_count, 0)
 
+    def test_threshold_sweep_reports_per_threshold_counts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            template_dir, validation_dir, image_dir = self.make_validation_tree(root)
+            write_binary_png(image_dir / "1300B.png", text_to_rows("1,300B"))
+            labels_csv = validation_dir / "labels.csv"
+            write_labels(labels_csv, [("1300B.png", "1,300B", 1_300_000_000_000)])
+
+            summaries = run_digit_template_threshold_sweep(
+                template_dir=template_dir,
+                target_id="buy.max_price",
+                validation_dir=validation_dir,
+                labels_csv=labels_csv,
+                thresholds=(0.5, 0.9),
+            )
+
+        self.assertEqual([summary.threshold for summary in summaries], [0.5, 0.9])
+        self.assertEqual(summaries[0].accepted_count, 1)
+        self.assertEqual(summaries[0].accepted_correct_base_value_count, 1)
+        self.assertEqual(summaries[0].false_accept_count, 0)
+        self.assertIn("worst_accepted_confidence", summaries[0].to_dict())
+
     def test_debug_failure_path_safety(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
             root = Path(tmp_dir)
@@ -251,6 +274,44 @@ class DigitTemplateBenchmarkTests(unittest.TestCase):
                 self.assertIn("false_accept_count=1", "\n".join(lines))
                 data = json.loads(output_json.read_text(encoding="utf-8"))
                 self.assertEqual(data["false_accept_count"], 1)
+
+    def test_benchmark_cli_supports_min_confidence_and_sweep_json(self) -> None:
+        script = load_script(BENCHMARK_SCRIPT_PATH, "benchmark_digit_templates")
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            template_dir, validation_dir, image_dir = self.make_validation_tree(root)
+            write_binary_png(image_dir / "1300B.png", text_to_rows("1,300B"))
+            labels_csv = validation_dir / "labels.csv"
+            write_labels(labels_csv, [("1300B.png", "1,300B", 1_300_000_000_000)])
+            with tempfile.TemporaryDirectory(dir=Path.cwd() / "exports") as output_parent:
+                output_json = Path(output_parent) / "benchmark_sweep.json"
+                lines: list[str] = []
+
+                code = script.main(
+                    [
+                        "--template-dir",
+                        str(template_dir),
+                        "--validation-dir",
+                        str(validation_dir),
+                        "--target-id",
+                        "buy.max_price",
+                        "--labels-csv",
+                        str(labels_csv),
+                        "--min-confidence",
+                        "0.50",
+                        "--confidence-threshold-sweep",
+                        "0.50,0.80",
+                        "--output-json",
+                        str(output_json),
+                    ],
+                    output=lines.append,
+                )
+
+                self.assertEqual(code, 0)
+                data = json.loads(output_json.read_text(encoding="utf-8"))
+                self.assertEqual(data["min_confidence"], 0.5)
+                self.assertEqual(len(data["confidence_threshold_sweep"]), 2)
+                self.assertIn("Confidence Threshold Sweep", "\n".join(lines))
 
 
 if __name__ == "__main__":

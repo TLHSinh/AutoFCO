@@ -184,6 +184,8 @@ def make_service(
     provider: FakeWindowProvider | None = None,
     dpi_service: DpiAwarenessService | None = None,
     physical_capture_compatible: bool = False,
+    approved_client_width: int | None = None,
+    approved_client_height: int | None = None,
 ) -> FixedCoordinateOcrService:
     return FixedCoordinateOcrService(
         profile=profile or FixedCoordinateProfile.from_dict(make_profile_dict()),
@@ -195,6 +197,8 @@ def make_service(
         coordinate_mode="physical",
         dpi_awareness_service=dpi_service or DpiAwarenessService(platform_name="win32", dpi_reader=lambda hwnd: 96),
         physical_capture_compatible=physical_capture_compatible,
+        approved_client_width=approved_client_width,
+        approved_client_height=approved_client_height,
     )
 
 
@@ -225,6 +229,26 @@ class FixedCoordinateOcrTests(unittest.TestCase):
 
         with self.assertRaisesRegex(Exception, "1920x1080"):
             profile.validate_fixed_client_profile()
+
+    def test_service_accepts_registry_approved_1600_profile_size(self) -> None:
+        profile = FixedCoordinateProfile.load_from_path(
+            Path("configs/fixed_profiles/fc_online_1600x900_physical.laptop_1080p_scale125.derived.fixed.json")
+        )
+        service = make_service(
+            profile=profile,
+            provider=FakeWindowProvider(candidate=make_candidate(client_width=1600, client_height=900)),
+            capture=FakeScreenCaptureService(make_frame(width=1800, height=1000)),
+            ocr=FakeOcrService({"buy.max_price": "18,900B"}),
+            physical_capture_compatible=True,
+            approved_client_width=1600,
+            approved_client_height=900,
+        )
+
+        report = service.capture_targets(("buy.max_price",), verify_window=True)
+
+        self.assertTrue(report.success)
+        self.assertEqual(report.results[0].target_id, "buy.max_price")
+        self.assertEqual(report.metadata["profile_client_size"], {"width": 1600, "height": 900})
 
     def test_reject_malformed_profile_and_out_of_bounds_region(self) -> None:
         with self.assertRaisesRegex(Exception, "profile_id"):
