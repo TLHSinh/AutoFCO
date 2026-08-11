@@ -6,7 +6,7 @@ The project is intentionally safety-first. It interacts only through normal desk
 
 ## Current Status
 
-The repository currently contains the project documentation, screen references, region manifest, and foundation package structure. Real OCR, real click automation, vision detection, and workflow execution are intentionally not enabled yet.
+The repository contains the safety-first BUY workflow, fixed physical profiles for `1920x1080` and `1600x900`, digit-template max-price OCR, guarded CLI execution, and a PySide6 live-control UI. SELL submission, keyboard price entry, paste, runtime coordinate scaling, and direct UI automation calls are not enabled.
 
 ## Development
 
@@ -18,6 +18,35 @@ python scripts/run_tests.py
 ```
 
 If `pytest` is not installed, `scripts/run_tests.py` falls back to Python's built-in `unittest` discovery so the foundation tests can still run.
+
+## Live BUY Control UI
+
+Launch the source UI from the project root:
+
+```bash
+python scripts/run_ui.py
+```
+
+For live Monitor-Test or Execute BUY on Windows, launch an elevated PowerShell first:
+
+```powershell
+cd C:\Users\ASUS\OneDrive\Desktop\AUTO
+python scripts/run_ui.py
+```
+
+Use **Run as administrator** for that PowerShell, or use **Khởi động lại bằng Admin / Restart as Administrator** in the UI. Child `QProcess` commands inherit the UI process privilege. Offline OCR benchmarks remain available without elevation; geometry inspection and normalization remain available with an elevation warning.
+
+The five tabs are Run, Diagnostics, Calibration, Logs, and Settings, with Vietnamese as the first-run language and an English selector in Settings. The rebuilt Run V2 tab is a scrollable collection of 13 independently collapsible cards: Quick Start, BUY Setup, Environment, Live Behavior, Execute Safety, Live Status, Workflow Steps, Timing, Reset Validation, Recovery, Submit Fast, Logs & Output, and Command Details. Basic layout opens only Quick Start and BUY Setup; Collapse all leaves no permanent Run content except the tiny layout menu, while the global `Alt+S` emergency shortcut remains active. System, Light, and Dark appearance modes remain available. The responsive layout reflows at narrow widths and supports a practical `300px` minimum window width without command paths or status text forcing horizontal growth. The UI builds argument lists and starts the existing scripts through `QProcess`; it does not import or reimplement mouse, capture, OCR, or workflow execution. Diagnostics can normalize the game window, inspect exact physical geometry/profile selection, focus the FC Online window without clicking it, benchmark both digit-template datasets, and create no-click profile captures.
+
+Monitor-test remains non-submit. The UI shows a per-run warning, then sends `ARM BUY MONITOR TEST` only after the CLI prints the matching arming prompt. Execute shows an explicit preflight checklist first; blocked rows are surfaced in a popup, the live log, and the status panel. When the checklist passes, the UI shows a destructive per-run confirmation and sends `ARM SINGLE BUY` only after the CLI prompt appears.
+
+The two submit tokens are static CLI policy tokens, not user secrets. The UI command builder injects `CONFIRM_SINGLE_BUY` and `TRUST_BUY_MAX_PRICE_CLICK` for execute commands and never includes them in monitor-test commands. The user no longer types these tokens in the normal UI, and token/arming values are not persisted. The CLI remains authoritative for foreground, HWND, profile, geometry, OCR confidence, reset ratio, click permission, submit tokens, arming text, and the single-submit check.
+
+By default, live-run UI visibility asks each time. The user may minimize before run, keep the UI visible, or cancel; the dialog can remember the selected visibility mode for later runs. Keeping the UI visible warns that the window can cover OCR/click regions and should only be used when placed outside the game area or on another monitor. Countdown, game focus preparation, and restore-after-run remain configurable and are persisted without saving tokens or arming phrases. The Settings tab also includes a Compact side panel action.
+
+Emergency Stop is available from the button and the default `Alt+S` hotkey. The UI registers an app-focused `QShortcut` and, when Windows allows it, a global `RegisterHotKey` shortcut so it can work while the UI is minimized or FC Online is focused. If global registration fails, the UI falls back to the focused shortcut and logs a warning. Emergency Stop terminates only the UI-managed subprocess; it does not click, type, cancel an already-sent game action, or undo a BUY submission.
+
+The profile registry prefers exact physical `1920x1080` or `1600x900` geometry, then allows a unique registered canonical profile within the configured `6px` size tolerance for Windows/DPI measurement variance. Tolerance only selects the canonical profile; coordinates are not scaled or modified at runtime. The laptop `1600x900` profile supplies the registry-specific `buy.max_price` confidence threshold `0.50`; `1920x1080` retains its default threshold. Inspect Geometry updates the UI session state only after a matched final JSON result, or a matched registry event-line fallback when no final JSON is available; process exit code alone is not enough. UI-managed event logs and price journals use timestamped names under `exports/logs`, while result JSON and captures use `exports/diagnostics`.
 
 ## Mock Desktop Build
 
@@ -144,7 +173,7 @@ Candidate diagnostics are written only under `exports/diagnostics` when `--save-
 
 `T-108A` refreshes the physical profile after the FC Online UI layout change. BUY-critical targets now use `buy.max_price y=435`, `buy.price_input y=533`, `buy.order_table y=355`, `buy.order_table_last_row y=530`, and confirm/cancel button bboxes at `y=840`. Dynamic table scanning remains disabled; BUY order verification still reads the direct `buy.order_table_last_row` crop.
 
-`T-109A` adds multi-geometry fixed-profile support without runtime coordinate scaling. The registry at `configs/fixed_profiles/profile_registry.json` maps exact physical client sizes to prebuilt profiles. `1920x1080` remains validated; the derived laptop `1600x900` profile at `configs/fixed_profiles/fc_online_1600x900_physical.laptop_1080p_scale125.derived.fixed.json` starts as `unvalidated` until laptop capture, digit-template benchmark, and monitor-test diagnostics pass. Execute rejects unvalidated profiles, and monitor-test requires `--allow-unvalidated-profile-diagnostic` to use one.
+`T-109A` adds multi-geometry fixed-profile support without runtime coordinate scaling. The registry at `configs/fixed_profiles/profile_registry.json` maps physical client sizes to prebuilt profiles. Auto-selection first tries exact physical size; if no exact match exists, it accepts one registered canonical profile within `profile_size_tolerance_px` (default and hard cap: `6`). `1920x1080` and `1600x900` profiles remain canonical; measured sizes such as `1600x901` do not create new coordinates. Execute rejects unvalidated profiles, and monitor-test requires `--allow-unvalidated-profile-diagnostic` to use one.
 
 `T-109B` makes the live fixed-profile validators registry-aware. When `--fixed-profile auto` selects `1600x900`, downstream BUY max-price OCR uses the selected profile size instead of the legacy `1920x1080` approval guard. Execute still requires a validated registry profile; unvalidated `1600x900` remains monitor-test diagnostic only.
 
@@ -220,7 +249,7 @@ python scripts/run_live_buy_workflow.py --mode monitor-test --enable-real-action
 python scripts/run_live_buy_workflow.py --mode reset-price-test --enable-real-actions --workflow buy --favorite-row-index 3 --start-now --verify-window --title-contains "FC ONLINE" --fixed-profile configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json --coordinate-mode physical --engine auto --max-price-ocr-source digit-template
 ```
 
-For automatic fixed-profile selection, use `--fixed-profile auto --profile-registry configs/fixed_profiles/profile_registry.json --digit-template-template-dir auto`. Selection is an exact physical client-size match. There is no execute fallback and no runtime coordinate scaling. A `1600x900` unvalidated profile can be used only for monitor diagnostics with `--allow-unvalidated-profile-diagnostic`; execute must wait until that profile is marked validated in the registry after manual validation.
+For automatic fixed-profile selection, use `--fixed-profile auto --profile-registry configs/fixed_profiles/profile_registry.json --digit-template-template-dir auto`. Selection prefers an exact physical client-size match, then allows one registered canonical profile within the bounded size tolerance. There is no execute fallback and no runtime coordinate scaling. A `1600x900` unvalidated profile can be used only for monitor diagnostics with `--allow-unvalidated-profile-diagnostic`; execute must wait until that profile is marked validated in the registry after manual validation.
 
 `T-105D.1` adds reset-window monitoring for `monitor-test`, `reset-price-test`, and guarded `execute`. Supplying `--reset-window-start HH:MM:SS --reset-window-end HH:MM:SS` waits before the first player-row click when started early, runs continuously while the local time is inside the window, and stops safely when the window expires. `HH:MM` is still accepted and normalized to `HH:MM:00`; cross-midnight windows such as `23:55:00` to `00:15:00` are supported. In reset-window mode, omitted limits default to unlimited loop caps; `--max-iterations 0` and `--max-monitor-seconds 0` also mean unlimited, while positive values remain optional safety caps.
 

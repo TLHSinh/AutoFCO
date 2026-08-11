@@ -6,7 +6,10 @@ from typing import Any
 try:  # pragma: no cover - exercised in environments with PySide6 installed.
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import (
+        QFormLayout,
         QGroupBox,
+        QGridLayout,
+        QHBoxLayout,
         QLabel,
         QPushButton,
         QTableWidget,
@@ -19,7 +22,10 @@ try:  # pragma: no cover - exercised in environments with PySide6 installed.
     _PYSIDE_IMPORT_ERROR: ModuleNotFoundError | None = None
 except ModuleNotFoundError as exc:  # pragma: no cover - environment dependent.
     Qt = None
+    QFormLayout = object  # type: ignore[assignment]
     QGroupBox = object  # type: ignore[assignment]
+    QGridLayout = object  # type: ignore[assignment]
+    QHBoxLayout = object  # type: ignore[assignment]
     QLabel = object  # type: ignore[assignment]
     QPushButton = object  # type: ignore[assignment]
     QTableWidget = object  # type: ignore[assignment]
@@ -288,6 +294,24 @@ if PYSIDE_AVAILABLE:
         def region_names(self) -> list[str]:
             return [row.region_name for row in self._rows]
 
+        def set_profile_details(
+            self,
+            *,
+            profile_id: str,
+            status: str,
+            fixed_profile_path: str,
+            digit_template_dir: str,
+            threshold: str,
+        ) -> None:
+            self.profile_id_value.setText(profile_id)
+            self.profile_status_value.setText(status)
+            self.fixed_profile_value.setText(fixed_profile_path or "-")
+            self.template_dir_value.setText(digit_template_dir or "-")
+            self.threshold_value.setText(threshold)
+
+        def set_registry_entries(self, entries: list[str]) -> None:
+            self.registry_entries_area.setPlainText("\n".join(entries))
+
         def _build_ui(self) -> None:
             root_layout = QVBoxLayout(self)
 
@@ -296,11 +320,48 @@ if PYSIDE_AVAILABLE:
             self.mode_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             root_layout.addWidget(self.mode_label)
 
+            profile_form = QFormLayout()
+            self.profile_id_value = QLabel("unknown")
+            self.profile_status_value = QLabel("unknown")
+            self.fixed_profile_value = QLabel("-")
+            self.template_dir_value = QLabel("-")
+            self.threshold_value = QLabel("default")
+            for value in (
+                self.profile_id_value,
+                self.profile_status_value,
+                self.fixed_profile_value,
+                self.template_dir_value,
+                self.threshold_value,
+            ):
+                value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+                value.setWordWrap(True)
+            profile_form.addRow("Selected profile", self.profile_id_value)
+            profile_form.addRow("Status", self.profile_status_value)
+            profile_form.addRow("Fixed profile", self.fixed_profile_value)
+            profile_form.addRow("Digit templates", self.template_dir_value)
+            profile_form.addRow("buy.max_price threshold", self.threshold_value)
+            root_layout.addLayout(profile_form)
+
+            root_layout.addWidget(QLabel("Profile registry entries"))
+            self.registry_entries_area = QTextEdit()
+            self.registry_entries_area.setReadOnly(True)
+            self.registry_entries_area.setMinimumHeight(70)
+            root_layout.addWidget(self.registry_entries_area)
+
+            capture_buttons = QGridLayout()
+            self.capture_favorite_button = QPushButton("Capture Favorite Page")
+            self.capture_buy_button = QPushButton("Capture BUY Modal")
+            self.open_capture_folder_button = QPushButton("Open Latest Capture Folder")
+            capture_buttons.addWidget(self.capture_favorite_button, 0, 0)
+            capture_buttons.addWidget(self.capture_buy_button, 0, 1)
+            capture_buttons.addWidget(self.open_capture_folder_button, 1, 0, 1, 2)
+            root_layout.addLayout(capture_buttons)
+
             self.region_table = QTableWidget(0, 7)
             self.region_table.setHorizontalHeaderLabels(
                 ["Code", "Group", "Region", "Display name", "Purpose", "Usage", "Status"]
             )
-            self.region_table.setMinimumHeight(360)
+            self.region_table.setMinimumHeight(240)
             self.region_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
             root_layout.addWidget(self.region_table)
 
@@ -323,10 +384,10 @@ if PYSIDE_AVAILABLE:
             configured_count = sum(1 for row in self._rows if row.status.startswith("configured"))
             pending_count = sum(1 for row in self._rows if row.status == "pending")
             return (
-                "Read-only mock calibration view.\n"
+                "Fixed-profile calibration reference.\n"
                 f"Configured reference rows: {configured_count}\n"
                 f"Pending reference rows: {pending_count}\n"
-                "No screenshots are captured and no region files are modified."
+                "Capture buttons run the no-click diagnostic script only; no region files are modified."
             )
 
 else:

@@ -325,7 +325,7 @@ T-106E.2-SKIP keeps that default unchanged and adds a separate execute-only opt-
 
 T-108A refreshes the fixed physical profile after an FC Online UI layout change. Workflow code remains semantic and unchanged; it resolves the updated profile targets at runtime. Dynamic table scanning stays disabled, BUY submit gates stay unchanged, and post-submit BUY verification still uses the calibrated direct `buy.order_table_last_row` crop.
 
-T-109A adds multi-geometry fixed-profile selection. The workflow may accept `--fixed-profile auto` and uses `configs/fixed_profiles/profile_registry.json` to match the current FC Online physical client size exactly against a prebuilt fixed profile. `1920x1080` selects the validated external-monitor profile; `1600x900` selects the laptop-derived profile but that profile remains `unvalidated` until capture, digit-template benchmark, and monitor-test diagnostics pass. Runtime coordinate scaling is never performed in live workflows. Execute rejects unvalidated profiles, including submit-fast readiness-skip runs; monitor-test can use an unvalidated profile only with `--allow-unvalidated-profile-diagnostic`, and submission remains impossible in that mode.
+T-109A adds multi-geometry fixed-profile selection. The workflow may accept `--fixed-profile auto` and uses `configs/fixed_profiles/profile_registry.json` to select a prebuilt fixed profile from the current FC Online physical client size. Exact matches are preferred. If exact matching fails, T-109D allows one unique registered canonical profile within `profile_size_tolerance_px` (default and hard cap: `6`) to account for Windows/DPI client-size measurement variance such as `1600x901` for the canonical `1600x900` profile. The tolerance selects only the canonical profile; live workflows still load the canonical file and never scale or modify click/crop coordinates at runtime. Execute rejects unvalidated profiles, including submit-fast readiness-skip runs; monitor-test can use an unvalidated profile only with `--allow-unvalidated-profile-diagnostic`, and submission remains impossible in that mode.
 
 T-109B removes the downstream live BUY/OCR assumption that every fixed profile must be `1920x1080`. The selected profile context now carries the registry-approved physical client size into fixed-coordinate OCR and submit prechecks. This permits the registry-selected `1600x900` laptop profile to run monitor-test diagnostics after explicit unvalidated-profile approval, while execute remains blocked until the profile registry marks that geometry validated.
 
@@ -598,3 +598,57 @@ Stop by reset window end.
 Stop by max retry.
 Stop by user stop.
 Stop by OCR failure.
+
+## 13. T-110 Live BUY UI Delegation
+
+The PySide6 UI is a controller for the existing BUY CLI, not a second workflow implementation. It builds `list[str]` commands and starts them with `QProcess`, `sys.executable`, the project root as working directory, and `PYTHONPATH=<project>/src`. It never uses a shell and never imports low-level mouse, keyboard, capture, OCR, or vision services.
+
+Monitor-test commands include real non-submit click enablement but omit `--allow-submit-buy`, both submit tokens, and all submit-fast flags. The UI shows a per-run monitor warning and, after user confirmation, sends `ARM BUY MONITOR TEST` only when the runner sees the matching CLI stdin prompt. Execute commands include all existing CLI gates and require a validated profile from the latest UI geometry inspection plus both explicit UI acknowledgements. The UI command builder injects the static policy tokens `CONFIRM_SINGLE_BUY` and `TRUST_BUY_MAX_PRICE_CLICK`; the user no longer types token values in normal UI operation. Execute also shows a preflight checklist and a destructive per-run confirmation before the runner is allowed to send `ARM SINGLE BUY` to the matching CLI prompt. No arming phrase or token is saved.
+
+Window normalization, geometry inspection, OCR benchmarks, and fixed-profile captures run as separate script processes. Calibration captures are no-click diagnostics. Profile auto-selection prefers exact physical size and may accept one registered canonical profile within the bounded size tolerance, with no runtime coordinate scaling. The `1600x900` profile's `buy.max_price=0.50` threshold is displayed from registry metadata; the UI does not create an execute threshold override.
+
+Normal Stop terminates the managed process and kills it only after a short wait. Emergency Stop kills the managed process, disables further stdin, and marks the UI safety state `EMERGENCY_STOPPED`. Neither control can undo a game action already clicked, so the UI states that limitation explicitly.
+
+### 13.1 T-110B compact live-run preparation
+
+The Run tab is scrollable at side-panel sizes and separates always-visible basic controls from collapsed timing, reset-validation, timeout-recovery, submit-fast, output, and command-preview sections. Vietnamese is the first-run language; English can be selected and saved. Arming phrases remain fixed English protocol values and are never translated or persisted.
+
+Monitor-Test and Execute require an Administrator UI process by default; Execute is always blocked without elevation. The UI can relaunch itself with Windows `runas`, preserving only safe UI arguments. After manual arming, the default preparation sequence counts down, minimizes the UI, focuses the uniquely matched FC Online window without clicking it, and starts the unchanged CLI command. The CLI still performs its own foreground/window/profile and action guards. When the child exits, the UI is restored by default.
+
+### 13.2 T-110C execute preflight and arming UX
+
+Execute BUY failures must never be silent in the UI. The Execute button remains clickable while idle so the preflight can report missing Administrator privileges, missing geometry inspection, unknown or unvalidated profile status, invalid reset time, invalid favorite row, unchecked execute acknowledgement, unchecked submit-fast risk acknowledgement, invalid static token policy, an already running process, or failed game focus preparation. Blocked states write `EXECUTE_PREFLIGHT_BLOCKED` to the live UI log, update the live status last-error field, and show a warning popup. The preflight checklist displays each row as `PASS`, `WARN`, or `BLOCKED`; `BLOCKED` rows disable continuation, while warnings require deliberate continuation.
+
+The UI still delegates execution to `scripts/run_live_buy_workflow.py` through `QProcess` with an argument list and no shell. It never sends `ARM SINGLE BUY` before the CLI prompt is detected, never persists arming phrases, never exposes arbitrary submit token overrides in the normal UI, and never sends execute arming to monitor-test prompts.
+
+### 13.3 T-110E geometry inspection propagation
+
+Inspect Geometry parses the diagnostic stream and the final pretty JSON result from `scripts/inspect_game_geometry.py`. The final matched JSON result is preferred and updates the UI session profile state, including selected profile id/status/path, measured and canonical physical size, size deltas, tolerance match warning, digit-template directory, and profile-specific max-price confidence threshold. If the final JSON is absent, matched event lines such as `PROFILE_AUTO_MATCH_EXACT` or `PROFILE_AUTO_MATCH_TOLERANCE` plus profile metadata can be used as a fallback. A zero exit code alone does not mark geometry as inspected, and a nonzero exit code never updates execute preflight state even if matched JSON text is present.
+
+A validated profile selected through the registered size tolerance is a preflight warning, not a blocker. The CLI remains the final authority for window, profile, geometry, focus, and click safety.
+
+### 13.4 T-110F compact UI polish and emergency hotkey
+
+The live BUY UI applies design-system guidance conceptually through PySide6 widgets and QSS only. The Run tab is a compact operations dashboard with System, Light, and Dark themes, clear primary and destructive actions, one-column scroll-safe layouts at narrow widths, and advanced command/log details collapsed by default. No React, Tailwind, HTML, web runtime, or direct workflow implementation is introduced.
+
+`T-110G` further reduces visual density for laptop use. Live Status, Live BUY Steps, and Safety Details are collapsible, while the compact safety header remains visible. Basic fields use shorter labels at narrow width, setup/run/stop controls use shorter button text, and command/log panels are kept collapsed or height-limited so the window can shrink to side-panel sizes.
+
+Live-run UI visibility is user controlled: ask each time, minimize before run, or keep visible. The ask dialog can remember the chosen mode and persist it as the new default. Keeping the UI visible requires an explicit warning acknowledgement because it can cover game OCR/click regions. This presentation choice does not change CLI foreground handoff, profile validation, fixed-coordinate checks, OCR source policy, reset-ratio validation, click guards, or submit gates.
+
+Emergency Stop is exposed as a button and configurable hotkey, default `Alt+S`. The app uses a Qt shortcut while focused and Windows `RegisterHotKey` when global registration is available; it does not install low-level hooks. Triggering Emergency Stop terminates only the UI-managed `QProcess`, logs the event, and warns that already-clicked or already-submitted game actions cannot be recalled.
+
+### 13.5 T-110I RUN-tab safety polish
+
+The Run tab now hides the redundant top Live Safety header and safety chip strip so the first visible controls stay closer to the top of the tab. Emergency Stop remains available inside Safety Controls, and profile ids, profile paths, and tolerance explanations stay in tooltips or diagnostics so they do not force the window wider.
+
+Safety Controls are grouped by setup, run, and stop actions. Basic BUY inputs use compact labels and bounded field widths; reset-window helper text is shortened with full guidance in tooltips. Execute acknowledgement failures expand the Execute Safety section and mark the missing checkbox, while the CLI remains the only layer that can authorize real workflow actions.
+
+### 13.6 T-111 / UI-V2 RUN presentation
+
+The Run presentation is rebuilt as 13 independent collapsible cards in this fixed order: Quick Start, BUY Setup, Environment, Live Behavior, Execute Safety, Live Status, Workflow Steps, Timing, Reset Validation, Recovery, Submit Fast, Logs & Output, and Command Details. Basic layout expands only Quick Start and BUY Setup. Collapse all hides every card body and leaves only the small layout menu; there is no permanent Live Safety strip, critical-status block, command summary, or duplicate action bar.
+
+Quick Start owns the visible Normalize, Inspect Profile, Focus Game, Monitor-Test, Execute BUY, Stop, and Emergency Stop controls. Environment and Live Status reuse the existing controller state through compact key/value panels, with long profile identifiers and paths kept in tooltips. Command Details stays collapsed by default and its preview cannot set the main-window width.
+
+The Run tab reflows from one-column ultra-compact mode below `360px`, through compact and comfortable layouts, to the wider dashboard layout. The main window minimum is `300x400`; vertical overflow uses scrolling, labels wrap, and action grids stack rather than clipping. Section state, language, theme, geometry, and live-run visibility remain persisted without storing tokens or arming phrases.
+
+This is a presentation-only replacement. Execute preflight, static submit-token policy, prompt-matched arming, QProcess execution, foreground/profile/OCR/ratio/click guards, single-submit protection, and the global `Alt+S` emergency hotkey remain unchanged. `Alt+S` still stops only the UI-managed process even when all Run cards are collapsed or the UI is not focused and global registration is available.

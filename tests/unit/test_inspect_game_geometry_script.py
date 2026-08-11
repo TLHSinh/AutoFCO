@@ -28,10 +28,13 @@ class InspectGameGeometryScriptTests(unittest.TestCase):
                 "FC ONLINE",
                 "--profile-registry",
                 "configs/fixed_profiles/profile_registry.json",
+                "--profile-size-tolerance-px",
+                "6",
             ]
         )
         self.assertEqual(args.title_contains, "FC ONLINE")
         self.assertEqual(args.profile_registry, Path("configs/fixed_profiles/profile_registry.json"))
+        self.assertEqual(args.profile_size_tolerance_px, 6)
 
     def test_source_is_read_only_diagnostic(self) -> None:
         source = SCRIPT_PATH.read_text(encoding="utf-8")
@@ -42,6 +45,8 @@ class InspectGameGeometryScriptTests(unittest.TestCase):
         self.assertNotIn("packet", source)
         self.assertNotIn("hook", source)
         self.assertNotIn("anti-cheat", source)
+        self.assertIn("PROFILE_AUTO_MATCH_TOLERANCE", source)
+        self.assertIn("PROFILE_AUTO_MATCH_DELTA_TOO_LARGE", source)
 
 
 if __name__ == "__main__":

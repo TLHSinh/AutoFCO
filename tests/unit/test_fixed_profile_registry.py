@@ -8,7 +8,7 @@ from fc_auto.window.game_window import GameClientBounds, GameWindowCandidate, Ga
 from fc_auto.window.game_window_finder import FakeWindowProvider
 
 
-def make_registry(*, duplicate_1920: bool = False) -> FixedProfileRegistry:
+def make_registry(*, duplicate_1920: bool = False, duplicate_laptop_nearby: bool = False) -> FixedProfileRegistry:
     profiles = [
         {
             "profile_id": "external",
@@ -42,7 +42,13 @@ def make_registry(*, duplicate_1920: bool = False) -> FixedProfileRegistry:
         clone = dict(profiles[0])
         clone["profile_id"] = "external_duplicate"
         profiles.append(clone)
-    return FixedProfileRegistry.from_dict({"version": 1, "profiles": profiles})
+    if duplicate_laptop_nearby:
+        clone = dict(profiles[1])
+        clone["profile_id"] = "laptop_nearby"
+        clone["physical_client_width"] = 1604
+        clone["physical_client_height"] = 903
+        profiles.append(clone)
+    return FixedProfileRegistry.from_dict({"version": 1, "profile_size_tolerance_px": 6, "profiles": profiles})
 
 
 def make_window(width: int, height: int, *, dpi_scale: float = 1.0) -> GameWindowCandidate:
@@ -80,6 +86,7 @@ class FixedProfileRegistryTests(unittest.TestCase):
         self.assertEqual(inspection.status, "matched")
         self.assertEqual(inspection.selected_profile.profile_id, "external")
         self.assertEqual(inspection.physical_size_source, "raw_client_size")
+        self.assertEqual(inspection.profile_match_mode, "exact")
 
     def test_exact_1600_physical_match_selects_laptop_profile(self) -> None:
         inspection = inspect_profile_geometry(
@@ -90,10 +97,99 @@ class FixedProfileRegistryTests(unittest.TestCase):
         )
         self.assertEqual(inspection.status, "matched")
         self.assertEqual(inspection.selected_profile.profile_id, "laptop")
+        self.assertEqual(inspection.profile_match_mode, "exact")
         self.assertEqual(
             inspection.selected_profile.metadata["digit_template_min_confidence"]["buy.max_price"],
             0.5,
         )
+
+    def test_near_1600_height_selects_laptop_profile_by_tolerance(self) -> None:
+        inspection = inspect_profile_geometry(
+            title_contains="FC ONLINE",
+            registry=make_registry(),
+            coordinate_mode="physical",
+            window_provider=FakeWindowProvider([make_window(1600, 901, dpi_scale=1.25)]),
+        )
+        self.assertEqual(inspection.status, "matched")
+        self.assertEqual(inspection.selected_profile.profile_id, "laptop")
+        self.assertEqual(inspection.profile_match_mode, "tolerance")
+        self.assertEqual((inspection.canonical_physical_client_width, inspection.canonical_physical_client_height), (1600, 900))
+        self.assertEqual((inspection.measured_delta_width, inspection.measured_delta_height), (0, 1))
+
+    def test_near_1600_max_positive_tolerance_selects_laptop_profile(self) -> None:
+        inspection = inspect_profile_geometry(
+            title_contains="FC ONLINE",
+            registry=make_registry(),
+            coordinate_mode="physical",
+            window_provider=FakeWindowProvider([make_window(1600, 906, dpi_scale=1.25)]),
+        )
+        self.assertEqual(inspection.status, "matched")
+        self.assertEqual(inspection.profile_match_mode, "tolerance")
+
+    def test_near_1600_max_negative_tolerance_selects_laptop_profile(self) -> None:
+        inspection = inspect_profile_geometry(
+            title_contains="FC ONLINE",
+            registry=make_registry(),
+            coordinate_mode="physical",
+            window_provider=FakeWindowProvider([make_window(1594, 894, dpi_scale=1.25)]),
+        )
+        self.assertEqual(inspection.status, "matched")
+        self.assertEqual(inspection.profile_match_mode, "tolerance")
+
+    def test_1600_delta_larger_than_tolerance_rejects(self) -> None:
+        for width, height in ((1600, 907), (1593, 900)):
+            with self.subTest(size=(width, height)):
+                inspection = inspect_profile_geometry(
+                    title_contains="FC ONLINE",
+                    registry=make_registry(),
+                    coordinate_mode="physical",
+                    window_provider=FakeWindowProvider([make_window(width, height, dpi_scale=1.25)]),
+                )
+                self.assertEqual(inspection.status, "no_match")
+                self.assertIsNone(inspection.selected_profile)
+
+    def test_near_1920_tolerance_selects_external_profile(self) -> None:
+        for width, height in ((1920, 1086), (1914, 1074)):
+            with self.subTest(size=(width, height)):
+                inspection = inspect_profile_geometry(
+                    title_contains="FC ONLINE",
+                    registry=make_registry(),
+                    coordinate_mode="physical",
+                    window_provider=FakeWindowProvider([make_window(width, height, dpi_scale=1.5)]),
+                )
+                self.assertEqual(inspection.status, "matched")
+                self.assertEqual(inspection.selected_profile.profile_id, "external")
+                self.assertEqual(inspection.profile_match_mode, "tolerance")
+
+    def test_1920_delta_larger_than_tolerance_rejects(self) -> None:
+        inspection = inspect_profile_geometry(
+            title_contains="FC ONLINE",
+            registry=make_registry(),
+            coordinate_mode="physical",
+            window_provider=FakeWindowProvider([make_window(1920, 1087, dpi_scale=1.5)]),
+        )
+        self.assertEqual(inspection.status, "no_match")
+
+    def test_tolerance_match_ambiguous_is_reported(self) -> None:
+        inspection = inspect_profile_geometry(
+            title_contains="FC ONLINE",
+            registry=make_registry(duplicate_laptop_nearby=True),
+            coordinate_mode="physical",
+            window_provider=FakeWindowProvider([make_window(1602, 902, dpi_scale=1.25)]),
+        )
+        self.assertEqual(inspection.status, "ambiguous")
+        self.assertEqual(inspection.profile_match_mode, "tolerance")
+        self.assertIsNone(inspection.selected_profile)
+
+    def test_registry_rejects_tolerance_above_hard_cap(self) -> None:
+        with self.assertRaisesRegex(Exception, "between 0 and 6"):
+            FixedProfileRegistry.from_dict(
+                {
+                    "version": 1,
+                    "profile_size_tolerance_px": 7,
+                    "profiles": [make_registry().profiles[0].to_dict()],
+                }
+            )
 
     def test_selected_context_carries_digit_template_threshold(self) -> None:
         entry = make_registry().profiles[1]
@@ -118,6 +214,7 @@ class FixedProfileRegistryTests(unittest.TestCase):
         self.assertEqual(inspection.status, "matched")
         self.assertEqual((inspection.physical_client_width, inspection.physical_client_height), (1600, 900))
         self.assertEqual(inspection.physical_size_source, "logical_client_size_times_dpi_scale")
+        self.assertEqual(inspection.profile_match_mode, "exact")
 
     def test_no_match_aborts_selection(self) -> None:
         inspection = inspect_profile_geometry(
@@ -127,6 +224,8 @@ class FixedProfileRegistryTests(unittest.TestCase):
             window_provider=FakeWindowProvider([make_window(1700, 900)]),
         )
         self.assertEqual(inspection.status, "no_match")
+        self.assertEqual((inspection.canonical_physical_client_width, inspection.canonical_physical_client_height), (1600, 900))
+        self.assertEqual((inspection.measured_delta_width, inspection.measured_delta_height), (100, 0))
         self.assertIsNone(inspection.selected_profile)
 
     def test_ambiguous_match_is_reported(self) -> None:

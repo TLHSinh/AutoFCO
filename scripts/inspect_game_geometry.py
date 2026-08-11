@@ -30,6 +30,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--title-contains", default="FC ONLINE")
     parser.add_argument("--profile-registry", type=Path, default=DEFAULT_REGISTRY)
     parser.add_argument("--coordinate-mode", choices=("physical",), default="physical")
+    parser.add_argument("--profile-size-tolerance-px", type=int)
     return parser
 
 
@@ -46,6 +47,7 @@ def main(argv: list[str] | None = None) -> int:
             registry=registry,
             coordinate_mode=args.coordinate_mode,
             window_provider=provider,
+            profile_size_tolerance_px=args.profile_size_tolerance_px,
         )
     except FixedProfileRegistryError as exc:
         print(f"GEOMETRY_PROFILE_NO_MATCH - registry error: {exc}")
@@ -72,6 +74,45 @@ def main(argv: list[str] | None = None) -> int:
         f"dpi_scale={inspection.dpi_scale} source={inspection.physical_size_source}"
     )
     if inspection.status == "matched" and inspection.selected_profile is not None:
+        if inspection.profile_match_mode == "tolerance":
+            print(
+                "PROFILE_AUTO_MATCH_TOLERANCE - "
+                f"measured={inspection.measured_physical_client_width}x{inspection.measured_physical_client_height} "
+                f"canonical={inspection.canonical_physical_client_width}x{inspection.canonical_physical_client_height} "
+                f"delta_width={inspection.measured_delta_width} "
+                f"delta_height={inspection.measured_delta_height} "
+                f"tolerance_px={inspection.profile_match_tolerance_px} "
+                f"selected_profile_id={inspection.selected_profile.profile_id} "
+                f"selected_profile_status={inspection.selected_profile.status}"
+            )
+            print(
+                "Profile match: Tolerance; "
+                f"Measured size: {inspection.measured_physical_client_width}x{inspection.measured_physical_client_height}; "
+                f"Canonical profile: {inspection.canonical_physical_client_width}x{inspection.canonical_physical_client_height}; "
+                f"Delta: {inspection.measured_delta_width:+d} x {inspection.measured_delta_height:+d} px; "
+                f"Allowed tolerance: {inspection.profile_match_tolerance_px} px"
+            )
+            print(
+                "Profile match: Dung sai; "
+                f"Kich thuoc do duoc: {inspection.measured_physical_client_width}x{inspection.measured_physical_client_height}; "
+                f"Profile chuan: {inspection.canonical_physical_client_width}x{inspection.canonical_physical_client_height}; "
+                f"Lech: {inspection.measured_delta_width:+d} x {inspection.measured_delta_height:+d} px; "
+                f"Dung sai cho phep: {inspection.profile_match_tolerance_px} px"
+            )
+            print(inspection.profile_match_warning)
+            print(
+                "Da chon profile chuan bang dung sai kich thuoc. Toa do van dung profile chuan, "
+                "khong scale runtime."
+            )
+        else:
+            print(
+                "PROFILE_AUTO_MATCH_EXACT - "
+                f"measured={inspection.measured_physical_client_width}x{inspection.measured_physical_client_height} "
+                f"canonical={inspection.canonical_physical_client_width}x{inspection.canonical_physical_client_height} "
+                f"tolerance_px={inspection.profile_match_tolerance_px} "
+                f"selected_profile_id={inspection.selected_profile.profile_id} "
+                f"selected_profile_status={inspection.selected_profile.status}"
+            )
         print(
             "GEOMETRY_PROFILE_MATCH_FOUND - "
             f"profile_id={inspection.selected_profile.profile_id} "
@@ -81,9 +122,23 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(inspection.to_dict(), indent=2, sort_keys=True))
         return 0
     if inspection.status == "ambiguous":
-        print("GEOMETRY_PROFILE_AMBIGUOUS - multiple exact physical-size matches found.")
+        print("PROFILE_AUTO_MATCH_AMBIGUOUS - multiple physical-size profile matches found.")
+        print("GEOMETRY_PROFILE_AMBIGUOUS - multiple physical-size profile matches found.")
     else:
-        print("GEOMETRY_PROFILE_NO_MATCH - no exact physical-size profile match found.")
+        if inspection.canonical_physical_client_width is not None and inspection.canonical_physical_client_height is not None:
+            print(
+                "PROFILE_AUTO_MATCH_DELTA_TOO_LARGE - "
+                f"measured={inspection.measured_physical_client_width}x{inspection.measured_physical_client_height} "
+                f"nearest_canonical={inspection.canonical_physical_client_width}x{inspection.canonical_physical_client_height} "
+                f"delta_width={inspection.measured_delta_width} "
+                f"delta_height={inspection.measured_delta_height} "
+                f"tolerance_px={inspection.profile_match_tolerance_px}"
+            )
+        print(
+            "PROFILE_AUTO_NO_MATCH - "
+            f"no registered profile match within {inspection.profile_match_tolerance_px}px tolerance."
+        )
+        print("GEOMETRY_PROFILE_NO_MATCH - no physical-size profile match found within tolerance.")
     print(json.dumps(inspection.to_dict(), indent=2, sort_keys=True))
     return 1
 

@@ -1,0 +1,73 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from fc_auto.ui.live_buy_models import LiveBuyUiConfig
+from fc_auto.ui.settings_store import SettingsStore
+
+
+class UiSettingsStoreTests(unittest.TestCase):
+    def test_missing_file_loads_safe_defaults(self) -> None:
+        with TemporaryDirectory() as tmp:
+            config = SettingsStore(Path(tmp) / "missing.json").load()
+        self.assertEqual(config.fixed_profile, "auto")
+        self.assertEqual(config.live_run_ui_visibility_mode, "ask_each_time")
+        self.assertEqual(config.theme, "system")
+        self.assertEqual(config.emergency_stop_hotkey, "Alt+S")
+        self.assertTrue(config.enable_global_emergency_hotkey)
+        self.assertFalse(config.allow_submit_buy)
+        self.assertEqual(config.confirm_submit_token, "")
+
+    def test_save_load_round_trip_excludes_arming_and_tokens(self) -> None:
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "settings.json"
+            store = SettingsStore(path)
+            config = LiveBuyUiConfig(
+                favorite_row_index=7,
+                language="en",
+                theme="light",
+                live_run_ui_visibility_mode="keep_visible",
+                remember_live_run_ui_visibility_choice=True,
+                countdown_seconds=5,
+                emergency_stop_hotkey="Ctrl+Alt+S",
+                enable_global_emergency_hotkey=False,
+                confirm_submit_token="CONFIRM_SINGLE_BUY",
+                trusted_max_price_click_token="TRUST_BUY_MAX_PRICE_CLICK",
+                allow_submit_buy=True,
+            )
+            store.save(config)
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            loaded = store.load()
+        self.assertEqual(loaded.favorite_row_index, 7)
+        self.assertEqual(loaded.language, "en")
+        self.assertEqual(loaded.theme, "light")
+        self.assertEqual(loaded.live_run_ui_visibility_mode, "keep_visible")
+        self.assertTrue(loaded.remember_live_run_ui_visibility_choice)
+        self.assertEqual(loaded.emergency_stop_hotkey, "Ctrl+Alt+S")
+        self.assertFalse(loaded.enable_global_emergency_hotkey)
+        self.assertEqual(loaded.countdown_seconds, 5)
+        self.assertNotIn("confirm_submit_token", payload)
+        self.assertNotIn("trusted_max_price_click_token", payload)
+        self.assertNotIn("arming", " ".join(payload).lower())
+        self.assertFalse(loaded.allow_submit_buy)
+
+    def test_unknown_secret_keys_are_removed_on_load(self) -> None:
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "settings.json"
+            path.write_text('{"favorite_row_index":4,"arming_phrase":"ARM SINGLE BUY"}', encoding="utf-8")
+            loaded = SettingsStore(path).load()
+        self.assertEqual(loaded.favorite_row_index, 4)
+
+    def test_legacy_minimize_setting_migrates_to_visibility_mode(self) -> None:
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "settings.json"
+            path.write_text('{"minimize_ui_before_live_run": true}', encoding="utf-8")
+            loaded = SettingsStore(path).load()
+        self.assertEqual(loaded.live_run_ui_visibility_mode, "minimize_before_run")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -47,8 +47,8 @@ class PyInstallerConfigTests(unittest.TestCase):
         self.assertIn("--noconfirm", source)
         self.assertIn("--clean", source)
 
-    def test_mock_ui_entry_point_has_clear_app_name(self) -> None:
-        self.assertEqual(app_module.APP_NAME, "FC Auto Mock Dry Run")
+    def test_ui_entry_point_has_clear_app_name(self) -> None:
+        self.assertEqual(app_module.APP_NAME, "FC Auto Live BUY Control")
         self.assertTrue(callable(app_module.main))
 
     def test_mock_ui_entry_point_has_no_real_automation_or_ocr_dependencies(self) -> None:

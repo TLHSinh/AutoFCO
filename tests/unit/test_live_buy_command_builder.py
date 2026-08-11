@@ -1,0 +1,94 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import unittest
+
+from fc_auto.ui.live_buy_command_builder import LiveBuyCommandBuilder
+from fc_auto.ui.live_buy_models import LiveBuyUiConfig
+
+
+class LiveBuyCommandBuilderTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.builder = LiveBuyCommandBuilder(
+            now_factory=lambda: datetime(2026, 8, 11, 12, 34, 56, tzinfo=timezone.utc)
+        )
+
+    def test_normalize_command_contains_stable_logical_geometry(self) -> None:
+        command = self.builder.normalize_window(LiveBuyUiConfig()).as_list()
+        self.assertEqual(command[0], "scripts/check_game_window.py")
+        self.assertIn("--normalize-window", command)
+        self.assertEqual(command[command.index("--desired-client-width") + 1], "1280")
+        self.assertEqual(command[command.index("--desired-client-height") + 1], "720")
+
+    def test_inspect_command_contains_registry(self) -> None:
+        command = self.builder.inspect_geometry(LiveBuyUiConfig()).as_list()
+        self.assertIn("--profile-registry", command)
+        self.assertIn("configs/fixed_profiles/profile_registry.json", command)
+
+    def test_benchmark_profiles_use_expected_paths_and_threshold(self) -> None:
+        external = self.builder.benchmark_ocr("1920x1080").as_list()
+        laptop = self.builder.benchmark_ocr("1600x900").as_list()
+        self.assertIn("fc_online_1920x1080_physical/v1", " ".join(external))
+        self.assertNotIn("--min-confidence", external)
+        self.assertIn("fc_online_1600x900_physical/v1", " ".join(laptop))
+        self.assertEqual(laptop[laptop.index("--min-confidence") + 1], "0.50")
+
+    def test_monitor_is_non_submit_and_diagnostic_flag_is_explicit(self) -> None:
+        normal = self.builder.monitor_test(LiveBuyUiConfig()).as_list()
+        diagnostic = self.builder.monitor_test(
+            LiveBuyUiConfig(), allow_unvalidated_diagnostic=True
+        ).as_list()
+        for forbidden in ("--allow-submit-buy", "--confirm-submit-token", "--trusted-max-price-click-token"):
+            self.assertNotIn(forbidden, normal)
+        self.assertNotIn("--allow-unvalidated-profile-diagnostic", normal)
+        self.assertIn("--allow-unvalidated-profile-diagnostic", diagnostic)
+
+    def test_execute_has_all_cli_submit_gates_and_auto_profile(self) -> None:
+        config = LiveBuyUiConfig(allow_submit_buy=True)
+        command = self.builder.execute_buy(config).as_list()
+        for required in (
+            "--allow-submit-buy",
+            "--confirm-submit-token",
+            "CONFIRM_SINGLE_BUY",
+            "--trusted-max-price-click-token",
+            "TRUST_BUY_MAX_PRICE_CLICK",
+            "--submit-fast-skip-confirm-button-ready",
+            "--allow-submit-fast-readiness-skip-under-50ms",
+        ):
+            self.assertIn(required, command)
+        self.assertEqual(command[command.index("--fixed-profile") + 1], "auto")
+        self.assertEqual(command[command.index("--digit-template-template-dir") + 1], "auto")
+        self.assertNotIn("--allow-unvalidated-profile-diagnostic", command)
+        self.assertTrue(all(isinstance(item, str) for item in command))
+
+    def test_execute_injects_static_tokens_without_user_token_input(self) -> None:
+        config = LiveBuyUiConfig(
+            allow_submit_buy=True,
+            confirm_submit_token="WRONG",
+            trusted_max_price_click_token="WRONG",
+        )
+        command = self.builder.execute_buy(config).as_list()
+
+        self.assertEqual(command[command.index("--confirm-submit-token") + 1], "CONFIRM_SINGLE_BUY")
+        self.assertEqual(
+            command[command.index("--trusted-max-price-click-token") + 1],
+            "TRUST_BUY_MAX_PRICE_CLICK",
+        )
+
+    def test_execute_rejects_missing_submit_acknowledgement(self) -> None:
+        with self.assertRaisesRegex(ValueError, "submission acknowledgement"):
+            self.builder.execute_buy(LiveBuyUiConfig())
+
+    def test_capture_uses_concrete_profile_and_never_builds_click_command(self) -> None:
+        command = self.builder.capture_regions(
+            LiveBuyUiConfig(),
+            fixed_profile_path="configs/fixed_profiles/example.fixed.json",
+            page="buy",
+        ).as_list()
+        self.assertEqual(command[0], "scripts/capture_fixed_profile_regions.py")
+        self.assertIn("--save-crops", command)
+        self.assertNotIn("run_live_buy_workflow.py", " ".join(command))
+
+
+if __name__ == "__main__":
+    unittest.main()

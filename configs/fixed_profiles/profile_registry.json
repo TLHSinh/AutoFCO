@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "profile_size_tolerance_px": 6,
   "profiles": [
     {
       "profile_id": "fc_online_1920x1080_physical_external_scale150",

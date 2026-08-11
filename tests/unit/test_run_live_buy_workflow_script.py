@@ -816,6 +816,22 @@ class LiveBuyScriptTests(unittest.TestCase):
         self.assertEqual(str(args.digit_template_template_dir), "auto")
         self.assertTrue(args.allow_unvalidated_profile_diagnostic)
 
+    def test_parser_accepts_profile_size_tolerance_option(self) -> None:
+        args = self.script.build_parser().parse_args(
+            [
+                "--mode",
+                "monitor-test",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--fixed-profile",
+                "auto",
+                "--profile-size-tolerance-px",
+                "6",
+            ]
+        )
+        self.assertEqual(args.profile_size_tolerance_px, 6)
+
     def test_digit_template_auto_requires_fixed_profile_auto(self) -> None:
         calls: list[object] = []
         output: list[str] = []
@@ -883,11 +899,65 @@ class LiveBuyScriptTests(unittest.TestCase):
         )
         self.assertTrue(str(profile_path).endswith("fc_online_1600x900_physical.laptop_1080p_scale125.derived.fixed.json"))
         self.assertTrue(str(template_dir).endswith("fc_online_1600x900_physical\\v1") or str(template_dir).endswith("fc_online_1600x900_physical/v1"))
-        self.assertEqual(metadata["selected_profile"]["status"], "unvalidated")
+        self.assertEqual(metadata["selected_profile"]["status"], "validated")
         self.assertEqual(
             metadata["selected_profile_context"]["digit_template_min_confidence"]["buy.max_price"],
             0.5,
         )
+
+    def test_auto_profile_tolerance_selects_canonical_1600_profile(self) -> None:
+        args = self.script.build_parser().parse_args(
+            [
+                "--mode",
+                "monitor-test",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--fixed-profile",
+                "auto",
+                "--profile-registry",
+                str(REGISTRY_PATH),
+                "--digit-template-template-dir",
+                "auto",
+            ]
+        )
+        profile_path, _, metadata = self.script._resolve_profile_and_template_paths(
+            args,
+            window_provider=FakeWindowProvider([make_window(1600, 901, dpi_scale=1.25)]),
+        )
+
+        self.assertTrue(str(profile_path).endswith("fc_online_1600x900_physical.laptop_1080p_scale125.derived.fixed.json"))
+        self.assertEqual(metadata["profile_match_mode"], "tolerance")
+        context = self.script.SelectedProfileContext.from_dict(metadata["selected_profile_context"])
+        self.assertEqual(context.physical_client_width, 1600)
+        self.assertEqual(context.physical_client_height, 900)
+        self.assertEqual(context.measured_physical_client_height, 901)
+        self.assertEqual(context.profile_match_mode, "tolerance")
+
+    def test_auto_profile_tolerance_larger_than_cap_rejects(self) -> None:
+        output: list[str] = []
+        calls: list[object] = []
+
+        code = self.script.main(
+            [
+                "--mode",
+                "monitor-test",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--fixed-profile",
+                "auto",
+                "--profile-size-tolerance-px",
+                "7",
+            ],
+            input_func=lambda prompt: "ARM BUY MONITOR TEST",
+            output=output.append,
+            workflow_builder=lambda *args: calls.append(args),  # type: ignore[arg-type]
+        )
+
+        self.assertEqual(code, 2)
+        self.assertFalse(calls)
+        self.assertIn("--profile-size-tolerance-px", " ".join(output))
 
     def test_registry_threshold_is_selected_for_1600_context(self) -> None:
         args = self.script.build_parser().parse_args(

@@ -785,9 +785,51 @@ class LiveBuyWorkflow:
         status = selected.get("status") if isinstance(selected, dict) else None
         self._emit(
             "PROFILE_AUTO_DETECTED",
-            "Fixed profile was auto-detected from exact physical client geometry.",
+            "Fixed profile was auto-detected from registered physical client geometry.",
             metadata=metadata,
         )
+        match_mode = str(metadata.get("profile_match_mode") or "exact")
+        if match_mode == "tolerance":
+            self._emit(
+                "PROFILE_AUTO_MATCH_TOLERANCE",
+                "Fixed profile was selected by physical client-size tolerance; no runtime scaling is applied.",
+                result="tolerance",
+                metadata={
+                    "measured": (
+                        f"{metadata.get('measured_physical_client_width')}x"
+                        f"{metadata.get('measured_physical_client_height')}"
+                    ),
+                    "canonical": (
+                        f"{metadata.get('canonical_physical_client_width')}x"
+                        f"{metadata.get('canonical_physical_client_height')}"
+                    ),
+                    "delta_width": metadata.get("measured_delta_width"),
+                    "delta_height": metadata.get("measured_delta_height"),
+                    "tolerance_px": metadata.get("profile_match_tolerance_px"),
+                    "selected_profile_id": selected.get("profile_id"),
+                    "selected_profile_status": selected.get("status"),
+                    "profile_match_warning": metadata.get("profile_match_warning"),
+                },
+            )
+        elif match_mode == "exact":
+            self._emit(
+                "PROFILE_AUTO_MATCH_EXACT",
+                "Fixed profile was selected by exact physical client-size match.",
+                result="exact",
+                metadata={
+                    "measured": (
+                        f"{metadata.get('measured_physical_client_width')}x"
+                        f"{metadata.get('measured_physical_client_height')}"
+                    ),
+                    "canonical": (
+                        f"{metadata.get('canonical_physical_client_width')}x"
+                        f"{metadata.get('canonical_physical_client_height')}"
+                    ),
+                    "selected_profile_id": selected.get("profile_id"),
+                    "selected_profile_status": selected.get("status"),
+                    "tolerance_px": metadata.get("profile_match_tolerance_px"),
+                },
+            )
         if fixed_profile:
             self._emit(
                 "PROFILE_AUTO_SELECTED_FIXED_PROFILE",

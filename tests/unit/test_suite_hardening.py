@@ -163,6 +163,36 @@ class TestSuiteHardeningTests(unittest.TestCase):
                 "fc_auto.vision",
                 "fc_auto.workflow",
             },
+            "fc_auto/ui/live_buy_command_builder.py": {
+                "cv2",
+                "mss",
+                "paddleocr",
+                "pyautogui",
+                "pynput",
+                "pytesseract",
+                "fc_auto.automation",
+                "fc_auto.capture",
+                "fc_auto.ocr",
+                "fc_auto.workflow",
+            },
+            "fc_auto/ui/live_buy_process_runner.py": {
+                "cv2",
+                "mss",
+                "paddleocr",
+                "pyautogui",
+                "pynput",
+                "pytesseract",
+                "fc_auto.automation",
+                "fc_auto.capture",
+                "fc_auto.ocr",
+                "fc_auto.workflow",
+            },
+            "fc_auto/ui/live_buy_event_parser.py": {
+                "fc_auto.automation",
+                "fc_auto.capture",
+                "fc_auto.ocr",
+                "fc_auto.workflow",
+            },
         }
 
         for relative_path, forbidden_imports in modules_to_forbidden_imports.items():

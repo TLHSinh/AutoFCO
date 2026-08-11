@@ -115,6 +115,15 @@ This milestone adds the first explicitly authorized real-click workflow for BUY 
 | T-109A Multi-Geometry Fixed Profiles       | DONE    | Profile registry, offline-derived 1600x900 physical profile, geometry inspection, and `--fixed-profile auto` selection added. 1600x900 remains unvalidated and blocked from execute until manual capture/OCR/monitor evidence exists. |
 | T-109B Registry-Aware Profile Guard        | DONE    | Downstream live BUY/OCR validation now uses the selected registry-approved physical client size, allowing 1600x900 monitor diagnostics while execute still rejects unvalidated geometry. |
 | T-109C Profile OCR Confidence Thresholds   | DONE    | Registry-selected digit-template confidence thresholds now support the laptop 1600x900 `buy.max_price` dataset at 0.50 without lowering global 1920x1080 defaults; benchmark threshold sweep diagnostics added. |
+| T-109D Fixed Profile Size Tolerance        | DONE    | Auto profile selection prefers exact physical geometry, then accepts one registered canonical profile within the bounded 6px client-size tolerance without runtime coordinate scaling. |
+| T-110 Live BUY PySide6 Control UI          | DONE    | Five-tab BUY-only dashboard delegates normalization, geometry inspection, OCR benchmarks, monitor-test, execute, captures, logs, arming, and stop controls to guarded CLI subprocesses; no low-level automation is implemented in UI code. |
+| T-110B Responsive Live BUY UI              | DONE    | Compact Basic/Advanced layout, Vietnamese/English labels, Administrator gating/relaunch, no-click game focus, countdown/minimize/restore preparation, and persisted non-secret UI preferences added without changing CLI BUY safety. |
+| T-110C Execute BUY Preflight UX            | DONE    | Execute UI blocks now show popup/log/status reasons, static submit tokens are injected by policy, and monitor/execute arming is sent only after matching CLI prompts following explicit per-run UI confirmation. |
+| T-110E Geometry Inspect State Propagation  | DONE    | Inspect Geometry now promotes matched final JSON or matched event-line fallback into UI session profile state, keeps tolerance matches as execute warnings, and fails closed on exit-code-only or nonzero inspect results. |
+| T-110F Compact UI Polish / Hotkey          | DONE    | PySide6/QSS dark compact operations styling, safety chips, narrower responsive layout, live-run visibility choices, compact side-panel action, log filters, and Alt+S emergency-stop hotkey added without changing CLI safety. |
+| T-110G Light Theme / Density Polish        | DONE    | System/Dark/Light themes, readable light QSS, compact target, collapsible Live Status/BUY Steps/Safety Details, shorter compact labels, and remembered live-run visibility choice added without changing BUY workflow safety. |
+| T-110I RUN Tab Safety Polish               | DONE    | Redundant top Live Safety/safety-strip UI is hidden, Emergency Stop remains in Safety Controls, BUY forms are tighter, and execute-ack attention guidance remains unchanged. |
+| T-111 / UI-V2 RUN Interface Rebuild        | DONE    | RUN presentation rebuilt as 13 independent collapsible cards with Basic-only defaults, 300px responsive support, compact bilingual summaries, and no permanent safety/action strip; existing CLI/QProcess safety remains unchanged. |
 
 ## 3. Completed Tickets
 
@@ -220,9 +229,19 @@ Completed foundation tickets:
 - `T-106A`
 - `T-106D`
 - `T-106E.1`
+- `T-106E.2-SKIP`
 - `T-108A`
 - `T-109A`
 - `T-109B`
+- `T-109C`
+- `T-109D`
+- `T-110`
+- `T-110B`
+- `T-110C`
+- `T-110E`
+- `T-110F`
+- `T-110G`
+- `T-110I`
 
 Current verification:
 

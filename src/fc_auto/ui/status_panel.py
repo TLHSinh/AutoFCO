@@ -199,3 +199,130 @@ else:
     class StatusPanel:  # type: ignore[no-redef]
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             raise RuntimeError("PySide6 is required to create StatusPanel.") from _PYSIDE_IMPORT_ERROR
+
+
+if PYSIDE_AVAILABLE:
+    from fc_auto.ui.live_buy_event_parser import ParsedLiveBuyEvent
+    from fc_auto.ui.live_buy_models import UiProfileState
+
+    class LiveBuyStatusPanel(QGroupBox):  # type: ignore[misc]
+        _FIELDS = (
+            ("workflow_state", "Workflow state"),
+            ("safety_state", "Safety state"),
+            ("selected_profile", "Selected profile"),
+            ("profile_status", "Profile status"),
+            ("physical_client", "Physical client"),
+            ("ocr_source", "OCR source"),
+            ("ocr_threshold", "OCR threshold"),
+            ("last_max_price", "Last max price"),
+            ("current_max_price", "Current max price"),
+            ("reset_detected", "Reset detected"),
+            ("max_price_click_count", "Max-price clicks"),
+            ("confirm_click_count", "Confirm clicks"),
+            ("verification_result", "Verification result"),
+            ("order_row_text", "Order row"),
+            ("order_row_quantity", "Order quantity"),
+            ("stop_reason", "Stop reason"),
+            ("last_error", "Last error"),
+        )
+
+        def __init__(self) -> None:
+            super().__init__("Live BUY Status")
+            layout = QFormLayout(self)
+            self.values: dict[str, QLabel] = {}
+            self.field_labels: dict[str, QLabel] = {}
+            for key, label in self._FIELDS:
+                value = QLabel("-")
+                field_label = QLabel(label)
+                value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+                value.setWordWrap(True)
+                self.values[key] = value
+                self.field_labels[key] = field_label
+                setattr(self, f"{key}_value", value)
+                layout.addRow(field_label, value)
+            self.set_idle()
+
+        def retranslate_ui(self, translator: Any) -> None:
+            mapping = {
+                "workflow_state": "field.workflow_state",
+                "safety_state": "field.safety_state",
+                "selected_profile": "field.selected_profile",
+                "profile_status": "field.profile_status",
+                "ocr_threshold": "field.ocr_threshold",
+                "last_max_price": "field.last_price",
+                "current_max_price": "field.current_price",
+                "stop_reason": "field.stop_reason",
+                "last_error": "field.last_error",
+            }
+            for field, key in mapping.items():
+                self.field_labels[field].setText(translator(key))
+
+        def set_idle(self) -> None:
+            for value in self.values.values():
+                value.setText("-")
+            self.workflow_state_value.setText("IDLE")
+            self.safety_state_value.setText("READY")
+            self.reset_detected_value.setText("no")
+            self.max_price_click_count_value.setText("0")
+            self.confirm_click_count_value.setText("0")
+
+        def set_process_running(self) -> None:
+            self.workflow_state_value.setText("PROCESS_STARTING")
+            self.safety_state_value.setText("CLI_GUARDS_ACTIVE")
+
+        def set_profile(self, profile: UiProfileState) -> None:
+            self.selected_profile_value.setText(profile.profile_id)
+            self.profile_status_value.setText(profile.status)
+            self.physical_client_value.setText(profile.physical_client)
+            self.ocr_threshold_value.setText(profile.ocr_threshold)
+
+        def set_emergency_stopped(self) -> None:
+            self.workflow_state_value.setText("EMERGENCY_STOPPED")
+            self.safety_state_value.setText("EMERGENCY_STOPPED")
+            self.stop_reason_value.setText("UI_EMERGENCY_STOP")
+
+        def apply_event(self, event: ParsedLiveBuyEvent) -> None:
+            self.workflow_state_value.setText(event.event_name)
+            metadata = event.metadata
+            mapping = {
+                "profile_id": "selected_profile",
+                "status": "profile_status",
+                "max_price_ocr_source": "ocr_source",
+                "threshold": "ocr_threshold",
+                "LastMaxPrice": "last_max_price",
+                "last_max_price": "last_max_price",
+                "CurrentMaxPrice": "current_max_price",
+                "current_max_price": "current_max_price",
+                "max_price_click_count": "max_price_click_count",
+                "confirmation_click_count": "confirm_click_count",
+                "confirm_click_count": "confirm_click_count",
+                "order_row_text": "order_row_text",
+                "order_row_quantity": "order_row_quantity",
+                "stop_reason": "stop_reason",
+            }
+            for source, destination in mapping.items():
+                if source in metadata:
+                    self.values[destination].setText(str(metadata[source]))
+            width = metadata.get("physical_client_width")
+            height = metadata.get("physical_client_height")
+            if width is not None and height is not None:
+                self.physical_client_value.setText(f"{width}x{height}")
+            if event.event_name == "RESET_DETECTED":
+                self.reset_detected_value.setText("yes")
+            if event.event_name == "MAX_PRICE_OCR_SOURCE_SELECTED":
+                source = metadata.get("source") or metadata.get("max_price_ocr_source")
+                if source:
+                    self.ocr_source_value.setText(str(source))
+            if event.event_name in {"SUCCESS", "VERIFICATION_FAILED", "SUBMITTED_NOT_VERIFIED"}:
+                self.verification_result_value.setText(event.event_name)
+            if event.event_name in {"ERROR", "ABORTED", "NOT_READY"}:
+                self.last_error_value.setText(event.message or event.raw_line)
+                self.safety_state_value.setText("BLOCKED")
+            if event.event_name == "STATUS" and event.status:
+                self.verification_result_value.setText(event.status)
+
+else:
+
+    class LiveBuyStatusPanel:  # type: ignore[no-redef]
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            raise RuntimeError("PySide6 is required to create LiveBuyStatusPanel.") from _PYSIDE_IMPORT_ERROR

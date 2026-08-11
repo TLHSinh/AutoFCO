@@ -1,0 +1,711 @@
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from fc_auto.ui import main_window as main_window_module
+from fc_auto.ui.execute_preflight import (
+    ExecutePreflightCheck,
+    ExecutePreflightResult,
+    PREFLIGHT_BLOCKED,
+    PREFLIGHT_PASS,
+    PREFLIGHT_WARN,
+)
+from fc_auto.ui.live_buy_models import LiveBuyUiConfig, UiProfileState, validate_hhmmss
+from fc_auto.ui.live_buy_event_parser import ParsedLiveBuyEvent
+from fc_auto.ui.i18n import translate
+from fc_auto.ui.settings_store import SettingsStore
+from fc_auto.ui.window_focus_helper import FocusWindowResult
+
+
+PYSIDE_AVAILABLE = main_window_module.PYSIDE_AVAILABLE
+if PYSIDE_AVAILABLE:
+    from PySide6.QtWidgets import QApplication
+
+
+def _matched_inspect_payload(*, match_mode: str = "tolerance", status: str = "validated") -> dict[str, object]:
+    measured_height = 901 if match_mode == "tolerance" else 900
+    delta_height = 1 if match_mode == "tolerance" else 0
+    return {
+        "status": "matched",
+        "physical_client_width": 1600,
+        "physical_client_height": measured_height,
+        "selected_profile": {
+            "profile_id": "fc_online_1600x900_physical_laptop_scale125",
+            "environment_name": "laptop_1920x1080_scale125",
+            "physical_client_width": 1600,
+            "physical_client_height": 900,
+            "fixed_profile": (
+                "configs/fixed_profiles/"
+                "fc_online_1600x900_physical.laptop_1080p_scale125.derived.fixed.json"
+            ),
+            "digit_template_dir": "configs/ocr_digit_templates/fc_online_1600x900_physical/v1",
+            "status": status,
+            "coordinate_mode": "physical",
+            "digit_template_min_confidence": {"buy.max_price": 0.5},
+        },
+        "profile_match_mode": match_mode,
+        "profile_match_tolerance_px": 6,
+        "measured_physical_client_width": 1600,
+        "measured_physical_client_height": measured_height,
+        "canonical_physical_client_width": 1600,
+        "canonical_physical_client_height": 900,
+        "measured_delta_width": 0,
+        "measured_delta_height": delta_height,
+        "profile_match_warning": (
+            "Selected canonical profile by size tolerance. Coordinates remain canonical; "
+            "no runtime scaling is applied."
+        )
+        if match_mode == "tolerance"
+        else "",
+    }
+
+
+class LiveBuyUiModelTests(unittest.TestCase):
+    def test_time_input_accepts_hhmmss_and_rejects_other_formats(self) -> None:
+        self.assertEqual(validate_hhmmss("23:59:59"), "23:59:59")
+        for value in ("23:59", "24:00:00", "3:5:0"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                validate_hhmmss(value)
+
+    def test_missing_translation_key_falls_back_safely(self) -> None:
+        self.assertEqual(translate("missing.example", "vi"), "missing.example")
+        self.assertEqual(translate("tab.run", "unknown"), "Run")
+
+    def test_execute_preflight_result_reports_blocked_rows(self) -> None:
+        result = ExecutePreflightResult(
+            (
+                ExecutePreflightCheck("Admin", PREFLIGHT_PASS, "PASS", "OK"),
+                ExecutePreflightCheck(
+                    "Profile",
+                    PREFLIGHT_BLOCKED,
+                    "PROFILE_NOT_VALIDATED",
+                    "Profile is not validated.",
+                ),
+            )
+        )
+
+        self.assertFalse(result.can_continue)
+        self.assertEqual(result.primary_block_reason, "PROFILE_NOT_VALIDATED")
+        self.assertEqual(result.to_dict()["blocked"][0]["reason_code"], "PROFILE_NOT_VALIDATED")
+
+    def test_extract_last_json_object_prefers_inspect_result_payload(self) -> None:
+        text = (
+            "PROFILE_AUTO_MATCH_TOLERANCE - metadata={not json}\n"
+            + json.dumps({"status": "intermediate", "selected_profile": {"profile_id": "old"}})
+            + "\n"
+            + json.dumps(_matched_inspect_payload(), indent=2)
+        )
+
+        payload = main_window_module.extract_last_json_object(text)
+
+        self.assertIsNotNone(payload)
+        self.assertEqual(payload["status"], "matched")
+        self.assertEqual(
+            payload["selected_profile"]["profile_id"],
+            "fc_online_1600x900_physical_laptop_scale125",
+        )
+
+
+@unittest.skipUnless(PYSIDE_AVAILABLE, "PySide6 is not installed in this environment.")
+class LiveBuyMainWindowTests(unittest.TestCase):
+    _app = None
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._app = QApplication.instance() or QApplication([])
+
+    def test_required_tabs_and_buy_only_controls_exist(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        window.resize(700, 640)
+        window.apply_language("vi")
+        self._app.processEvents()
+        tabs = [window.tabs.tabText(index) for index in range(window.tabs.count())]
+        self.assertEqual(tabs, ["Chạy", "Chẩn đoán", "Hiệu chỉnh", "Nhật ký", "Cài đặt"])
+        self.assertEqual(window.live_control_panel.monitor_button.text(), "Chạy thử")
+        self.assertEqual(window.live_control_panel.execute_button.text(), "Chạy mua thật")
+        self.assertNotIn("SELL", window.live_config_panel.title())
+
+    def test_timing_presets_update_fields(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        window.live_config_panel.after_open_input.setValue(9999)
+        window.live_config_panel.apply_safe_preset()
+        self.assertEqual(window.live_config_panel.after_open_input.value(), 500)
+        window.live_config_panel.apply_fast_preset()
+        self.assertEqual(window.live_config_panel.submit_fast_wait_input.value(), 20)
+
+    def test_profile_status_renders_validated_threshold(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        window.profile_state = UiProfileState(
+            profile_id="laptop",
+            status="validated",
+            physical_client="1600x900",
+            canonical_physical_client="1600x900",
+            fixed_profile_path="configs/fixed_profiles/laptop.fixed.json",
+            digit_template_dir="configs/ocr_digit_templates/laptop/v1",
+            ocr_threshold="0.5",
+        )
+        window._render_profile_state()
+        self.assertEqual(window.profile_display_values["status"].text(), "validated")
+        self.assertEqual(window.profile_display_values["threshold"].text(), "0.5")
+
+    def test_tolerance_profile_match_renders_warning_not_blocked(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        window._on_live_event(
+            ParsedLiveBuyEvent(
+                raw_line="",
+                event_time="12:00:00",
+                event_name="PROFILE_AUTO_MATCH_TOLERANCE",
+                message="",
+                metadata={
+                    "measured": "1600x901",
+                    "canonical": "1600x900",
+                    "delta_width": 0,
+                    "delta_height": 1,
+                    "tolerance_px": 6,
+                    "profile_match_warning": "Selected canonical profile by size tolerance. Coordinates remain canonical; no runtime scaling is applied.",
+                },
+            )
+        )
+        window._on_live_event(
+            ParsedLiveBuyEvent(
+                raw_line="",
+                event_time="12:00:01",
+                event_name="GEOMETRY_PROFILE_MATCH_FOUND",
+                message="",
+                metadata={
+                    "profile_id": "laptop",
+                    "status": "validated",
+                    "fixed_profile": "configs/fixed_profiles/laptop.fixed.json",
+                },
+            )
+        )
+
+        self.assertEqual(window.profile_state.geometry_match_status, "Tolerance / Dung sai")
+        self.assertEqual(window.profile_display_values["physical_client"].text(), "1600x901")
+        self.assertEqual(window.profile_display_values["canonical_client"].text(), "1600x900")
+        self.assertIn("Selected canonical profile", window.profile_display_values["match"].text())
+        self.assertTrue(window.profile_state.is_validated)
+
+    def test_execute_preflight_warns_for_validated_tolerance_match(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        window.profile_state = UiProfileState(
+            profile_id="laptop",
+            status="validated",
+            physical_client="1600x901",
+            canonical_physical_client="1600x900",
+            measured_delta="+0 x +1 px",
+            profile_match_tolerance_px="6 px",
+            profile_match_warning="Selected canonical profile by size tolerance. Coordinates remain canonical; no runtime scaling is applied.",
+            fixed_profile_path="configs/fixed_profiles/laptop.fixed.json",
+            digit_template_dir="configs/ocr_digit_templates/laptop/v1",
+            last_inspect_time="2026-08-11T12:00:00+07:00",
+            geometry_match_status="Tolerance / Dung sai",
+        )
+        window.live_control_panel.execute_ack_checkbox.setChecked(True)
+        window.live_control_panel.submit_fast_skip_ack_checkbox.setChecked(True)
+
+        result = window._build_execute_preflight(LiveBuyUiConfig(allow_submit_buy=True))
+        profile_check = next(check for check in result.checks if check.check_name == "Profile validated")
+
+        self.assertTrue(result.can_continue)
+        self.assertEqual(profile_check.result, PREFLIGHT_WARN)
+        self.assertEqual(profile_check.reason_code, "PROFILE_MATCH_TOLERANCE")
+
+    def test_matched_inspect_json_updates_geometry_state_and_execute_preflight(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        window._inspect_output_chunks = [
+            "GEOMETRY_INSPECT_STARTED\n",
+            "PROFILE_AUTO_MATCH_TOLERANCE - measured=1600x901 canonical=1600x900\n",
+            json.dumps(_matched_inspect_payload(), indent=2),
+        ]
+
+        self.assertTrue(window._finalize_inspect_geometry_state(0))
+        self.assertEqual(window.geometry_inspected_badge.text(), "Geometry inspected: pass")
+        self.assertEqual(window.profile_state.profile_id, "fc_online_1600x900_physical_laptop_scale125")
+        self.assertEqual(window.profile_state.status, "validated")
+        self.assertEqual(window.profile_state.physical_client, "1600x901")
+        self.assertEqual(window.profile_state.canonical_physical_client, "1600x900")
+        self.assertEqual(window.profile_state.measured_delta, "+0 x +1 px")
+        self.assertEqual(window.profile_state.profile_match_tolerance_px, "6 px")
+        self.assertEqual(window.profile_state.ocr_threshold, "0.5")
+        self.assertEqual(window.profile_state.geometry_match_status, "Tolerance / Dung sai")
+
+        window.live_control_panel.execute_ack_checkbox.setChecked(True)
+        window.live_control_panel.submit_fast_skip_ack_checkbox.setChecked(True)
+        result = window._build_execute_preflight(LiveBuyUiConfig(allow_submit_buy=True))
+        reason_codes = {check.reason_code for check in result.checks}
+        self.assertNotIn("GEOMETRY_NOT_INSPECTED", reason_codes)
+        self.assertNotIn("PROFILE_STATUS_UNKNOWN", reason_codes)
+        self.assertTrue(result.can_continue)
+
+    def test_inspect_final_json_is_preferred_over_prior_event_lines(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        window._on_live_event(
+            ParsedLiveBuyEvent(
+                raw_line="",
+                event_time="12:00:00",
+                event_name="GEOMETRY_PROFILE_MATCH_FOUND",
+                message="",
+                metadata={
+                    "profile_id": "fc_online_1600x900_physical_laptop_scale125",
+                    "status": "unvalidated",
+                    "fixed_profile": "configs/fixed_profiles/laptop.fixed.json",
+                },
+            )
+        )
+        window._inspect_output_chunks = [json.dumps(_matched_inspect_payload(status="validated"), indent=2)]
+
+        self.assertTrue(window._finalize_inspect_geometry_state(0))
+        self.assertEqual(window.profile_state.status, "validated")
+
+    def test_inspect_event_line_match_is_fallback_when_final_json_missing(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        window._on_live_event(
+            ParsedLiveBuyEvent(
+                raw_line="",
+                event_time="12:00:00",
+                event_name="PROFILE_AUTO_MATCH_EXACT",
+                message="",
+                metadata={
+                    "measured": "1920x1080",
+                    "canonical": "1920x1080",
+                    "tolerance_px": 6,
+                },
+            )
+        )
+        window._on_live_event(
+            ParsedLiveBuyEvent(
+                raw_line="",
+                event_time="12:00:01",
+                event_name="GEOMETRY_PROFILE_MATCH_FOUND",
+                message="",
+                metadata={
+                    "profile_id": "fc_online_1920x1080_physical_external_scale150",
+                    "status": "validated",
+                    "fixed_profile": "configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json",
+                },
+            )
+        )
+        window._inspect_output_chunks = ["PROFILE_AUTO_MATCH_EXACT - selected_profile_status=validated\n"]
+
+        self.assertTrue(window._finalize_inspect_geometry_state(0))
+        self.assertEqual(window.geometry_inspected_badge.text(), "Geometry inspected: pass")
+
+    def test_inspect_exit_zero_without_matched_json_or_events_does_not_mark_inspected(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        window._inspect_output_chunks = ["GEOMETRY_INSPECT_STARTED\n", '{"status": "no_match"}\n']
+
+        self.assertFalse(window._finalize_inspect_geometry_state(0))
+        self.assertEqual(window.geometry_inspected_badge.text(), "Geometry inspected: fail")
+        self.assertEqual(window.profile_state.last_inspect_time, "never")
+        self.assertEqual(window.profile_state.status, "unknown")
+
+    def test_nonzero_exit_with_matched_json_does_not_mark_inspected(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        window._inspect_output_chunks = [json.dumps(_matched_inspect_payload(), indent=2)]
+
+        self.assertFalse(window._finalize_inspect_geometry_state(1))
+        self.assertEqual(window.geometry_inspected_badge.text(), "Geometry inspected: fail")
+        self.assertEqual(window.profile_state.last_inspect_time, "never")
+
+    def test_benchmark_json_renders_pass(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        with TemporaryDirectory() as tmp:
+            window.project_root = Path(tmp)
+            output = Path(tmp) / "exports/diagnostics/digit_template_benchmark_buy_max_price_1920x1080.json"
+            output.parent.mkdir(parents=True)
+            output.write_text(
+                json.dumps(
+                    {
+                        "total_images": 64,
+                        "exact_text_accuracy": 1.0,
+                        "exact_base_value_accuracy": 1.0,
+                        "false_accept_count": 0,
+                        "no_read_count": 0,
+                        "average_latency_ms": 66.4,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            window._render_benchmark_result("1920x1080")
+        self.assertIn("PASS", window.benchmark_result_value.text())
+
+    def test_live_ui_sources_do_not_call_low_level_automation(self) -> None:
+        paths = [
+            Path("src/fc_auto/ui/live_buy_command_builder.py"),
+            Path("src/fc_auto/ui/live_buy_process_runner.py"),
+            Path("src/fc_auto/ui/live_buy_event_parser.py"),
+            Path("src/fc_auto/ui/settings_store.py"),
+            Path("src/fc_auto/ui/emergency_hotkey.py"),
+            Path("src/fc_auto/ui/theme.py"),
+        ]
+        text = "\n".join(path.read_text(encoding="utf-8").lower() for path in paths)
+        for forbidden in (
+            "pyautogui",
+            "pynput",
+            "mouse_controller",
+            "keyboard_controller",
+            "action_executor",
+            "shell=true",
+        ):
+            self.assertNotIn(forbidden, text)
+
+    def test_basic_layout_is_narrow_and_advanced_sections_start_collapsed(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        window.resize(300, 640)
+        self._app.processEvents()
+        self.assertLessEqual(window.minimumWidth(), 300)
+        self.assertTrue(window.run_tab.widgetResizable())
+        self.assertTrue(window.quick_controls_section.is_expanded)
+        self.assertTrue(window.basic_buy_setup_section.is_expanded)
+        self.assertFalse(window.live_visibility_section.is_expanded)
+        self.assertFalse(window.live_config_panel.timing_section.is_expanded)
+        self.assertFalse(window.live_status_section.is_expanded)
+        self.assertFalse(window.live_buy_steps_section.is_expanded)
+        self.assertFalse(window.command_preview_section.is_expanded)
+        window.live_config_panel.timing_section.set_expanded(True)
+        self.assertFalse(window.live_config_panel.after_open_input.isHidden())
+        self.assertEqual(len(window.run_sections), 13)
+
+    def test_redundant_run_safety_header_is_hidden_at_compact_width(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        window.apply_language("vi")
+        window.resize(300, 640)
+        window._reflow_run_layout(300)
+        self._app.processEvents()
+
+        self.assertFalse(hasattr(window, "critical_safety_strip"))
+        self.assertFalse(hasattr(window, "live_safety_section"))
+        self.assertNotIn("live_safety", window.run_sections)
+        self.assertIn("environment", window.run_sections)
+        self.assertLessEqual(window.minimumWidth(), 300)
+        self.assertEqual([window.tabs.tabText(index) for index in range(window.tabs.count())],
+                         ["Chạy", "Đo", "Hiệu", "Log", "Cài"])
+
+    def test_run_section_toolbar_collapses_and_restores_basic_sections(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+
+        window._collapse_all_run_sections()
+        self.assertTrue(all(not section.is_expanded for section in window.run_sections.values()))
+
+        window._expand_basic_run_sections()
+        self.assertTrue(window.quick_controls_section.is_expanded)
+        self.assertTrue(window.basic_buy_setup_section.is_expanded)
+        self.assertFalse(window.run_sections["environment"].is_expanded)
+        self.assertFalse(window.command_preview_section.is_expanded)
+
+    def test_environment_profile_uses_compact_text_and_full_tooltip(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        window.apply_language("vi")
+        window.profile_state = UiProfileState(
+            profile_id="fc_online_1600x900_physical_laptop_scale125",
+            status="validated",
+            physical_client="1600x901",
+            canonical_physical_client="1600x900",
+            measured_delta="+0 x +1 px",
+            fixed_profile_path="configs/fixed_profiles/laptop.fixed.json",
+            geometry_match_status="Tolerance / Dung sai",
+            profile_match_warning="Tolerance selected; no runtime scaling is applied.",
+        )
+        window._render_safety_chips()
+
+        profile_value = window.run_view.environment_values["profile"]
+        self.assertIn("1600x900", profile_value.text())
+        self.assertNotIn("fc_online_1600x900", profile_value.text())
+        self.assertIn("fc_online_1600x900", profile_value.toolTip())
+        self.assertIn("Dung sai", window.run_view.environment_values["match"].text())
+
+    def test_execute_ack_block_expands_execute_safety_and_marks_missing_checkbox(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        window.execute_safety_section.set_expanded(False)
+
+        with patch.object(window, "_show_user_warning"):
+            window._show_execute_blocked("EXECUTE_ACK_NOT_CHECKED", "Missing acknowledgement.")
+
+        self.assertTrue(window.execute_safety_section.is_expanded)
+        self.assertTrue(window.live_control_panel.execute_ack_checkbox.property("attention"))
+        self.assertFalse(window.live_control_panel.submit_fast_skip_ack_checkbox.property("attention"))
+
+    def test_submit_fast_ack_block_marks_only_submit_fast_checkbox(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+
+        with patch.object(window, "_show_user_warning"):
+            window._show_execute_blocked("SUBMIT_FAST_ACK_NOT_CHECKED", "Missing acknowledgement.")
+
+        self.assertFalse(window.live_control_panel.execute_ack_checkbox.property("attention"))
+        self.assertTrue(window.live_control_panel.submit_fast_skip_ack_checkbox.property("attention"))
+
+    def test_compact_quick_window_controls_translate_to_vietnamese_and_english(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+
+        window.apply_language("vi")
+        self.assertEqual(window.live_config_panel.next_10_minutes_button.text(), "Từ giờ +10p")
+        self.assertIn("Bắt đầu", window.quick_controls_section.toggle_button.text())
+        window.apply_language("en")
+
+        self.assertEqual(window.live_config_panel.next_10_minutes_button.text(), "Now +10m")
+        self.assertIn("Quick Start", window.quick_controls_section.toggle_button.text())
+
+    def test_compact_side_panel_action_resizes_window(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+
+        window._on_compact_side_panel()
+
+        self.assertLessEqual(window.width(), 430)
+        self.assertGreaterEqual(window.height(), 800)
+
+    def test_visibility_mode_defaults_to_ask_each_time(self) -> None:
+        with TemporaryDirectory() as tmp:
+            window = main_window_module.MainWindow(
+                settings_store=SettingsStore(Path(tmp) / "missing.json"),
+                admin_checker=lambda: True,
+            )
+
+        self.assertEqual(window.live_config.live_run_ui_visibility_mode, "ask_each_time")
+        self.assertEqual(window.live_visibility_combo.currentData(), "ask_each_time")
+
+    def test_theme_selector_supports_system_light_and_dark(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+
+        values = [window.theme_combo.itemData(index) for index in range(window.theme_combo.count())]
+        self.assertEqual(values, ["system", "dark", "light"])
+        window.theme_combo.setCurrentIndex(window.theme_combo.findData("light"))
+        self._app.processEvents()
+
+        self.assertEqual(window.live_config.theme, "light")
+        self.assertIn("#f4f7fb", window.styleSheet())
+
+    def test_collapsible_live_sections_expand_and_collapse(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+
+        self.assertFalse(window.live_status_section.is_expanded)
+        self.assertFalse(window.live_buy_steps_section.is_expanded)
+        window.live_status_section.set_expanded(True)
+        window.live_buy_steps_section.set_expanded(True)
+
+        self.assertTrue(window.live_status_section.is_expanded)
+        self.assertTrue(window.live_buy_steps_section.is_expanded)
+        self.assertFalse(hasattr(window, "live_safety_section"))
+
+    def test_keep_visible_mode_does_not_minimize_before_process_start(self) -> None:
+        actions: list[str] = []
+        window = main_window_module.MainWindow(
+            admin_checker=lambda: True,
+            game_focus_helper=lambda _title: (
+                actions.append("focus")
+                or FocusWindowResult(True, hwnd=10, title="FC ONLINE", message="focused")
+            ),
+        )
+        window.countdown_checkbox.setChecked(False)
+        window.live_visibility_combo.setCurrentIndex(
+            window.live_visibility_combo.findData("keep_visible")
+        )
+        window.showMinimized = lambda: actions.append("minimize")  # type: ignore[method-assign]
+        window.process_runner.start = lambda *args, **kwargs: actions.append("start")  # type: ignore[method-assign]
+        command = window.command_builder.monitor_test(window._collect_live_config())
+
+        with patch.object(window, "_confirm_keep_visible_run", return_value=True):
+            window._prepare_live_run(
+                command,
+                kind="monitor",
+                arming_phrase="ARM BUY MONITOR TEST",
+            )
+
+        self.assertEqual(actions, ["focus", "start"])
+
+    def test_visibility_ask_cancel_does_not_start_process(self) -> None:
+        actions: list[str] = []
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        window.countdown_checkbox.setChecked(False)
+        window.process_runner.start = lambda *args, **kwargs: actions.append("start")  # type: ignore[method-assign]
+        command = window.command_builder.monitor_test(window._collect_live_config())
+
+        with patch.object(window, "_choose_live_run_visibility", return_value=None):
+            window._prepare_live_run(
+                command,
+                kind="monitor",
+                arming_phrase="ARM BUY MONITOR TEST",
+            )
+
+        self.assertEqual(actions, [])
+
+    def test_remember_visibility_choice_updates_setting(self) -> None:
+        with TemporaryDirectory() as tmp:
+            window = main_window_module.MainWindow(
+                settings_store=SettingsStore(Path(tmp) / "settings.json"),
+                admin_checker=lambda: True,
+            )
+
+            window._remember_live_visibility_choice("keep_visible")
+            loaded = window.settings_store.load()
+
+        self.assertEqual(window.live_visibility_combo.currentData(), "keep_visible")
+        self.assertEqual(loaded.live_run_ui_visibility_mode, "keep_visible")
+        self.assertTrue(loaded.remember_live_run_ui_visibility_choice)
+
+
+    def test_hotkey_trigger_uses_emergency_stop_handler(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+
+        window.emergency_hotkey_manager.trigger_for_test()
+
+        log_text = window.live_log_panel.live_log.toPlainText()
+        self.assertIn("EMERGENCY_HOTKEY_TRIGGERED", log_text)
+        self.assertIn("EMERGENCY_STOP_NO_PROCESS_RUNNING", log_text)
+
+    def test_hotkey_display_updates_with_language(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+
+        window.apply_language("en")
+
+        self.assertIn("Emergency Stop hotkey", window.hotkey_value_label.text())
+        self.assertIn("Alt+S", window.hotkey_value_label.text())
+
+    def test_language_defaults_to_vietnamese_and_switches_to_english(self) -> None:
+        with TemporaryDirectory() as tmp:
+            store = SettingsStore(Path(tmp) / "missing.json")
+            window = main_window_module.MainWindow(
+                settings_store=store,
+                admin_checker=lambda: True,
+            )
+        self.assertEqual(window.tabs.tabText(0), "Chạy")
+        window.language_combo.setCurrentIndex(window.language_combo.findData("en"))
+        self._app.processEvents()
+        self.assertEqual(window.tabs.tabText(0), "Run")
+        self.assertEqual(window.live_control_panel.monitor_button.text(), "Monitor-Test")
+        self.assertEqual(window.command_builder.monitor_test(window._collect_live_config()).arming_phrase,
+                         "ARM BUY MONITOR TEST")
+
+    def test_admin_badge_warning_and_live_buttons_when_not_elevated(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: False)
+        window.apply_language("vi")
+        self.assertIn("Chưa bật", window.admin_status_badge.text())
+        self.assertFalse(window.admin_banner.isHidden())
+        self.assertFalse(window.live_control_panel.monitor_button.isEnabled())
+        self.assertTrue(window.live_control_panel.execute_button.isEnabled())
+        self.assertTrue(window.benchmark_1920_button.isEnabled())
+        self.assertTrue(window.inspect_geometry_button.isEnabled())
+
+    def test_monitor_is_blocked_without_admin_and_logs_event(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: False)
+        window._on_run_monitor()
+        self.assertIn("ADMIN_REQUIRED_NOT_ELEVATED", window.live_log_panel.live_log.toPlainText())
+
+    def test_execute_blocked_without_admin_shows_reason_in_log_and_status(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: False)
+        window.live_control_panel.execute_ack_checkbox.setChecked(True)
+        window.live_control_panel.submit_fast_skip_ack_checkbox.setChecked(True)
+        with patch.object(window, "_show_execute_preflight_dialog", return_value=False), patch.object(
+            window, "_show_user_warning"
+        ):
+            window._on_execute_buy()
+
+        log_text = window.live_log_panel.live_log.toPlainText()
+        self.assertIn("EXECUTE_PREFLIGHT_BLOCKED", log_text)
+        self.assertIn("ADMIN_REQUIRED_NOT_ELEVATED", log_text)
+        self.assertIn("ADMIN_REQUIRED_NOT_ELEVATED", window.live_status_panel.last_error_value.text())
+
+    def test_execute_blocked_without_geometry_inspection_is_explained(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        window.profile_state.status = "validated"
+        window.live_control_panel.execute_ack_checkbox.setChecked(True)
+        window.live_control_panel.submit_fast_skip_ack_checkbox.setChecked(True)
+        with patch.object(window, "_show_execute_preflight_dialog", return_value=False), patch.object(
+            window, "_show_user_warning"
+        ):
+            window._on_execute_buy()
+
+        log_text = window.live_log_panel.live_log.toPlainText()
+        self.assertIn("GEOMETRY_NOT_INSPECTED", log_text)
+        self.assertIn("GEOMETRY_NOT_INSPECTED", window.live_status_panel.last_error_value.text())
+
+    def test_execute_builds_command_with_static_tokens_after_confirmation(self) -> None:
+        captured: dict[str, object] = {}
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        window.profile_state = UiProfileState(
+            profile_id="external",
+            status="validated",
+            physical_client="1920x1080",
+            fixed_profile_path="configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json",
+            digit_template_dir="configs/ocr_digit_templates/fc_online_1920x1080_physical/v1",
+            last_inspect_time="2026-08-11T12:00:00+07:00",
+            geometry_match_status="exact match",
+        )
+        window.live_control_panel.execute_ack_checkbox.setChecked(True)
+        window.live_control_panel.submit_fast_skip_ack_checkbox.setChecked(True)
+        with patch.object(window, "_show_execute_preflight_dialog", return_value=True), patch.object(
+            window, "_confirm_execute_start", return_value=True
+        ), patch.object(window, "_prepare_live_run") as prepare:
+            window._on_execute_buy()
+            command = prepare.call_args.args[0]
+            captured["command"] = command.as_list()
+            captured["arming_phrase"] = prepare.call_args.kwargs["arming_phrase"]
+
+        command = captured["command"]
+        self.assertIn("--confirm-submit-token", command)
+        self.assertIn("CONFIRM_SINGLE_BUY", command)
+        self.assertIn("--trusted-max-price-click-token", command)
+        self.assertIn("TRUST_BUY_MAX_PRICE_CLICK", command)
+        self.assertEqual(captured["arming_phrase"], "ARM SINGLE BUY")
+
+    def test_monitor_confirmation_authorizes_monitor_arming_only(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        command = window.command_builder.monitor_test(window._collect_live_config())
+        with patch.object(
+            main_window_module.QMessageBox,
+            "question",
+            return_value=main_window_module.QMessageBox.StandardButton.Yes,
+        ), patch.object(window, "_prepare_live_run") as prepare:
+            window._request_armed_start(command, warning="monitor warning", kind="monitor")
+
+        self.assertEqual(prepare.call_args.kwargs["arming_phrase"], "ARM BUY MONITOR TEST")
+        self.assertIn("MONITOR_TEST_ARMING_CONFIRMED_BY_UI", window.live_log_panel.live_log.toPlainText())
+
+    def test_restart_as_admin_receives_only_safe_language_argument(self) -> None:
+        calls: list[tuple[Path, list[str], Path]] = []
+        with TemporaryDirectory() as tmp:
+            window = main_window_module.MainWindow(
+                settings_store=SettingsStore(Path(tmp) / "settings.json"),
+                admin_checker=lambda: False,
+                admin_relauncher=lambda script, args, cwd: calls.append((script, args, cwd)) or True,
+            )
+            window._on_restart_as_admin()
+        self.assertEqual(calls[0][1], ["--language", "vi"])
+        self.assertNotIn("CONFIRM", " ".join(calls[0][1]))
+
+    def test_live_preparation_minimizes_and_focuses_before_process_start(self) -> None:
+        actions: list[str] = []
+        window = main_window_module.MainWindow(
+            admin_checker=lambda: True,
+            game_focus_helper=lambda _title: (
+                actions.append("focus")
+                or FocusWindowResult(True, hwnd=10, title="FC ONLINE", message="focused")
+            ),
+        )
+        window.countdown_checkbox.setChecked(False)
+        window.live_visibility_combo.setCurrentIndex(
+            window.live_visibility_combo.findData("minimize_before_run")
+        )
+        window.focus_game_checkbox.setChecked(True)
+        window.showMinimized = lambda: actions.append("minimize")  # type: ignore[method-assign]
+        window.process_runner.start = lambda *args, **kwargs: actions.append("start")  # type: ignore[method-assign]
+        config = window._collect_live_config()
+        command = window.command_builder.monitor_test(config)
+        with patch.object(main_window_module.QMessageBox, "information"):
+            window._prepare_live_run(
+                command,
+                kind="monitor",
+                arming_phrase="ARM BUY MONITOR TEST",
+            )
+        self.assertEqual(actions, ["minimize", "focus", "start"])
+
+
+if __name__ == "__main__":
+    unittest.main()

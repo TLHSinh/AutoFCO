@@ -1,7 +1,10 @@
+
 from __future__ import annotations
 
+from datetime import datetime
+import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from fc_auto.automation.safety_controller import SafetyController
 from fc_auto.domain.enums import ActionType
@@ -9,23 +12,122 @@ from fc_auto.domain.errors import ActionPlanBuildError, RegionConfigError
 from fc_auto.safety.action_plan_builder import SemanticActionPlanBuilder
 from fc_auto.safety.region_config_loader import RegionConfigLoader
 from fc_auto.ui.calibration_panel import CalibrationPanel
-from fc_auto.ui.config_panel import ConfigPanel, ConfigPanelValues
-from fc_auto.ui.control_panel import ControlPanel
-from fc_auto.ui.log_panel import LogPanel
+from fc_auto.ui.admin_privileges import (
+    build_safe_relaunch_args,
+    is_running_as_admin,
+    relaunch_as_admin,
+)
+from fc_auto.ui.config_panel import ConfigPanel, ConfigPanelValues, LiveBuyConfigPanel
+from fc_auto.ui.control_panel import ControlPanel, LiveBuyControlPanel
+from fc_auto.ui.live_buy_command_builder import BuiltUiCommand, LiveBuyCommandBuilder
+from fc_auto.ui.live_buy_event_parser import ParsedLiveBuyEvent
+from fc_auto.ui.live_buy_models import LiveBuyUiConfig, UiProfileState
+from fc_auto.ui.execute_preflight import (
+    ExecutePreflightDialog,
+    ExecutePreflightResult,
+    PREFLIGHT_BLOCKED,
+    PREFLIGHT_PASS,
+    PREFLIGHT_WARN,
+    is_inside_reset_window,
+    localized_reason,
+    make_preflight_check,
+)
+from fc_auto.ui.emergency_hotkey import EmergencyHotkeyManager, parse_hotkey
+from fc_auto.ui.live_buy_process_runner import LiveBuyProcessRunner
+from fc_auto.ui.i18n import translate
+from fc_auto.ui.log_panel import LiveBuyLogPanel, LogPanel
 from fc_auto.ui.plan_preview_panel import PlanPreviewPanel
-from fc_auto.ui.status_panel import StatusPanel
+from fc_auto.ui.settings_store import SettingsStore
+from fc_auto.ui.status_panel import LiveBuyStatusPanel, StatusPanel
+from fc_auto.ui.theme import build_app_stylesheet
+from fc_auto.ui.views.run_tab import RunTabView
+from fc_auto.ui.window_focus_helper import FocusWindowResult, focus_window_by_title
+from fc_auto.ui.widgets.collapsible_section import CollapsibleSection
 from fc_auto.workflow.workflow_context import WorkflowContext
 from fc_auto.workflow.workflow_engine import WorkflowEngine, WorkflowEngineResult
 
+
+def extract_last_json_object(text: str) -> dict[str, Any] | None:
+    decoder = json.JSONDecoder()
+    candidates: list[dict[str, Any]] = []
+    for index, char in enumerate(text):
+        if char != "{":
+            continue
+        try:
+            parsed, _ = decoder.raw_decode(text[index:])
+        except json.JSONDecodeError:
+            continue
+        if isinstance(parsed, dict):
+            candidates.append(parsed)
+    for candidate in reversed(candidates):
+        if "status" in candidate and "selected_profile" in candidate:
+            return candidate
+    return candidates[-1] if candidates else None
+
+
+def inspect_payload_is_matched(payload: dict[str, Any] | None) -> bool:
+    if not isinstance(payload, dict):
+        return False
+    selected = payload.get("selected_profile")
+    return payload.get("status") == "matched" and isinstance(selected, dict)
+
+
 try:  # pragma: no cover - exercised in environments with PySide6 installed.
-    from PySide6.QtWidgets import QMainWindow, QScrollArea, QTabWidget, QVBoxLayout, QWidget
+    from PySide6.QtCore import QEventLoop, QTimer, QUrl, Qt
+    from PySide6.QtGui import QDesktopServices, QFont
+    from PySide6.QtWidgets import (
+        QApplication,
+        QCheckBox,
+        QComboBox,
+        QFileDialog,
+        QFormLayout,
+        QGridLayout,
+        QGroupBox,
+        QHBoxLayout,
+        QInputDialog,
+        QLabel,
+        QLineEdit,
+        QMainWindow,
+        QMessageBox,
+        QPushButton,
+        QProgressDialog,
+        QScrollArea,
+        QSizePolicy,
+        QTabWidget,
+        QTextEdit,
+        QVBoxLayout,
+        QWidget,
+    )
+
 
     PYSIDE_AVAILABLE = True
     _PYSIDE_IMPORT_ERROR: ModuleNotFoundError | None = None
 except ModuleNotFoundError as exc:  # pragma: no cover - environment dependent.
+    QUrl = object  # type: ignore[assignment]
+    Qt = object  # type: ignore[assignment]
+    QEventLoop = object  # type: ignore[assignment]
+    QTimer = object  # type: ignore[assignment]
+    QDesktopServices = object  # type: ignore[assignment]
+    QFont = object  # type: ignore[assignment]
+    QApplication = object  # type: ignore[assignment]
+    QCheckBox = object  # type: ignore[assignment]
+    QComboBox = object  # type: ignore[assignment]
+    QFileDialog = object  # type: ignore[assignment]
+    QFormLayout = object  # type: ignore[assignment]
+    QGridLayout = object  # type: ignore[assignment]
+    QGroupBox = object  # type: ignore[assignment]
+    QHBoxLayout = object  # type: ignore[assignment]
+    QInputDialog = object  # type: ignore[assignment]
+    QLabel = object  # type: ignore[assignment]
+    QLineEdit = object  # type: ignore[assignment]
     QMainWindow = object  # type: ignore[assignment]
+    QMessageBox = object  # type: ignore[assignment]
+    QPushButton = object  # type: ignore[assignment]
+    QProgressDialog = object  # type: ignore[assignment]
     QScrollArea = object  # type: ignore[assignment]
+    QSizePolicy = object  # type: ignore[assignment]
     QTabWidget = object  # type: ignore[assignment]
+    QTextEdit = object  # type: ignore[assignment]
     QVBoxLayout = object  # type: ignore[assignment]
     QWidget = object  # type: ignore[assignment]
     PYSIDE_AVAILABLE = False
@@ -80,6 +182,12 @@ if PYSIDE_AVAILABLE:
             *,
             workflow_engine: WorkflowEngine | None = None,
             safety_controller: SafetyController | None = None,
+            process_runner: LiveBuyProcessRunner | None = None,
+            command_builder: LiveBuyCommandBuilder | None = None,
+            settings_store: SettingsStore | None = None,
+            admin_checker: Callable[[], bool] | None = None,
+            admin_relauncher: Callable[[Path, list[str], Path], bool] | None = None,
+            game_focus_helper: Callable[[str], FocusWindowResult] | None = None,
         ) -> None:
             super().__init__()
             self.workflow_engine = workflow_engine or WorkflowEngine()
@@ -88,12 +196,66 @@ if PYSIDE_AVAILABLE:
             self.region_loader = RegionConfigLoader()
             self.region_config_path = Path("configs/regions/fc_online_regions.example.yaml")
             self.last_result: WorkflowEngineResult | None = None
+            self.project_root = Path(__file__).resolve().parents[3]
+            self.settings_store = settings_store or SettingsStore(
+                self.project_root / "configs/ui/live_buy_ui_settings.json"
+            )
+
+            try:
+                self.live_config = self.settings_store.load()
+            except ValueError:
+                self.live_config = LiveBuyUiConfig()
+            self.command_builder = command_builder or LiveBuyCommandBuilder()
+            self.process_runner = process_runner or LiveBuyProcessRunner(project_root=self.project_root)
+            self._admin_checker = admin_checker or is_running_as_admin
+            self._admin_relauncher = admin_relauncher or relaunch_as_admin
+            self._game_focus_helper = game_focus_helper or focus_window_by_title
+            self.admin_enabled = bool(self._admin_checker())
+            self.profile_state = UiProfileState()
+            self.current_live_command: BuiltUiCommand | None = None
+            self.current_process_kind = ""
+            self.latest_capture_dir: Path | None = None
+            self._restore_after_live_process = False
+            self._last_monitor_passed = False
+            self._inspect_output_chunks: list[str] = []
+            self._show_hotkey_registration_warning = False
 
             self.setWindowTitle("FC Auto Desktop Automation")
-            self.setMinimumSize(980, 720)
+            self.setFont(QFont("Segoe UI", 9))
+            self.setMinimumSize(300, 400)
+            self._apply_initial_geometry()
             self._build_ui()
+            self._apply_theme(self.live_config.theme)
+            self._apply_advanced_section_state(self.live_config)
+            self.emergency_hotkey_manager = EmergencyHotkeyManager(
+                self,
+                hotkey=self.live_config.emergency_stop_hotkey,
+                enable_global=self.live_config.enable_global_emergency_hotkey,
+            )
             self._connect_signals()
             self._set_idle_state()
+            self.apply_language(self.live_config.language)
+            self._configure_emergency_hotkey(show_warning=False)
+
+        def _apply_initial_geometry(self) -> None:
+            width = max(300, int(self.live_config.window_width or 520))
+            height = max(400, int(self.live_config.window_height or 760))
+            self.resize(width, height)
+            if self.live_config.window_x is None or self.live_config.window_y is None:
+                return
+            x = int(self.live_config.window_x)
+            y = int(self.live_config.window_y)
+            screen = QApplication.primaryScreen()
+            if screen is None:
+                self.move(x, y)
+                return
+            available = screen.availableGeometry()
+            max_x = max(available.left(), available.right() - width + 1)
+            max_y = max(available.top(), available.bottom() - height + 1)
+            self.move(
+                min(max(x, available.left()), max_x),
+                min(max(y, available.top()), max_y),
+            )
 
         def selected_action_type(self) -> ActionType:
             return self.config_panel.selected_action_type()
@@ -120,6 +282,10 @@ if PYSIDE_AVAILABLE:
             root_layout.setSpacing(8)
 
             self.tabs = QTabWidget()
+            self.tabs.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
+            self.tabs.tabBar().setUsesScrollButtons(True)
+            self.tabs.tabBar().setExpanding(False)
+            self.tabs.tabBar().setElideMode(Qt.TextElideMode.ElideRight)
 
             self.config_panel = ConfigPanel()
             self.mode_label = self.config_panel.mode_label
@@ -140,6 +306,7 @@ if PYSIDE_AVAILABLE:
             self.emergency_stop_button = self.control_panel.emergency_stop_button
             self.reset_button = self.control_panel.reset_button
 
+
             self.status_panel = StatusPanel()
             self.status_label = self.status_panel.status_label
 
@@ -153,27 +320,119 @@ if PYSIDE_AVAILABLE:
             self.plan_preview_panel = PlanPreviewPanel()
             self.plan_preview_button = self.plan_preview_panel.preview_button
 
+            self.live_config_panel = LiveBuyConfigPanel(self.live_config)
+            self.live_control_panel = LiveBuyControlPanel()
+            self.live_status_panel = LiveBuyStatusPanel()
+            self.live_log_panel = LiveBuyLogPanel()
+            self._build_live_preparation_controls()
+
             self._build_run_tab()
-            self._build_plan_preview_tab()
+            self._build_diagnostics_tab()
             self._build_calibration_tab()
             self._build_logs_tab()
+            self._build_settings_tab()
 
             root_layout.addWidget(self.tabs)
 
             self.setCentralWidget(central_widget)
 
-        def _build_run_tab(self) -> None:
-            self.run_section = QWidget()
-            run_layout = QVBoxLayout(self.run_section)
-            run_layout.setContentsMargins(10, 10, 10, 10)
-            run_layout.setSpacing(10)
-            run_layout.addWidget(self.config_panel)
-            run_layout.addWidget(self.control_panel)
-            run_layout.addWidget(self.status_panel)
-            run_layout.addStretch(1)
+        def _build_live_preparation_controls(self) -> None:
+            self.live_visibility_combo = QComboBox()
+            self.live_visibility_combo.addItem("Ask each time", "ask_each_time")
+            self.live_visibility_combo.addItem("Minimize UI before run", "minimize_before_run")
+            self.live_visibility_combo.addItem("Keep UI visible", "keep_visible")
+            visibility_index = self.live_visibility_combo.findData(
+                self.live_config.live_run_ui_visibility_mode
+            )
+            self.live_visibility_combo.setCurrentIndex(max(0, visibility_index))
+            self.remember_visibility_checkbox = QCheckBox("Remember this choice")
+            self.remember_visibility_checkbox.setChecked(
+                self.live_config.remember_live_run_ui_visibility_choice
+            )
+            self.minimize_ui_checkbox = QCheckBox("Minimize UI before live run")
+            self.restore_ui_checkbox = QCheckBox("Restore UI after live run")
+            self.focus_game_checkbox = QCheckBox("Focus FC Online before live run")
+            self.countdown_checkbox = QCheckBox("Show countdown before live run")
+            self.require_admin_checkbox = QCheckBox("Require Administrator for live runs")
+            self.countdown_seconds_input = QLineEdit(str(self.live_config.countdown_seconds))
+            for checkbox, checked in (
+                (self.minimize_ui_checkbox, self.live_config.minimize_ui_before_live_run),
+                (self.restore_ui_checkbox, self.live_config.restore_ui_after_live_run),
+                (self.focus_game_checkbox, self.live_config.focus_game_before_live_run),
+                (self.countdown_checkbox, self.live_config.countdown_before_live_run),
+                (self.require_admin_checkbox, self.live_config.require_admin_for_live_runs),
+            ):
+                checkbox.setChecked(checked)
 
-            self.run_tab = self._scrollable_tab(self.run_section)
+        def _add_run_section(
+            self,
+            key: str,
+            title: str,
+            content: QWidget,
+            *,
+            expanded: bool,
+        ) -> CollapsibleSection:
+            section = CollapsibleSection(title, content, expanded=expanded)
+            self.run_sections[key] = section
+            section.toggle_button.toggled.connect(
+                lambda _checked, _key=key: self._remember_run_section_state(_key)
+            )
+            self.run_layout.addWidget(section)
+            return section
+
+        def _remember_run_section_state(self, _key: str) -> None:
+            if hasattr(self, "run_sections"):
+                self.live_config.run_section_states = self._section_state_for_save()
+                self.live_config.advanced_sections_expanded = dict(
+                    self.live_config.run_section_states
+                )
+
+        def _section_state_for_save(self) -> dict[str, bool]:
+            if hasattr(self, "run_view"):
+                return self.run_view.state()
+            return {}
+
+        def _set_grid_widgets(self, layout: QGridLayout, widgets: list[QWidget], *, columns: int) -> None:
+            for widget in widgets:
+                layout.removeWidget(widget)
+            for index, widget in enumerate(widgets):
+                row, column = divmod(index, max(1, columns))
+                layout.addWidget(widget, row, column)
+
+        def _collapse_all_run_sections(self) -> None:
+            self.run_view.collapse_all()
+
+        def _expand_basic_run_sections(self) -> None:
+            self.run_view.basic_layout()
+
+        def _expand_all_run_sections(self) -> None:
+            self.run_view.expand_all()
+
+        def _reset_run_sections(self) -> None:
+            self.run_view.reset_layout()
+
+        def _build_run_tab(self) -> None:
+            self.run_view = RunTabView(self)
+            self.run_section = self.run_view.page
+            self.run_layout = self.run_view.layout_root
+            self.run_sections = self.run_view.cards
+            self.run_tab = self.run_view
             self.tabs.addTab(self.run_tab, "Run")
+
+            # Compatibility aliases remain controller-only; the V2 page menu is the
+            # sole persistent Run chrome and every content card can collapse.
+            self.collapse_all_button = QPushButton("Collapse all")
+            self.expand_basic_button = QPushButton("Basic layout")
+            self.expand_all_button = QPushButton("Expand all")
+            self.collapse_all_button.clicked.connect(self.run_view.collapse_all)
+            self.expand_basic_button.clicked.connect(self.run_view.basic_layout)
+            self.expand_all_button.clicked.connect(self.run_view.expand_all)
+            for button in (
+                self.collapse_all_button,
+                self.expand_basic_button,
+                self.expand_all_button,
+            ):
+                button.hide()
 
         def _build_plan_preview_tab(self) -> None:
             self.plan_preview_section = QWidget()
@@ -185,12 +444,74 @@ if PYSIDE_AVAILABLE:
             self.plan_preview_tab = self._scrollable_tab(self.plan_preview_section)
             self.tabs.addTab(self.plan_preview_tab, "Plan Preview")
 
+        def _build_diagnostics_tab(self) -> None:
+            self.diagnostics_section = QWidget()
+            layout = QVBoxLayout(self.diagnostics_section)
+            layout.setContentsMargins(10, 10, 10, 10)
+            actions = QGroupBox("Window and OCR Diagnostics")
+            button_layout = QGridLayout(actions)
+            self.normalize_window_button = QPushButton("Normalize Window")
+            self.inspect_geometry_button = QPushButton("Inspect Geometry")
+            self.focus_game_button = QPushButton("Focus Game Window")
+            self.benchmark_1920_button = QPushButton("Benchmark OCR 1920")
+            self.benchmark_1600_button = QPushButton("Benchmark OCR 1600 conf050")
+            button_layout.addWidget(self.normalize_window_button, 0, 0)
+            button_layout.addWidget(self.inspect_geometry_button, 0, 1)
+            button_layout.addWidget(self.focus_game_button, 1, 0, 1, 2)
+            button_layout.addWidget(self.benchmark_1920_button, 2, 0)
+            button_layout.addWidget(self.benchmark_1600_button, 2, 1)
+            layout.addWidget(actions)
+            self.allow_unvalidated_diagnostic_checkbox = QCheckBox(
+                "Allow unvalidated profile for monitor-test diagnostics only"
+            )
+            layout.addWidget(self.allow_unvalidated_diagnostic_checkbox)
+            self.run_diagnostic_monitor_button = QPushButton("Run Monitor-Test")
+            layout.addWidget(self.run_diagnostic_monitor_button)
+            profile_group = QGroupBox("Latest Geometry / Profile")
+            profile_form = QFormLayout(profile_group)
+            self.profile_display_values: dict[str, QLabel] = {}
+            for key, label in (
+                ("physical_client", "Measured physical client"),
+                ("canonical_client", "Canonical profile"),
+                ("measured_delta", "Delta"),
+                ("tolerance", "Allowed tolerance"),
+                ("profile_id", "Profile ID"),
+                ("fixed_profile", "Fixed profile"),
+                ("digit_template_dir", "Digit-template directory"),
+                ("status", "Status"),
+                ("threshold", "OCR threshold"),
+                ("last_inspect", "Last inspect"),
+                ("match", "Geometry match"),
+            ):
+                value = QLabel("-")
+                value.setWordWrap(True)
+                self.profile_display_values[key] = value
+                profile_form.addRow(label, value)
+            layout.addWidget(profile_group)
+            benchmark_group = QGroupBox("Latest Benchmark")
+            benchmark_form = QFormLayout(benchmark_group)
+            self.benchmark_result_value = QLabel("Not run")
+            self.benchmark_result_value.setWordWrap(True)
+            benchmark_form.addRow("Result", self.benchmark_result_value)
+            layout.addWidget(benchmark_group)
+            self.open_diagnostics_button = QPushButton("Open Diagnostics Folder")
+            self.diagnostics_open_logs_button = QPushButton("Open Logs Folder")
+            folders = QGridLayout()
+            folders.addWidget(self.diagnostics_open_logs_button, 0, 0)
+            folders.addWidget(self.open_diagnostics_button, 0, 1)
+
+            layout.addLayout(folders)
+            layout.addStretch(1)
+            self.diagnostics_tab = self._scrollable_tab(self.diagnostics_section)
+            self.tabs.addTab(self.diagnostics_tab, "Diagnostics")
+
         def _build_calibration_tab(self) -> None:
             self.calibration_section = QWidget()
             calibration_layout = QVBoxLayout(self.calibration_section)
             calibration_layout.setContentsMargins(10, 10, 10, 10)
             calibration_layout.setSpacing(10)
             calibration_layout.addWidget(self.calibration_panel)
+            self.calibration_panel.mode_label.hide()
 
             self.calibration_tab = self._scrollable_tab(self.calibration_section)
             self.tabs.addTab(self.calibration_tab, "Calibration")
@@ -201,11 +522,85 @@ if PYSIDE_AVAILABLE:
             logs_layout.setContentsMargins(10, 10, 10, 10)
             logs_layout.setSpacing(10)
             logs_layout.addWidget(self.log_panel)
+            self.log_panel.hide()
+            logs_layout.addWidget(self.live_log_panel)
 
             self.logs_tab = self._scrollable_tab(self.logs_section)
             self.tabs.addTab(self.logs_tab, "Logs")
 
+        def _build_settings_tab(self) -> None:
+            self.settings_section = QWidget()
+            layout = QVBoxLayout(self.settings_section)
+            layout.setContentsMargins(10, 10, 10, 10)
+            general_group = QGroupBox("Interface and live-run preparation")
+            general_form = QFormLayout(general_group)
+            self.language_combo = QComboBox()
+            self.language_combo.addItem("Tiếng Việt", "vi")
+            self.language_combo.addItem("English", "en")
+            language_index = self.language_combo.findData(self.live_config.language)
+            self.language_combo.setCurrentIndex(max(0, language_index))
+            general_form.addRow("Language", self.language_combo)
+            self.theme_combo = QComboBox()
+            self.theme_combo.addItem("System", "system")
+            self.theme_combo.addItem("Dark", "dark")
+            self.theme_combo.addItem("Light", "light")
+            theme_index = self.theme_combo.findData(self.live_config.theme)
+            self.theme_combo.setCurrentIndex(max(0, theme_index))
+            general_form.addRow("Appearance", self.theme_combo)
+            self.settings_admin_status_badge = QLabel()
+            general_form.addRow("Administrator", self.settings_admin_status_badge)
+            self.restart_admin_button = QPushButton("Restart as Administrator")
+            general_form.addRow(self.restart_admin_button)
+            self.settings_live_visibility_hint = QLabel(
+                "Live-run visibility controls are in the Run tab."
+            )
+            self.settings_live_visibility_hint.setWordWrap(True)
+            general_form.addRow("Live-run UI visibility", self.settings_live_visibility_hint)
+            self.compact_side_panel_button = QPushButton("Compact side panel")
+            general_form.addRow(self.compact_side_panel_button)
+            self.global_hotkey_checkbox = QCheckBox("Enable global emergency hotkey")
+            self.global_hotkey_checkbox.setChecked(self.live_config.enable_global_emergency_hotkey)
+            self.hotkey_value_label = QLabel("")
+            self.hotkey_value_label.setWordWrap(True)
+            self.change_hotkey_button = QPushButton("Change hotkey")
+            general_form.addRow(self.global_hotkey_checkbox)
+            general_form.addRow("Emergency Stop hotkey", self.hotkey_value_label)
+            general_form.addRow(self.change_hotkey_button)
+            layout.addWidget(general_group)
+            paths_group = QGroupBox("Paths")
+            form = QFormLayout(paths_group)
+            self.registry_path_input = QLineEdit(self.live_config.profile_registry)
+            self.log_directory_input = QLineEdit(self.live_config.log_directory)
+            self.diagnostics_directory_input = QLineEdit(self.live_config.diagnostics_directory)
+            form.addRow("Profile registry", self.registry_path_input)
+            form.addRow("Log directory", self.log_directory_input)
+            form.addRow("Diagnostics directory", self.diagnostics_directory_input)
+            layout.addWidget(paths_group)
+            self.settings_note = QLabel(
+                "Arming phrases and submit tokens are never saved. Settings contain timing, paths, "
+                "favorite row, and reset-window defaults only."
+            )
+            self.settings_note.setWordWrap(True)
+            layout.addWidget(self.settings_note)
+            buttons = QHBoxLayout()
+            self.save_settings_button = QPushButton("Save Settings")
+            self.load_settings_button = QPushButton("Reload Settings")
+            buttons.addWidget(self.save_settings_button)
+            buttons.addWidget(self.load_settings_button)
+            layout.addLayout(buttons)
+            self.settings_status_label = QLabel("")
+            layout.addWidget(self.settings_status_label)
+            self.plan_preview_section = QWidget()
+            hidden_plan_layout = QVBoxLayout(self.plan_preview_section)
+            hidden_plan_layout.addWidget(self.plan_preview_panel)
+            self.plan_preview_section.hide()
+            layout.addWidget(self.plan_preview_section)
+            layout.addStretch(1)
+            self.settings_tab = self._scrollable_tab(self.settings_section)
+            self.tabs.addTab(self.settings_tab, "Settings")
+
         def _scrollable_tab(self, content: QWidget) -> QScrollArea:
+
             scroll_area = QScrollArea()
             scroll_area.setWidgetResizable(True)
             scroll_area.setWidget(content)
@@ -219,6 +614,1495 @@ if PYSIDE_AVAILABLE:
             self.emergency_stop_button.clicked.connect(self._on_emergency_stop_mock)
             self.reset_button.clicked.connect(self._on_reset_mock)
             self.plan_preview_button.clicked.connect(self._on_preview_plan)
+            self.live_control_panel.monitor_button.clicked.connect(self._on_run_monitor)
+            self.live_control_panel.execute_button.clicked.connect(self._on_execute_buy)
+            self.live_control_panel.stop_live_button.clicked.connect(self._on_stop_live)
+            self.live_control_panel.emergency_stop_live_button.clicked.connect(
+                self._on_emergency_stop_live
+            )
+            self.run_diagnostic_monitor_button.clicked.connect(self._on_run_monitor)
+            self.normalize_window_button.clicked.connect(self._on_normalize_window)
+            self.inspect_geometry_button.clicked.connect(self._on_inspect_geometry)
+            self.run_normalize_button.clicked.connect(self.normalize_window_button.click)
+            self.run_inspect_button.clicked.connect(self.inspect_geometry_button.click)
+            self.focus_game_button.clicked.connect(self._on_focus_game)
+            self.run_focus_game_button.clicked.connect(self._on_focus_game)
+            self.compact_side_panel_button.clicked.connect(self._on_compact_side_panel)
+            self.change_hotkey_button.clicked.connect(self._on_change_hotkey)
+            self.global_hotkey_checkbox.toggled.connect(
+                lambda _checked: self._configure_emergency_hotkey(show_warning=True)
+            )
+            self.benchmark_1920_button.clicked.connect(lambda: self._run_benchmark("1920x1080"))
+            self.benchmark_1600_button.clicked.connect(lambda: self._run_benchmark("1600x900"))
+            self.calibration_panel.capture_favorite_button.clicked.connect(
+                lambda: self._run_capture("favorite")
+            )
+            self.calibration_panel.capture_buy_button.clicked.connect(lambda: self._run_capture("buy"))
+            self.calibration_panel.open_capture_folder_button.clicked.connect(
+                lambda: self._open_path(self.latest_capture_dir)
+            )
+            self.open_diagnostics_button.clicked.connect(
+                lambda: self._open_path(self.project_root / self.live_config.diagnostics_directory)
+            )
+            self.diagnostics_open_logs_button.clicked.connect(
+                lambda: self._open_path(self.project_root / self.live_config.log_directory)
+            )
+            self.run_open_logs_button.clicked.connect(
+                lambda: self._open_path(self.project_root / self.live_config.log_directory)
+            )
+            self.run_open_diagnostics_button.clicked.connect(
+                lambda: self._open_path(self.project_root / self.live_config.diagnostics_directory)
+            )
+            self.run_copy_command_button.clicked.connect(self.live_log_panel.copy_command)
+            self.run_show_full_command_button.clicked.connect(
+                lambda: self.command_preview_section.set_expanded(True)
+            )
+            self.live_log_panel.open_logs_folder_button.clicked.connect(
+                lambda: self._open_path(self.project_root / self.live_config.log_directory)
+            )
+            self.live_log_panel.open_diagnostics_folder_button.clicked.connect(
+                lambda: self._open_path(self.project_root / self.live_config.diagnostics_directory)
+            )
+            self.live_log_panel.open_event_log_button.clicked.connect(
+                lambda: self._open_label_path(self.live_log_panel.event_log_path_value)
+            )
+            self.live_log_panel.open_latest_log_button.clicked.connect(
+                lambda: self._open_label_path(self.live_log_panel.event_log_path_value)
+            )
+            self.live_log_panel.open_price_log_button.clicked.connect(
+                lambda: self._open_label_path(self.live_log_panel.price_log_path_value)
+            )
+            self.live_log_panel.open_output_json_button.clicked.connect(
+                lambda: self._open_label_path(self.live_log_panel.output_json_path_value)
+            )
+            self.live_log_panel.save_visible_log_button.clicked.connect(self._save_visible_live_log)
+            self.save_settings_button.clicked.connect(self._save_live_settings)
+            self.load_settings_button.clicked.connect(self._reload_live_settings)
+            self.restart_admin_button.clicked.connect(self._on_restart_as_admin)
+            self.run_restart_admin_button.clicked.connect(self._on_restart_as_admin)
+            self.language_combo.currentIndexChanged.connect(self._on_language_changed)
+            self.theme_combo.currentIndexChanged.connect(self._on_theme_changed)
+            self.live_visibility_combo.currentIndexChanged.connect(self._on_visibility_mode_changed)
+            self.live_control_panel.execute_ack_checkbox.toggled.connect(
+                lambda _checked: self._mark_execute_ack_attention("")
+            )
+            self.live_control_panel.submit_fast_skip_ack_checkbox.toggled.connect(
+                lambda _checked: self._mark_execute_ack_attention("")
+            )
+            self.process_runner.stdout_received.connect(self._on_process_stdout)
+            self.process_runner.stderr_received.connect(self._on_process_stderr)
+            self.process_runner.event_received.connect(self._on_live_event)
+            self.process_runner.running_changed.connect(self._on_live_running_changed)
+            self.process_runner.process_finished.connect(self._on_live_process_finished)
+            self.process_runner.process_error.connect(self._on_live_process_error)
+            self.process_runner.arming_phrase_sent.connect(
+                self._on_arming_phrase_sent
+            )
+            self.process_runner.arming_prompt_detected.connect(
+                self._on_arming_prompt_detected
+            )
+
+            self.process_runner.emergency_stopped.connect(self._on_live_emergency_stopped)
+            self.emergency_hotkey_manager.registered.connect(self._on_emergency_hotkey_registered)
+            self.emergency_hotkey_manager.registration_failed.connect(
+                self._on_emergency_hotkey_registration_failed
+            )
+            self.emergency_hotkey_manager.triggered.connect(self._on_emergency_hotkey_triggered)
+
+        def closeEvent(self, event: Any) -> None:
+            self.emergency_hotkey_manager.unregister()
+            try:
+                self.live_config = self._collect_live_config()
+                self.settings_store.save(self.live_config)
+            except (ValueError, OSError) as exc:
+                self._append_ui_event("UI_SETTINGS_CLOSE_SAVE_FAILED", reason=str(exc))
+            super().closeEvent(event)
+
+        def resizeEvent(self, event: Any) -> None:
+            compact = self.width() < 420
+            comfortable = 420 <= self.width() < 650
+            self.setProperty("layoutMode", "compact" if compact else "comfortable" if comfortable else "dashboard")
+            if hasattr(self, "run_sections"):
+                self._reflow_run_layout(self.width())
+            super().resizeEvent(event)
+
+        def _reflow_run_layout(self, width: int) -> None:
+            if hasattr(self, "run_view"):
+                self.run_view.reflow(width)
+            self._apply_tab_labels_for_width(width)
+
+        def _apply_tab_labels_for_width(self, width: int) -> None:
+            if not hasattr(self, "tabs"):
+                return
+            language = self.live_config.language
+            if width < 460:
+                labels = (
+                    ("Chạy", "Đo", "Hiệu", "Log", "Cài")
+                    if language == "vi"
+                    else ("Run", "Diag", "Cal", "Log", "Set")
+                )
+            else:
+                labels = tuple(
+                    translate(key, language)
+                    for key in (
+                        "tab.run",
+                        "tab.diagnostics",
+                        "tab.calibration",
+                        "tab.logs",
+                        "tab.settings",
+                    )
+                )
+            for index, label in enumerate(labels):
+                if index < self.tabs.count():
+                    self.tabs.setTabText(index, label)
+
+        def _collect_live_config(self) -> LiveBuyUiConfig:
+            config = self.live_config_panel.collect_live_config(self.live_config)
+            config.language = str(self.language_combo.currentData() or "vi")
+            config.theme = str(self.theme_combo.currentData() or "system")
+            config.profile_registry = self.registry_path_input.text().strip()
+            config.log_directory = self.log_directory_input.text().strip()
+            config.diagnostics_directory = self.diagnostics_directory_input.text().strip()
+            config.live_run_ui_visibility_mode = str(
+                self.live_visibility_combo.currentData() or "ask_each_time"
+            )
+            config.remember_live_run_ui_visibility_choice = (
+                self.remember_visibility_checkbox.isChecked()
+            )
+            config.minimize_ui_before_live_run = (
+                config.live_run_ui_visibility_mode == "minimize_before_run"
+                or (
+                    config.live_run_ui_visibility_mode == "ask_each_time"
+                    and self.minimize_ui_checkbox.isChecked()
+                )
+            )
+            config.restore_ui_after_live_run = self.restore_ui_checkbox.isChecked()
+            config.focus_game_before_live_run = self.focus_game_checkbox.isChecked()
+
+            config.countdown_before_live_run = self.countdown_checkbox.isChecked()
+            config.require_admin_for_live_runs = self.require_admin_checkbox.isChecked()
+            config.emergency_stop_hotkey = self.live_config.emergency_stop_hotkey
+            config.enable_global_emergency_hotkey = self.global_hotkey_checkbox.isChecked()
+            config.compact_mode_preference = True
+            config.window_width = max(300, self.width())
+            config.window_height = max(400, self.height())
+            config.window_x = self.x()
+            config.window_y = self.y()
+            config.run_section_states = self._section_state_for_save()
+            config.advanced_sections_expanded = dict(config.run_section_states)
+            try:
+                config.countdown_seconds = int(self.countdown_seconds_input.text().strip())
+            except ValueError as exc:
+                raise ValueError("Countdown seconds must be an integer.") from exc
+            config.validate_common()
+            return config
+
+        def _on_run_monitor(self) -> None:
+            self.current_mode_badge.setText("Mode: Monitor-Test")
+            if self.profile_state.last_inspect_time == "never":
+                self.live_log_panel.append_stream(
+                    "\n[UI] Warning: Inspect Geometry has not run in this UI session.\n",
+                    "stderr",
+                )
+            try:
+                config = self._collect_live_config()
+                if not self._assert_admin_for_live("monitor", config):
+                    return
+                config.allow_submit_buy = False
+                config.confirm_submit_token = ""
+                config.trusted_max_price_click_token = ""
+                command = self.command_builder.monitor_test(
+                    config,
+                    allow_unvalidated_diagnostic=self.allow_unvalidated_diagnostic_checkbox.isChecked(),
+                )
+            except ValueError as exc:
+                self._show_live_error(str(exc))
+                return
+            self._request_armed_start(
+                command,
+                warning="Real non-submit clicks will occur. BUY submission remains blocked.",
+                kind="monitor",
+            )
+
+        def _on_execute_buy(self) -> None:
+            self.current_mode_badge.setText("Mode: Execute BUY")
+            self._append_ui_event("EXECUTE_BUTTON_CLICKED")
+            self._append_ui_event("EXECUTE_PREFLIGHT_STARTED")
+            try:
+                config = self._collect_live_config()
+            except ValueError as exc:
+                reason = (
+                    "RESET_WINDOW_INVALID"
+                    if "Reset window" in str(exc)
+                    else "COMMAND_BUILD_FAILED"
+                )
+                self._show_execute_blocked(reason, str(exc))
+                return
+            config.allow_submit_buy = True
+            config.confirm_submit_token = ""
+            config.trusted_max_price_click_token = ""
+            preflight = self._build_execute_preflight(config)
+            self._log_execute_preflight(preflight)
+            preflight_accepted = self._show_execute_preflight_dialog(preflight)
+            if not preflight.can_continue:
+                reason = preflight.primary_block_reason
+                self._show_execute_blocked(reason, localized_reason(reason, config.language))
+                return
+            if not preflight_accepted:
+                self._append_ui_event("EXECUTE_PREFLIGHT_CANCELLED")
+                self._show_live_error("Execute BUY preflight was cancelled. No process was started.")
+                return
+            self._append_ui_event("EXECUTE_PREFLIGHT_PASSED")
+            if not self._last_monitor_passed:
+                self.live_log_panel.append_stream(
+                    "\n[UI] Warning: no successful Monitor-Test is recorded in this UI session.\n",
+                    "stderr",
+                )
+            try:
+                if not self._assert_admin_for_live("execute", config):
+                    return
+                command = self.command_builder.execute_buy(config)
+            except ValueError as exc:
+                self._show_execute_blocked("COMMAND_BUILD_FAILED", str(exc))
+                return
+            self._show_command_preview(command)
+            if not self._confirm_execute_start(config):
+                self._append_ui_event("EXECUTE_CONFIRMATION_CANCELLED")
+                self._show_live_error("Execute BUY confirmation was cancelled. No process was started.")
+                return
+            self._append_ui_event("EXECUTE_CONFIRMATION_ACCEPTED")
+            self._append_ui_event("EXECUTE_ARMING_CONFIRMED_BY_UI")
+            self.execute_armed_badge.setText("Execute armed: current run only")
+            self._prepare_live_run(command, kind="execute", arming_phrase=command.arming_phrase or "")
+
+        def _request_armed_start(
+            self,
+            command: BuiltUiCommand,
+            *,
+            warning: str,
+
+            kind: str,
+        ) -> None:
+            self._show_command_preview(command)
+            title = "Live BUY safety confirmation"
+            if kind == "monitor":
+                self._append_ui_event("MONITOR_TEST_CONFIRMATION_DIALOG_SHOWN")
+                answer = QMessageBox.question(self, title, warning)
+                if answer != QMessageBox.StandardButton.Yes:
+                    self._show_live_error("Monitor-test confirmation was cancelled. No process was started.")
+                    return
+                self._append_ui_event("MONITOR_TEST_ARMING_CONFIRMED_BY_UI")
+            else:
+                self._show_user_warning(title, warning)
+            arming_phrase = command.arming_phrase or ""
+            if not arming_phrase:
+                self._show_live_error("No arming phrase is configured. No process was started.")
+                return
+            if kind == "execute":
+                self.execute_armed_badge.setText("Execute armed: current run only")
+            self._prepare_live_run(command, kind=kind, arming_phrase=arming_phrase)
+
+        def _build_execute_preflight(self, config: LiveBuyUiConfig) -> ExecutePreflightResult:
+            checks = []
+            language = config.language
+            checks.append(
+                make_preflight_check(
+                    "admin",
+                    PREFLIGHT_PASS if self.admin_enabled else PREFLIGHT_BLOCKED,
+                    "PASS" if self.admin_enabled else "ADMIN_REQUIRED_NOT_ELEVATED",
+                    language,
+                    message="OK" if self.admin_enabled else None,
+                )
+            )
+            geometry_ok = self.profile_state.last_inspect_time != "never"
+            checks.append(
+                make_preflight_check(
+                    "geometry",
+                    PREFLIGHT_PASS if geometry_ok else PREFLIGHT_BLOCKED,
+                    "PASS" if geometry_ok else "GEOMETRY_NOT_INSPECTED",
+                    language,
+                    message=self.profile_state.last_inspect_time if geometry_ok else None,
+                )
+            )
+            status = self.profile_state.status.lower()
+            if status in {"", "unknown"}:
+                profile_result = PREFLIGHT_BLOCKED
+                profile_reason = "PROFILE_STATUS_UNKNOWN"
+            elif self.profile_state.is_validated:
+                if self.profile_state.geometry_match_status == "Tolerance / Dung sai":
+                    profile_result = PREFLIGHT_WARN
+                    profile_reason = "PROFILE_MATCH_TOLERANCE"
+                else:
+                    profile_result = PREFLIGHT_PASS
+                    profile_reason = "PASS"
+            else:
+                profile_result = PREFLIGHT_BLOCKED
+                profile_reason = "PROFILE_NOT_VALIDATED"
+            checks.append(
+                make_preflight_check(
+                    "profile",
+                    profile_result,
+                    profile_reason,
+                    language,
+                    message=(
+                        self.profile_state.status
+                        if profile_result == PREFLIGHT_PASS
+                        else self.profile_state.profile_match_warning
+                        if profile_result == PREFLIGHT_WARN
+                        else None
+                    ),
+                )
+            )
+            row_ok = 1 <= config.favorite_row_index <= 14
+            checks.append(
+                make_preflight_check(
+                    "favorite_row",
+                    PREFLIGHT_PASS if row_ok else PREFLIGHT_BLOCKED,
+                    "PASS" if row_ok else "FAVORITE_ROW_INVALID",
+                    language,
+                    message=f"favorite.player_row_{config.favorite_row_index:02d}" if row_ok else None,
+                )
+            )
+            reset_ok = True
+            try:
+                config.validate_common()
+            except ValueError:
+                reset_ok = False
+            checks.append(
+                make_preflight_check(
+                    "reset_window",
+                    PREFLIGHT_PASS if reset_ok else PREFLIGHT_BLOCKED,
+                    "PASS" if reset_ok else "RESET_WINDOW_INVALID",
+                    language,
+                    message=(
+                        f"{config.reset_window_start}-{config.reset_window_end}"
+                        if reset_ok
+                        else None
+                    ),
+                )
+            )
+
+            tokens_ok = self.command_builder.static_submit_token_policy_ready()
+            checks.append(
+                make_preflight_check(
+                    "tokens",
+                    PREFLIGHT_PASS if tokens_ok else PREFLIGHT_BLOCKED,
+                    "PASS" if tokens_ok else "TOKENS_MISSING_OR_INVALID",
+                    language,
+                    message="Submit tokens: Configured" if tokens_ok else None,
+                )
+            )
+            execute_ack = self.live_control_panel.execute_ack_checkbox.isChecked()
+            checks.append(
+                make_preflight_check(
+                    "execute_ack",
+                    PREFLIGHT_PASS if execute_ack else PREFLIGHT_BLOCKED,
+                    "PASS" if execute_ack else "EXECUTE_ACK_NOT_CHECKED",
+                    language,
+                    message="OK" if execute_ack else None,
+                )
+            )
+            submit_fast_ack_required = config.submit_fast_skip_confirm_button_ready
+            submit_fast_ack = self.live_control_panel.submit_fast_skip_ack_checkbox.isChecked()
+            checks.append(
+                make_preflight_check(
+                    "submit_fast_ack",
+                    PREFLIGHT_PASS
+                    if (not submit_fast_ack_required or submit_fast_ack)
+                    else PREFLIGHT_BLOCKED,
+                    "PASS"
+                    if (not submit_fast_ack_required or submit_fast_ack)
+                    else "SUBMIT_FAST_ACK_NOT_CHECKED",
+                    language,
+                    message="OK" if submit_fast_ack or not submit_fast_ack_required else None,
+                )
+            )
+            focus_enabled = config.focus_game_before_live_run
+            checks.append(
+                make_preflight_check(
+                    "game_focus",
+                    PREFLIGHT_PASS if focus_enabled else PREFLIGHT_WARN,
+                    "PASS" if focus_enabled else "GAME_FOCUS_PREPARATION_DISABLED",
+                    language,
+                    message=(
+                        "Focus preparation enabled"
+                        if focus_enabled
+                        else "Focus preparation disabled; CLI foreground handoff still applies."
+                    ),
+                )
+            )
+            if reset_ok and not is_inside_reset_window(
+                config.reset_window_start, config.reset_window_end
+            ):
+                checks.append(
+                    make_preflight_check(
+                        "reset_window",
+                        PREFLIGHT_WARN,
+                        "CURRENT_TIME_OUTSIDE_RESET_WINDOW_WARNING",
+                        language,
+                    )
+                )
+            if self.process_runner.is_running:
+                checks.append(
+                    make_preflight_check(
+                        "admin",
+                        PREFLIGHT_BLOCKED,
+                        "PROCESS_ALREADY_RUNNING",
+                        language,
+                    )
+                )
+            return ExecutePreflightResult(tuple(checks))
+
+        def _log_execute_preflight(self, preflight: ExecutePreflightResult) -> None:
+            for check in preflight.checks:
+                self._append_ui_event("EXECUTE_PREFLIGHT_CHECK", **check.to_dict())
+
+        def _show_execute_preflight_dialog(self, preflight: ExecutePreflightResult) -> bool:
+            dialog = ExecutePreflightDialog(
+                preflight,
+                language=self.live_config.language,
+                parent=self,
+            )
+            return int(dialog.exec()) == 1
+
+        def _confirm_execute_start(self, config: LiveBuyUiConfig) -> bool:
+            self._append_ui_event("EXECUTE_CONFIRMATION_DIALOG_SHOWN")
+            message = (
+                "Thao tac nay co the dat mot lenh mua that. Chi tiep tuc neu ban da kiem tra "
+                "dung dong cau thu, gio reset, profile va monitor-test."
+                if config.language == "vi"
+                else "This can submit one real BUY order. Continue only if you verified favorite row, "
+                "reset window, profile, and monitor-test."
+            )
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Icon.Warning)
+            box.setWindowTitle(
+                "Xac nhan chay mua that" if config.language == "vi" else "Confirm Execute BUY"
+            )
+            box.setText(message)
+            run_text = (
+                "Toi hieu, chay mua that"
+
+                if config.language == "vi"
+                else "I understand, Execute BUY"
+            )
+            run_button = box.addButton(run_text, QMessageBox.ButtonRole.AcceptRole)
+            box.addButton(QMessageBox.StandardButton.Cancel)
+            box.exec()
+            return box.clickedButton() is run_button
+
+        def _assert_admin_for_live(self, kind: str, config: LiveBuyUiConfig) -> bool:
+            required = kind == "execute" or config.require_admin_for_live_runs
+            if not required or self.admin_enabled:
+                return True
+            key = "admin.execute_blocked" if kind == "execute" else "admin.monitor_blocked"
+            message = translate(key, config.language)
+            self._show_live_error(message)
+            self.live_log_panel.append_stream("\n[UI] ADMIN_REQUIRED_NOT_ELEVATED\n", "stderr")
+            return False
+
+        def _prepare_live_run(
+            self,
+            command: BuiltUiCommand,
+            *,
+            kind: str,
+            arming_phrase: str,
+        ) -> None:
+            config = self._collect_live_config()
+            visibility_mode = self._choose_live_run_visibility(config)
+            if visibility_mode is None:
+                self._show_live_error("Live run visibility selection was cancelled.")
+                return
+            should_minimize = visibility_mode == "minimize_before_run"
+            if config.countdown_before_live_run and config.countdown_seconds > 0:
+                if not self._run_live_countdown(config.countdown_seconds):
+                    self._show_live_error("Live run countdown was cancelled.")
+                    return
+            if should_minimize:
+                self.showMinimized()
+                self._restore_after_live_process = config.restore_ui_after_live_run
+            if config.focus_game_before_live_run:
+                result = self._game_focus_helper(config.title_contains)
+                self.live_log_panel.append_stream(f"\n[UI] {result.message}\n")
+                if not result.success:
+                    if should_minimize:
+                        self.showNormal()
+                        self.raise_()
+                    answer = QMessageBox.question(
+                        self,
+                        "FC Online focus warning",
+                        f"{result.message}\nContinue and rely on the CLI foreground handoff?",
+                    )
+                    if answer != QMessageBox.StandardButton.Yes:
+                        message = "Live run cancelled because FC Online could not be focused."
+                        if kind == "execute":
+                            self._show_execute_blocked("FOCUS_GAME_FAILED", message)
+                        else:
+                            self._show_live_error(message)
+                        return
+                    if should_minimize:
+                        self.showMinimized()
+            self._start_command(command, kind=kind, arming_phrase=arming_phrase)
+
+        def _choose_live_run_visibility(self, config: LiveBuyUiConfig) -> str | None:
+            mode = config.live_run_ui_visibility_mode
+            if mode == "minimize_before_run":
+                return "minimize_before_run"
+            if mode == "keep_visible":
+                return "keep_visible" if self._confirm_keep_visible_run(config) else None
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Icon.Warning)
+            box.setWindowTitle(translate("visibility.ask_title", config.language))
+            box.setText(translate("visibility.ask_message", config.language))
+            remember_checkbox = QCheckBox(translate("visibility.remember", config.language))
+            remember_checkbox.setChecked(config.remember_live_run_ui_visibility_choice)
+            box.setCheckBox(remember_checkbox)
+            minimize_button = box.addButton(
+                translate("visibility.minimize_button", config.language),
+                QMessageBox.ButtonRole.AcceptRole,
+            )
+            keep_button = box.addButton(
+                translate("visibility.keep_button", config.language),
+                QMessageBox.ButtonRole.ActionRole,
+            )
+            box.addButton(QMessageBox.StandardButton.Cancel)
+            box.exec()
+            clicked = box.clickedButton()
+            if clicked is minimize_button:
+                if remember_checkbox.isChecked():
+                    self._remember_live_visibility_choice("minimize_before_run")
+                return "minimize_before_run"
+            if clicked is keep_button:
+                if not self._confirm_keep_visible_run(config):
+                    return None
+                if remember_checkbox.isChecked():
+                    self._remember_live_visibility_choice("keep_visible")
+                return "keep_visible"
+            return None
+
+        def _confirm_keep_visible_run(self, config: LiveBuyUiConfig) -> bool:
+            answer = QMessageBox.question(
+                self,
+
+                translate("visibility.keep", config.language),
+                translate("visibility.keep_warning", config.language),
+            )
+            return answer == QMessageBox.StandardButton.Yes
+
+        def _remember_live_visibility_choice(self, mode: str) -> None:
+            index = self.live_visibility_combo.findData(mode)
+            if index >= 0:
+                self.live_visibility_combo.setCurrentIndex(index)
+            self.remember_visibility_checkbox.setChecked(True)
+            self.live_config.live_run_ui_visibility_mode = mode
+            self.live_config.remember_live_run_ui_visibility_choice = True
+            try:
+                self.settings_store.save(self._collect_live_config())
+            except ValueError as exc:
+                self._show_live_error(str(exc))
+
+        def _run_live_countdown(self, seconds: int) -> bool:
+            dialog = QProgressDialog("Preparing live run...", "Cancel", 0, seconds, self)
+            dialog.setWindowTitle("Live BUY countdown")
+            dialog.setAutoClose(False)
+            dialog.setValue(0)
+            loop = QEventLoop()
+            timer = QTimer(self)
+            elapsed = 0
+
+            def tick() -> None:
+                nonlocal elapsed
+                elapsed += 1
+                dialog.setLabelText(f"Starting in {max(0, seconds - elapsed)} seconds...")
+                dialog.setValue(elapsed)
+                if elapsed >= seconds:
+                    loop.quit()
+
+            timer.timeout.connect(tick)
+            dialog.canceled.connect(loop.quit)
+            timer.start(1000)
+            loop.exec()
+            timer.stop()
+            cancelled = dialog.wasCanceled()
+            dialog.close()
+            return not cancelled and elapsed >= seconds
+
+        def _on_focus_game(self) -> None:
+            if not self.admin_enabled:
+                self.live_log_panel.append_stream(
+                    "\n[UI] Focus requested without Administrator privileges; Windows may reject it.\n",
+                    "stderr",
+                )
+            result = self._game_focus_helper(self.live_config_panel.title_input.text())
+            self.live_log_panel.append_stream(f"\n[UI] {result.message}\n")
+            if not result.success:
+                QMessageBox.warning(self, "Focus Game Window", result.message)
+
+        def _on_restart_as_admin(self) -> None:
+            try:
+                self._save_live_settings()
+            except Exception as exc:  # pragma: no cover - defensive UI boundary.
+                self._show_live_error(str(exc))
+                return
+            script_path = self.project_root / "scripts/run_ui.py"
+            args = ["--language", self.live_config.language]
+            if self._admin_relauncher(script_path, build_safe_relaunch_args(args), self.project_root):
+                self.close()
+                return
+            QMessageBox.warning(
+                self,
+                "Administrator",
+                translate("admin.restart_failed", self.live_config.language),
+            )
+
+        def _on_language_changed(self, _index: int) -> None:
+            self.apply_language(str(self.language_combo.currentData() or "vi"))
+
+        def _on_theme_changed(self, _index: int) -> None:
+            self.live_config.theme = str(self.theme_combo.currentData() or "system")
+            self._apply_theme(self.live_config.theme)
+
+        def _on_visibility_mode_changed(self, _index: int) -> None:
+            self.live_config.live_run_ui_visibility_mode = str(
+                self.live_visibility_combo.currentData() or "ask_each_time"
+            )
+            self.minimize_ui_checkbox.setChecked(
+                self.live_config.live_run_ui_visibility_mode == "minimize_before_run"
+            )
+            if hasattr(self, "live_visibility_section"):
+                self.live_visibility_section.set_summary(self.live_visibility_combo.currentText())
+            self.keep_visible_warning_label.setVisible(
+                self.live_config.live_run_ui_visibility_mode == "keep_visible"
+            )
+            self._render_safety_chips()
+
+        def _apply_theme(self, theme: str) -> None:
+            self.setStyleSheet(build_app_stylesheet(theme))
+
+        def apply_language(self, language: str) -> None:
+            self.live_config.language = language if language in {"vi", "en"} else "en"
+            language_index = self.language_combo.findData(self.live_config.language)
+            if language_index >= 0 and self.language_combo.currentIndex() != language_index:
+                self.language_combo.blockSignals(True)
+
+                self.language_combo.setCurrentIndex(language_index)
+                self.language_combo.blockSignals(False)
+            tr = lambda key: translate(key, self.live_config.language)
+            for index, key in enumerate(
+                ("tab.run", "tab.diagnostics", "tab.calibration", "tab.logs", "tab.settings")
+            ):
+                self.tabs.setTabText(index, tr(key))
+            for button, key in (
+                (self.run_normalize_button, "button.normalize_compact"),
+                (self.normalize_window_button, "button.normalize"),
+                (self.run_inspect_button, "button.inspect_compact"),
+                (self.inspect_geometry_button, "button.inspect"),
+                (self.run_focus_game_button, "button.focus_game_compact"),
+                (self.focus_game_button, "button.focus_game"),
+                (self.benchmark_1920_button, "button.benchmark_1920"),
+                (self.benchmark_1600_button, "button.benchmark_1600"),
+                (self.run_copy_command_button, "button.copy_command"),
+                (self.run_open_logs_button, "button.open_logs"),
+                (self.run_open_diagnostics_button, "button.open_diagnostics"),
+                (self.diagnostics_open_logs_button, "button.open_logs"),
+                (self.open_diagnostics_button, "button.open_diagnostics"),
+                (self.restart_admin_button, "button.restart_admin"),
+                (self.run_restart_admin_button, "button.restart_admin"),
+                (self.compact_side_panel_button, "button.compact_side_panel"),
+                (self.change_hotkey_button, "button.change_hotkey"),
+                (self.collapse_all_button, "button.collapse_all"),
+                (self.expand_basic_button, "button.expand_basic"),
+                (self.expand_all_button, "button.expand_all"),
+                (self.run_show_full_command_button, "button.show_full_command"),
+            ):
+                button.setText(tr(key))
+            for index, key in enumerate(("visibility.ask", "visibility.minimize", "visibility.keep")):
+                self.live_visibility_combo.setItemText(index, tr(key))
+            for index, key in enumerate(("theme.system", "theme.dark", "theme.light")):
+                self.theme_combo.setItemText(index, tr(key))
+            self.remember_visibility_checkbox.setText(tr("visibility.remember"))
+            self.live_visibility_label.setText(tr("field.live_ui_compact"))
+            self.minimize_ui_checkbox.setText(tr("live.minimize_checkbox"))
+            self.restore_ui_checkbox.setText(tr("live.restore_checkbox"))
+            self.focus_game_checkbox.setText(tr("live.focus_checkbox"))
+            self.countdown_checkbox.setText(tr("live.countdown_checkbox"))
+            self.require_admin_checkbox.setText(tr("live.require_admin_checkbox"))
+            self.countdown_seconds_label.setText(tr("live.countdown_seconds"))
+            self.keep_visible_warning_label.setText(tr("visibility.keep_warning"))
+            self.settings_live_visibility_hint.setText(tr("settings.live_visibility_hint"))
+            self.global_hotkey_checkbox.setText(tr("hotkey.enabled"))
+            self.live_config_panel.retranslate_ui(tr)
+            self.live_control_panel.retranslate_ui(tr)
+            self.live_status_panel.retranslate_ui(tr)
+            self.run_diagnostic_monitor_button.setText(tr("button.monitor"))
+            self.calibration_panel.capture_favorite_button.setText(
+                "Chụp trang yêu thích" if self.live_config.language == "vi" else "Capture Favorite Page"
+            )
+            self.calibration_panel.capture_buy_button.setText(
+                "Chụp cửa sổ BUY" if self.live_config.language == "vi" else "Capture BUY Modal"
+            )
+            self.run_view.retranslate(self.live_config.language)
+            self.live_visibility_section.set_summary(self.live_visibility_combo.currentText())
+            step_texts = (
+                (
+                    "1. Chuẩn hóa cửa sổ game",
+                    "2. Kiểm tra profile",
+                    "3. Nhập dòng cầu thủ và giờ reset",
+                    "4. Chạy thử không submit",
+                    "5. Chạy mua thật",
+                )
+                if self.live_config.language == "vi"
+                else (
+                    "1. Normalize game window",
+                    "2. Inspect profile",
+                    "3. Set row and reset window",
+                    "4. Monitor-Test without submit",
+                    "5. Execute BUY",
+                )
+            )
+            for label, text in zip(self.live_buy_step_labels, step_texts):
+                label.setText(text)
+            admin_text = tr("admin.enabled" if self.admin_enabled else "admin.disabled")
+            self.admin_status_badge.setText(admin_text)
+            self.settings_admin_status_badge.setText(admin_text)
+            self.admin_banner.setText("" if self.admin_enabled else tr("admin.warning"))
+            self.admin_banner.setVisible(not self.admin_enabled)
+            self.run_restart_admin_button.setVisible(not self.admin_enabled)
+            self.restart_admin_button.setVisible(not self.admin_enabled)
+            self.live_control_panel.set_admin_status(
+                self.admin_enabled or not self.live_config.require_admin_for_live_runs
+
+            )
+            self._apply_tab_labels_for_width(self.width())
+            self._render_hotkey_state()
+            self._render_safety_chips()
+
+        def _start_non_armed_command(self, command: BuiltUiCommand, *, kind: str) -> None:
+            self._show_command_preview(command)
+            self._start_command(command, kind=kind, arming_phrase=None)
+
+        def _on_normalize_window(self) -> None:
+            if not self.admin_enabled:
+                self.live_log_panel.append_stream(
+                    "\n[UI] Warning: Normalize Window is running without Administrator privileges.\n",
+                    "stderr",
+                )
+            try:
+                command = self.command_builder.normalize_window(self._collect_live_config())
+            except ValueError as exc:
+                self._show_live_error(str(exc))
+                return
+            self._start_non_armed_command(command, kind="normalize")
+
+        def _on_inspect_geometry(self) -> None:
+            if not self.admin_enabled:
+                self.live_log_panel.append_stream(
+                    "\n[UI] Warning: Inspect Geometry is running without Administrator privileges.\n",
+                    "stderr",
+                )
+            try:
+                command = self.command_builder.inspect_geometry(self._collect_live_config())
+            except ValueError as exc:
+                self._show_live_error(str(exc))
+                return
+            self._start_non_armed_command(command, kind="inspect")
+
+        def _start_command(
+            self,
+            command: BuiltUiCommand,
+            *,
+            kind: str,
+            arming_phrase: str | None,
+        ) -> None:
+            self.current_live_command = command
+            self.current_process_kind = kind
+            if kind == "inspect":
+                self._inspect_output_chunks = []
+            try:
+                self.process_runner.start(
+                    command.as_list(),
+                    arming_phrase=arming_phrase,
+                    admin_required=(
+                        kind == "execute"
+                        or (kind == "monitor" and self.live_config.require_admin_for_live_runs)
+                    ),
+                    admin_elevated=self.admin_enabled,
+                )
+            except (RuntimeError, ValueError) as exc:
+                self.current_live_command = None
+                self.current_process_kind = ""
+                self._show_live_error(str(exc))
+                if self._restore_after_live_process:
+                    self.showNormal()
+                    self.raise_()
+                    self.activateWindow()
+                    self._restore_after_live_process = False
+                return
+            if kind == "execute":
+                self._append_ui_event("EXECUTE_PROCESS_STARTED")
+            self.live_log_panel.set_run_paths(command.run_paths)
+            self.tabs.setCurrentWidget(self.run_tab if kind in {"monitor", "execute"} else self.logs_tab)
+
+        def _show_command_preview(self, command: BuiltUiCommand) -> None:
+            preview = command.preview()
+            self.run_command_preview.setPlainText(preview)
+            if "NON-SUBMIT" in command.safety_label:
+                safety_text = translate("monitor.safety", self.live_config.language)
+            elif "SINGLE BUY" in command.safety_label:
+                safety_text = translate("execute.safety", self.live_config.language)
+            else:
+                safety_text = command.safety_label
+            self.run_safety_label.setText(safety_text)
+            paths = command.run_paths
+            summary = (
+                f"{command.description} | {safety_text} | admin="
+                f"{'enabled' if self.admin_enabled else 'required'} | profile=auto | "
+                f"row={self.live_config_panel.favorite_row_input.value()} | reset="
+                f"{self.live_config_panel.reset_start_time.time().toString('HH:mm:ss')}-"
+                f"{self.live_config_panel.reset_end_time.time().toString('HH:mm:ss')} | "
+                f"event_log={paths.event_log if paths else '-'} | "
+                f"price_log={paths.price_read_log if paths else '-'}"
+            )
+            self.command_summary_label.setText(summary)
+            self.command_summary_label.setToolTip(summary)
+            self.live_log_panel.set_command(preview)
+            self.live_log_panel.set_run_paths(command.run_paths)
+            if command.run_paths is not None:
+                self.run_event_log_path.setText(command.run_paths.event_log.name)
+                self.run_event_log_path.setToolTip(str(command.run_paths.event_log))
+                self.run_price_log_path.setText(command.run_paths.price_read_log.name)
+                self.run_price_log_path.setToolTip(str(command.run_paths.price_read_log))
+                output_json = command.run_paths.output_json
+                self.run_result_json_path.setText(output_json.name if output_json else "-")
+                self.run_result_json_path.setToolTip(str(output_json) if output_json else "")
+            self.command_preview_section.set_summary(command.description)
+
+        def _run_benchmark(self, geometry: str) -> None:
+            command = self.command_builder.benchmark_ocr(geometry)
+            self._start_non_armed_command(command, kind=f"benchmark:{geometry}")
+
+        def _run_capture(self, page: str) -> None:
+
+            try:
+                config = self._collect_live_config()
+                command = self.command_builder.capture_regions(
+                    config,
+                    fixed_profile_path=self.profile_state.fixed_profile_path,
+                    page=page,
+                )
+            except ValueError as exc:
+                self._show_live_error(str(exc))
+                return
+            output_index = command.arguments.index("--output-dir") + 1
+            self.latest_capture_dir = self.project_root / command.arguments[output_index]
+            self._start_non_armed_command(command, kind=f"capture:{page}")
+
+        def _on_stop_live(self) -> None:
+            self.live_status_panel.safety_state_value.setText("STOP_REQUESTED")
+            self.live_log_panel.append_stream(
+                "\n[UI] Stop requested. An already-clicked game action cannot be recalled.\n",
+                "stderr",
+            )
+            self.process_runner.stop()
+
+        def _on_emergency_stop_live(self) -> None:
+            self._request_emergency_stop(source="button")
+
+        def _on_live_running_changed(self, running: bool) -> None:
+            self.live_control_panel.set_live_running(running)
+            self.live_config_panel.set_live_editing_enabled(not running)
+            for button in (
+                self.normalize_window_button,
+                self.inspect_geometry_button,
+                self.focus_game_button,
+                self.run_normalize_button,
+                self.run_inspect_button,
+                self.run_focus_game_button,
+                self.benchmark_1920_button,
+                self.benchmark_1600_button,
+                self.run_diagnostic_monitor_button,
+                self.calibration_panel.capture_favorite_button,
+                self.calibration_panel.capture_buy_button,
+            ):
+                button.setEnabled(not running)
+            if running:
+                self.live_status_panel.set_process_running()
+            self._render_safety_chips()
+
+        def _on_process_stdout(self, text: str) -> None:
+            if self.current_process_kind == "inspect":
+                self._inspect_output_chunks.append(text)
+            self.live_log_panel.append_stream(text, "stdout")
+
+        def _on_process_stderr(self, text: str) -> None:
+            if self.current_process_kind == "inspect":
+                self._inspect_output_chunks.append(text)
+            self.live_log_panel.append_stream(text, "stderr")
+
+        def _on_live_event(self, event: ParsedLiveBuyEvent) -> None:
+            self.live_log_panel.append_event(event)
+            self.live_status_panel.apply_event(event)
+            if event.event_name == "GEOMETRY_INSPECT_CLIENT_SIZE":
+                physical = event.metadata.get("physical")
+                if physical:
+                    self.profile_state.physical_client = str(physical)
+            if event.event_name == "PROFILE_AUTO_MATCH_EXACT":
+                self.profile_state.geometry_match_status = "exact match"
+                measured = event.metadata.get("measured")
+                canonical = event.metadata.get("canonical")
+                if measured:
+                    self.profile_state.physical_client = str(measured)
+                if canonical:
+                    self.profile_state.canonical_physical_client = str(canonical)
+                self.profile_state.measured_delta = "0 x 0 px"
+                tolerance = event.metadata.get("tolerance_px")
+                if tolerance is not None:
+                    self.profile_state.profile_match_tolerance_px = f"{tolerance} px"
+                self.profile_state.profile_match_warning = ""
+                self.profile_state.last_inspect_time = datetime.now().astimezone().isoformat()
+            if event.event_name == "PROFILE_AUTO_MATCH_TOLERANCE":
+                self.profile_state.geometry_match_status = "Tolerance / Dung sai"
+                measured = event.metadata.get("measured")
+                canonical = event.metadata.get("canonical")
+                delta_width = event.metadata.get("delta_width")
+                delta_height = event.metadata.get("delta_height")
+                tolerance = event.metadata.get("tolerance_px")
+                warning = event.metadata.get("profile_match_warning") or (
+                    "Selected canonical profile by size tolerance. Coordinates remain canonical; "
+                    "no runtime scaling is applied."
+                )
+                if measured:
+                    self.profile_state.physical_client = str(measured)
+                if canonical:
+                    self.profile_state.canonical_physical_client = str(canonical)
+                if delta_width is not None and delta_height is not None:
+                    self.profile_state.measured_delta = f"{int(delta_width):+d} x {int(delta_height):+d} px"
+                if tolerance is not None:
+                    self.profile_state.profile_match_tolerance_px = f"{tolerance} px"
+                self.profile_state.profile_match_warning = str(warning)
+                self.profile_state.last_inspect_time = datetime.now().astimezone().isoformat()
+            if event.event_name in {
+                "GEOMETRY_PROFILE_MATCH_FOUND",
+
+                "PROFILE_AUTO_DETECTED",
+                "PROFILE_GEOMETRY_APPROVED",
+            }:
+                profile_id = event.metadata.get("profile_id")
+                status = event.metadata.get("status")
+                fixed_profile = event.metadata.get("fixed_profile")
+                if profile_id:
+                    self.profile_state.profile_id = str(profile_id)
+                if status:
+                    self.profile_state.status = str(status)
+                if fixed_profile:
+                    self.profile_state.fixed_profile_path = str(fixed_profile)
+                if self.profile_state.geometry_match_status not in {"Tolerance / Dung sai"}:
+                    self.profile_state.geometry_match_status = "exact match"
+                self.profile_state.last_inspect_time = datetime.now().astimezone().isoformat()
+                self._enrich_profile_from_registry()
+            if event.event_name == "PROFILE_AUTO_STATUS" and event.metadata.get("status"):
+                self.profile_state.status = str(event.metadata["status"])
+            if event.event_name == "DIGIT_TEMPLATE_CONFIDENCE_THRESHOLD_SELECTED":
+                threshold = event.metadata.get("threshold")
+                if threshold is not None:
+                    self.profile_state.ocr_threshold = str(threshold)
+            self._render_profile_state()
+
+        def _update_profile_state_from_inspect_payload(self, payload: dict[str, Any]) -> bool:
+            if not inspect_payload_is_matched(payload):
+                return False
+            selected = payload.get("selected_profile")
+            if not isinstance(selected, dict):
+                return False
+            profile_id = selected.get("profile_id")
+            status = selected.get("status")
+            if not profile_id or not status:
+                return False
+            measured_width = payload.get("measured_physical_client_width") or payload.get("physical_client_width")
+            measured_height = payload.get("measured_physical_client_height") or payload.get("physical_client_height")
+            canonical_width = payload.get("canonical_physical_client_width") or selected.get("physical_client_width")
+            canonical_height = payload.get("canonical_physical_client_height") or selected.get("physical_client_height")
+            delta_width = payload.get("measured_delta_width")
+            delta_height = payload.get("measured_delta_height")
+            match_mode = str(payload.get("profile_match_mode") or "exact").lower()
+            tolerance = payload.get("profile_match_tolerance_px")
+            warning = str(
+                payload.get("profile_match_warning")
+                or (
+                    "Selected canonical profile by size tolerance. Coordinates remain canonical; "
+                    "no runtime scaling is applied."
+                )
+                if match_mode == "tolerance"
+                else ""
+            )
+
+            self.profile_state.profile_id = str(profile_id)
+            self.profile_state.status = str(status)
+            fixed_profile = selected.get("fixed_profile")
+            if fixed_profile:
+                self.profile_state.fixed_profile_path = str(fixed_profile)
+            digit_template_dir = selected.get("digit_template_dir")
+            if digit_template_dir:
+                self.profile_state.digit_template_dir = str(digit_template_dir)
+            if measured_width is not None and measured_height is not None:
+                self.profile_state.physical_client = f"{measured_width}x{measured_height}"
+            if canonical_width is not None and canonical_height is not None:
+                self.profile_state.canonical_physical_client = f"{canonical_width}x{canonical_height}"
+            if delta_width is not None and delta_height is not None:
+                self.profile_state.measured_delta = f"{int(delta_width):+d} x {int(delta_height):+d} px"
+            elif match_mode == "exact":
+                self.profile_state.measured_delta = "0 x 0 px"
+            if tolerance is not None:
+                self.profile_state.profile_match_tolerance_px = f"{tolerance} px"
+            self.profile_state.profile_match_warning = warning
+            self.profile_state.geometry_match_status = "Tolerance / Dung sai" if match_mode == "tolerance" else "exact match"
+            self.profile_state.last_inspect_time = datetime.now().astimezone().isoformat()
+            confidence = selected.get("digit_template_min_confidence")
+            if isinstance(confidence, dict) and confidence.get("buy.max_price") is not None:
+                self.profile_state.ocr_threshold = str(confidence["buy.max_price"])
+            self._enrich_profile_from_registry()
+            self._render_profile_state()
+            return True
+
+        def _profile_state_has_matched_inspection(self) -> bool:
+            return (
+                self.profile_state.last_inspect_time != "never"
+                and self.profile_state.profile_id not in {"", "unknown"}
+                and self.profile_state.status not in {"", "unknown"}
+                and self.profile_state.geometry_match_status in {"exact match", "Tolerance / Dung sai"}
+            )
+
+        def _record_geometry_state_updated(self) -> None:
+            self.geometry_inspected_badge.setText("Geometry inspected: pass")
+            self.live_status_panel.last_error_value.setText("-")
+            self._append_ui_event(
+                "UI_GEOMETRY_STATE_UPDATED",
+                profile_id=self.profile_state.profile_id,
+                status=self.profile_state.status,
+                profile_match_mode=self.profile_state.geometry_match_status,
+                measured_size=self.profile_state.physical_client,
+                canonical_size=self.profile_state.canonical_physical_client,
+                delta=self.profile_state.measured_delta,
+                tolerance=self.profile_state.profile_match_tolerance_px,
+
+            )
+
+        def _finalize_inspect_geometry_state(self, exit_code: int) -> bool:
+            text = "".join(self._inspect_output_chunks)
+            payload = extract_last_json_object(text)
+            if exit_code == 0 and self._update_profile_state_from_inspect_payload(payload or {}):
+                self._record_geometry_state_updated()
+                return True
+            if exit_code == 0 and payload is None and self._profile_state_has_matched_inspection():
+                self._record_geometry_state_updated()
+                return True
+            self.profile_state = UiProfileState()
+            self._render_profile_state()
+            self.geometry_inspected_badge.setText("Geometry inspected: fail")
+            self._append_ui_event(
+                "UI_GEOMETRY_STATE_NOT_UPDATED",
+                exit_code=exit_code,
+                parsed_status=payload.get("status") if isinstance(payload, dict) else None,
+                reason="inspect process did not exit cleanly with a matched profile JSON result",
+            )
+            return False
+
+        def _on_live_process_finished(self, exit_code: int) -> None:
+            self.live_log_panel.append_stream(f"\n[UI] Process exited with code {exit_code}.\n")
+            if self.current_process_kind.startswith("benchmark:"):
+                self._render_benchmark_result(self.current_process_kind.split(":", 1)[1])
+                self.ocr_benchmark_badge.setText(
+                    f"OCR benchmark: {'pass' if exit_code == 0 else 'fail'}"
+                )
+            elif self.current_process_kind == "normalize":
+                self.window_normalized_badge.setText(
+                    f"Window normalized: {'pass' if exit_code == 0 else 'fail'}"
+                )
+            elif self.current_process_kind == "inspect":
+                self._finalize_inspect_geometry_state(exit_code)
+            elif self.current_process_kind == "monitor":
+                self._last_monitor_passed = exit_code == 0
+                self.monitor_result_badge.setText(
+                    f"Monitor-test last result: {'pass' if exit_code == 0 else 'fail'}"
+                )
+            if exit_code != 0 and self.live_status_panel.last_error_value.text() == "-":
+                self.live_status_panel.last_error_value.setText(f"Process exited with code {exit_code}")
+            self.live_control_panel.clear_ephemeral_secrets()
+            self.execute_armed_badge.setText("Execute armed: no")
+            if self._restore_after_live_process:
+                self.showNormal()
+                self.raise_()
+                self.activateWindow()
+                self._restore_after_live_process = False
+            self.current_process_kind = ""
+
+        def _on_live_process_error(self, message: str) -> None:
+            self.live_log_panel.append_stream(f"\n[UI] {message}\n", "stderr")
+            self.live_status_panel.last_error_value.setText(message)
+            if self._restore_after_live_process and not self.process_runner.is_running:
+                self.showNormal()
+                self.raise_()
+                self.activateWindow()
+                self._restore_after_live_process = False
+
+        def _on_live_emergency_stopped(self) -> None:
+            self.live_status_panel.set_emergency_stopped()
+            self.live_log_panel.append_stream("\n[UI] EMERGENCY STOPPED.\n", "stderr")
+
+        def _request_emergency_stop(self, *, source: str) -> None:
+            self._append_ui_event("EMERGENCY_STOP_REQUESTED", source=source)
+            if not self.process_runner.is_running:
+                self._append_ui_event("EMERGENCY_STOP_NO_PROCESS_RUNNING", source=source)
+                self.live_status_panel.set_emergency_stopped()
+                self.live_log_panel.append_stream(
+                    f"\n[UI] {translate('hotkey.triggered', self.live_config.language)}\n",
+                    "stderr",
+                )
+                return
+            self.process_runner.emergency_stop()
+            self._append_ui_event("EMERGENCY_STOP_PROCESS_KILLED", source=source)
+
+        def _on_emergency_hotkey_triggered(self, hotkey: str) -> None:
+            self._append_ui_event("EMERGENCY_HOTKEY_TRIGGERED", hotkey=hotkey)
+            self._request_emergency_stop(source="hotkey")
+
+        def _on_emergency_hotkey_registered(self, hotkey: str) -> None:
+            self._append_ui_event("EMERGENCY_HOTKEY_REGISTERED", hotkey=hotkey)
+            self._show_hotkey_registration_warning = False
+            self._render_hotkey_state()
+
+        def _on_emergency_hotkey_registration_failed(self, hotkey: str, reason: str) -> None:
+            self._append_ui_event(
+                "EMERGENCY_HOTKEY_REGISTRATION_FAILED",
+                hotkey=hotkey,
+                reason=reason,
+            )
+            self.live_log_panel.append_stream(
+                f"\n[UI] Emergency hotkey global registration failed: {reason}\n",
+                "stderr",
+            )
+            if self._show_hotkey_registration_warning:
+                QMessageBox.warning(self, "Emergency Stop hotkey", reason)
+                self._show_hotkey_registration_warning = False
+            self._render_hotkey_state()
+
+
+        def _enrich_profile_from_registry(self) -> None:
+            try:
+                registry_path = self.project_root / self.registry_path_input.text().strip()
+                payload = json.loads(registry_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                return
+            for entry in payload.get("profiles", []):
+                if entry.get("profile_id") != self.profile_state.profile_id:
+                    continue
+                self.profile_state.status = str(entry.get("status", self.profile_state.status))
+                self.profile_state.fixed_profile_path = str(
+                    entry.get("fixed_profile", self.profile_state.fixed_profile_path)
+                )
+                self.profile_state.digit_template_dir = str(entry.get("digit_template_dir", ""))
+                width = entry.get("physical_client_width")
+                height = entry.get("physical_client_height")
+                if width and height:
+                    canonical = f"{width}x{height}"
+                    self.profile_state.canonical_physical_client = canonical
+                    if self.profile_state.geometry_match_status != "Tolerance / Dung sai":
+                        self.profile_state.physical_client = canonical
+                        self.profile_state.measured_delta = "0 x 0 px"
+                tolerance = entry.get("size_tolerance_px", payload.get("profile_size_tolerance_px"))
+                if tolerance is not None:
+                    self.profile_state.profile_match_tolerance_px = f"{tolerance} px"
+                threshold = entry.get("digit_template_min_confidence", {}).get("buy.max_price")
+                self.profile_state.ocr_threshold = str(threshold) if threshold is not None else "default"
+                break
+
+        def _render_profile_state(self) -> None:
+            profile = self.profile_state
+            values = self.profile_display_values
+            values["physical_client"].setText(profile.physical_client)
+            values["canonical_client"].setText(profile.canonical_physical_client)
+            values["measured_delta"].setText(profile.measured_delta)
+            values["tolerance"].setText(profile.profile_match_tolerance_px)
+            values["profile_id"].setText(profile.profile_id)
+            values["fixed_profile"].setText(profile.fixed_profile_path or "-")
+            values["digit_template_dir"].setText(profile.digit_template_dir or "-")
+            values["status"].setText(profile.status)
+            values["threshold"].setText(profile.ocr_threshold)
+            values["last_inspect"].setText(profile.last_inspect_time)
+            match_text = profile.geometry_match_status
+            if profile.profile_match_warning:
+                match_text = f"{match_text} - {profile.profile_match_warning}"
+            values["match"].setText(match_text)
+            self.live_status_panel.set_profile(profile)
+            self.profile_validated_badge.setText(
+                f"Profile validated: {'yes' if profile.is_validated else 'no/unknown'}"
+            )
+            self.calibration_panel.set_profile_details(
+                profile_id=profile.profile_id,
+                status=profile.status,
+                fixed_profile_path=profile.fixed_profile_path,
+                digit_template_dir=profile.digit_template_dir,
+                threshold=profile.ocr_threshold,
+            )
+            self._render_registry_entries()
+            self._render_safety_chips()
+
+        def _render_registry_entries(self) -> None:
+            try:
+                path = self.project_root / self.registry_path_input.text().strip()
+                payload = json.loads(path.read_text(encoding="utf-8"))
+                lines = []
+                for entry in payload.get("profiles", []):
+                    threshold = entry.get("digit_template_min_confidence", {}).get(
+                        "buy.max_price", "default"
+                    )
+                    tolerance = entry.get("size_tolerance_px", payload.get("profile_size_tolerance_px", "default"))
+                    lines.append(
+                        f"{entry.get('profile_id')} | "
+                        f"{entry.get('physical_client_width')}x{entry.get('physical_client_height')} | "
+                        f"{entry.get('status')} | threshold={threshold} | tolerance={tolerance}px"
+                    )
+                self.calibration_panel.set_registry_entries(lines)
+            except (OSError, json.JSONDecodeError):
+                self.calibration_panel.set_registry_entries(["Registry unavailable."])
+
+        def _render_benchmark_result(self, geometry: str) -> None:
+            suffix = "1920x1080" if geometry == "1920x1080" else "1600x900_conf050"
+            path = self.project_root / (
+                f"exports/diagnostics/digit_template_benchmark_buy_max_price_{suffix}.json"
+            )
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                self.benchmark_result_value.setText(f"Could not read benchmark JSON: {exc}")
+                return
+            text_accuracy = float(payload.get("exact_text_accuracy", 0.0))
+            base_accuracy = float(payload.get("exact_base_value_accuracy", 0.0))
+            false_accepts = int(payload.get("false_accept_count", 0))
+            no_reads = int(payload.get("no_read_count", 0))
+            passed = (
+                text_accuracy >= 0.99
+                and base_accuracy >= 0.99
+                and false_accepts == 0
+                and no_reads == 0
+            )
+
+            result = "PASS" if passed else "WARN/FAIL"
+            self.benchmark_result_value.setText(
+                f"{result} | images={payload.get('total_images')} | text={text_accuracy:.3f} | "
+                f"base={base_accuracy:.3f} | false_accepts={false_accepts} | no_reads={no_reads} | "
+                f"latency_ms={payload.get('average_latency_ms')}"
+            )
+
+        def _save_live_settings(self) -> None:
+            try:
+                self.live_config = self._collect_live_config()
+                path = self.settings_store.save(self.live_config)
+            except ValueError as exc:
+                self.settings_status_label.setText(str(exc))
+                return
+            self.settings_status_label.setText(f"Saved: {path}")
+
+        def _reload_live_settings(self) -> None:
+            try:
+                self.live_config = self.settings_store.load()
+            except ValueError as exc:
+                self.settings_status_label.setText(str(exc))
+                return
+            self.live_config_panel.apply_live_config(self.live_config)
+            self._apply_advanced_section_state(self.live_config)
+            language_index = self.language_combo.findData(self.live_config.language)
+            self.language_combo.setCurrentIndex(max(0, language_index))
+            theme_index = self.theme_combo.findData(self.live_config.theme)
+            self.theme_combo.setCurrentIndex(max(0, theme_index))
+            self._apply_theme(self.live_config.theme)
+            self.registry_path_input.setText(self.live_config.profile_registry)
+            self.log_directory_input.setText(self.live_config.log_directory)
+            self.diagnostics_directory_input.setText(self.live_config.diagnostics_directory)
+            visibility_index = self.live_visibility_combo.findData(
+                self.live_config.live_run_ui_visibility_mode
+            )
+            self.live_visibility_combo.setCurrentIndex(max(0, visibility_index))
+            self.remember_visibility_checkbox.setChecked(
+                self.live_config.remember_live_run_ui_visibility_choice
+            )
+            self.minimize_ui_checkbox.setChecked(self.live_config.minimize_ui_before_live_run)
+            self.restore_ui_checkbox.setChecked(self.live_config.restore_ui_after_live_run)
+            self.focus_game_checkbox.setChecked(self.live_config.focus_game_before_live_run)
+            self.countdown_checkbox.setChecked(self.live_config.countdown_before_live_run)
+            self.countdown_seconds_input.setText(str(self.live_config.countdown_seconds))
+            self.require_admin_checkbox.setChecked(self.live_config.require_admin_for_live_runs)
+            self.global_hotkey_checkbox.setChecked(self.live_config.enable_global_emergency_hotkey)
+            self._render_hotkey_state()
+            self._configure_emergency_hotkey(show_warning=False)
+            self.apply_language(self.live_config.language)
+            self.settings_status_label.setText("Settings reloaded.")
+
+        def _apply_advanced_section_state(self, config: LiveBuyUiConfig) -> None:
+            state = config.run_section_states
+            if state is None:
+                state = config.advanced_sections_expanded
+            if hasattr(self, "run_view"):
+                self.run_view.apply_state(state)
+
+        def _open_label_path(self, label: QLabel) -> None:
+            value = label.text().strip()
+            self._open_path(None if value in {"", "-"} else self.project_root / value)
+
+        def _open_path(self, path: Path | None) -> None:
+            if path is None:
+                self._show_live_error("No output path is available yet.")
+                return
+            target = path if path.is_absolute() else self.project_root / path
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(target)))
+
+        def _on_compact_side_panel(self) -> None:
+            self.resize(420, 860)
+            screen = self.screen()
+            if screen is not None:
+                geometry = screen.availableGeometry()
+                if geometry.width() >= 900:
+                    self.move(geometry.right() - self.width() + 1, geometry.top())
+            self._append_ui_event("UI_COMPACT_SIDE_PANEL_APPLIED", width=self.width(), height=self.height())
+
+        def _on_change_hotkey(self) -> None:
+            text, ok = QInputDialog.getText(
+                self,
+                "Emergency Stop hotkey",
+                "Hotkey:",
+                text=self.live_config.emergency_stop_hotkey,
+            )
+            if not ok:
+                return
+            try:
+                parsed = parse_hotkey(text)
+            except ValueError as exc:
+                self._show_live_error(str(exc))
+                return
+            self.live_config.emergency_stop_hotkey = parsed.text
+            self._configure_emergency_hotkey(show_warning=True)
+            self._render_hotkey_state()
+
+        def _configure_emergency_hotkey(self, *, show_warning: bool) -> None:
+            enabled = self.global_hotkey_checkbox.isChecked()
+            self.live_config.enable_global_emergency_hotkey = enabled
+            self._show_hotkey_registration_warning = show_warning
+            try:
+                self.emergency_hotkey_manager.configure(
+                    hotkey=self.live_config.emergency_stop_hotkey,
+                    enable_global=enabled,
+                )
+            except ValueError as exc:
+                if show_warning:
+                    QMessageBox.warning(self, "Emergency Stop hotkey", str(exc))
+                self._show_hotkey_registration_warning = False
+                self._append_ui_event(
+                    "EMERGENCY_HOTKEY_REGISTRATION_FAILED",
+                    hotkey=self.live_config.emergency_stop_hotkey,
+                    reason=str(exc),
+                )
+
+        def _render_hotkey_state(self) -> None:
+            label = translate("hotkey.label", self.live_config.language)
+            self.hotkey_value_label.setText(f"{label}: {self.live_config.emergency_stop_hotkey}")
+            if hasattr(self, "run_view"):
+                self.run_view.update_environment()
+
+        def _set_chip(
+            self,
+            key: str,
+            text: str,
+            tone: str = "neutral",
+            *,
+            group: dict[str, QLabel] | None = None,
+            tooltip: str | None = None,
+        ) -> None:
+            chip = (group or self.safety_chips).get(key)
+            if chip is None:
+                return
+            class_name = {
+                "success": "chipSuccess",
+                "warning": "chipWarning",
+                "danger": "chipDanger",
+            }.get(tone, "chip")
+            chip.setText(text)
+            chip.setToolTip(tooltip or text)
+            chip.setProperty("class", class_name)
+            chip.style().unpolish(chip)
+            chip.style().polish(chip)
+
+
+        def _render_safety_chips(self) -> None:
+            if hasattr(self, "run_view"):
+                self.run_view.update_environment()
+                self.run_view.update_live_status_summary()
+
+        def _save_visible_live_log(self) -> None:
+            default_path = self.project_root / self.live_config.log_directory / (
+                f"ui_visible_log_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
+            )
+            path, _ = QFileDialog.getSaveFileName(
+                self,
+                "Save visible log",
+                str(default_path),
+                "Log files (*.log);;Text files (*.txt)",
+            )
+            if path:
+                self.live_log_panel.save_visible_log(path)
+
+        def _show_live_error(self, message: str) -> None:
+            self.live_status_panel.last_error_value.setText(message)
+            self.live_status_panel.safety_state_value.setText("BLOCKED")
+            self.live_log_panel.append_stream(f"\n[UI] {message}\n", "stderr")
+
+        def _show_user_warning(self, title: str, message: str) -> None:
+            QMessageBox.warning(self, title, message)
+
+
+        def _append_ui_event(self, event_name: str, **metadata: Any) -> None:
+            payload = {"event_type": event_name, **metadata}
+            self.live_log_panel.append_stream(
+                f"\n[UI_EVENT] {json.dumps(payload, ensure_ascii=False, sort_keys=True)}\n"
+            )
+
+        def _show_execute_blocked(self, reason_code: str, message: str) -> None:
+            self._append_ui_event(
+                "EXECUTE_PREFLIGHT_BLOCKED",
+                reason_code=reason_code,
+                message=message,
+            )
+            self._mark_execute_ack_attention(reason_code)
+            self._show_live_error(f"{reason_code}: {message}")
+            self._show_user_warning("Execute BUY blocked", message)
+
+        def _mark_execute_ack_attention(self, reason_code: str) -> None:
+            if not hasattr(self, "execute_safety_section"):
+                return
+            needs_execute_ack = reason_code == "EXECUTE_ACK_NOT_CHECKED"
+            needs_submit_fast_ack = reason_code == "SUBMIT_FAST_ACK_NOT_CHECKED"
+            for checkbox, attention in (
+                (self.live_control_panel.execute_ack_checkbox, needs_execute_ack),
+                (self.live_control_panel.submit_fast_skip_ack_checkbox, needs_submit_fast_ack),
+            ):
+                checkbox.setProperty("attention", bool(attention))
+                checkbox.style().unpolish(checkbox)
+                checkbox.style().polish(checkbox)
+            if needs_execute_ack or needs_submit_fast_ack:
+                self.execute_safety_section.set_expanded(True)
+                self.run_tab.ensureWidgetVisible(self.execute_safety_section)
+
+        def _on_arming_prompt_detected(self, phrase: str) -> None:
+            if phrase == "ARM SINGLE BUY":
+                self._append_ui_event("EXECUTE_ARMING_PROMPT_DETECTED")
+            elif phrase == "ARM BUY MONITOR TEST":
+                self._append_ui_event("MONITOR_TEST_ARMING_PROMPT_DETECTED")
+
+        def _on_arming_phrase_sent(self) -> None:
+            if self.current_process_kind == "execute":
+                self._append_ui_event("EXECUTE_ARMING_SENT")
+            elif self.current_process_kind == "monitor":
+                self._append_ui_event("MONITOR_TEST_ARMING_SENT")
+            self.live_log_panel.append_stream("\n[UI] Arming phrase sent for this run.\n")
 
         def _on_start_mock(self) -> None:
             try:
@@ -274,6 +2158,7 @@ if PYSIDE_AVAILABLE:
                 stop_reason=self.safety_controller.stop_reason,
                 safety_state=self.safety_controller.state,
             )
+
             self.log_panel.append_event("Mock workflow stopped by user.")
             self.control_panel.set_stopped()
 
@@ -339,6 +2224,9 @@ if PYSIDE_AVAILABLE:
             self.status_panel.set_idle()
             self.control_panel.set_idle()
             self.log_panel.set_idle()
+            self.live_status_panel.set_idle()
+            self.live_control_panel.set_live_running(False)
+            self._render_profile_state()
 
         def _show_validation_error(self, message: str) -> None:
             self.status_panel.summary_value.setText(message)

@@ -90,6 +90,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--title-contains", default="FC ONLINE")
     parser.add_argument("--fixed-profile", type=Path, default=DEFAULT_PROFILE)
     parser.add_argument("--profile-registry", type=Path, default=DEFAULT_PROFILE_REGISTRY)
+    parser.add_argument("--profile-size-tolerance-px", type=int)
     parser.add_argument("--allow-unvalidated-profile-diagnostic", action="store_true")
     parser.add_argument("--coordinate-mode", choices=("physical",), default="physical")
     parser.add_argument("--tolerance-px", type=int, default=5)
@@ -173,6 +174,9 @@ def main(
     if args.mode is None:
         _print_guidance(output, dry_run_info=args.dry_run_info)
         return 0
+    if args.profile_size_tolerance_px is not None and not 0 <= args.profile_size_tolerance_px <= 6:
+        output("NOT_READY: --profile-size-tolerance-px must be between 0 and 6.")
+        return 2
     try:
         args.digit_template_min_confidence_override_map = _parse_digit_template_min_confidence_overrides(
             args.digit_template_min_confidence_override
@@ -640,6 +644,9 @@ def _arming_summary(config: LiveBuyConfig) -> str:
         f"profile_auto_detected: {str(bool(config.profile_auto_detection)).lower()}\n"
         f"profile_status: {_summary_profile_status(config)}\n"
         f"profile_physical_client: {_summary_profile_size(config)}\n"
+        f"profile_match_mode: {config.selected_profile_context.get('profile_match_mode', 'unknown')}\n"
+        f"profile_match_tolerance_px: {config.selected_profile_context.get('profile_match_tolerance_px', 'unknown')}\n"
+        f"profile_measured_physical_client: {_summary_measured_profile_size(config)}\n"
         f"allow_unvalidated_profile_diagnostic: {str(bool(config.profile_auto_detection.get('unvalidated_diagnostic_allowed'))).lower()}\n"
         f"max_price_ocr_source: {config.max_price_ocr_source}\n"
         f"digit_template_confidence_thresholds: {config.digit_template_confidence_thresholds}\n"
@@ -698,6 +705,14 @@ def _summary_profile_size(config: LiveBuyConfig) -> str:
     return "loaded_profile"
 
 
+def _summary_measured_profile_size(config: LiveBuyConfig) -> str:
+    width = config.selected_profile_context.get("measured_physical_client_width")
+    height = config.selected_profile_context.get("measured_physical_client_height")
+    if isinstance(width, int) and isinstance(height, int):
+        return f"{width}x{height}"
+    return _summary_profile_size(config)
+
+
 def _safety_max_retry_for_workflow(max_iterations: int) -> int:
     return max_iterations if max_iterations > 0 else 1_000_000
 
@@ -719,6 +734,7 @@ def _resolve_profile_and_template_paths(
             registry=registry,
             coordinate_mode=args.coordinate_mode,
             window_provider=window_provider,
+            profile_size_tolerance_px=args.profile_size_tolerance_px,
         )
     except FixedProfileRegistryError as exc:
         raise LiveBuyWorkflowError(f"PROFILE_AUTO_DETECT_FAILED: {exc}") from exc
@@ -729,7 +745,7 @@ def _resolve_profile_and_template_paths(
         raise LiveBuyWorkflowError("PROFILE_AUTO_DETECT_AMBIGUOUS: multiple profiles match current physical geometry.")
     if inspection.status != "matched" or inspection.selected_profile is None:
         raise LiveBuyWorkflowError(
-            "PROFILE_AUTO_DETECT_FAILED: no validated fixed profile matched current physical geometry."
+            "PROFILE_AUTO_DETECT_FAILED: no registered fixed profile matched current physical geometry within tolerance."
         )
     selected = inspection.selected_profile
     metadata = inspection.to_dict()
@@ -748,6 +764,11 @@ def _resolve_profile_and_template_paths(
         fixed_profile_path=fixed_profile_path,
         digit_template_dir=digit_template_dir,
         allow_unvalidated_profile_diagnostic=args.allow_unvalidated_profile_diagnostic,
+        measured_physical_client_width=inspection.measured_physical_client_width,
+        measured_physical_client_height=inspection.measured_physical_client_height,
+        profile_match_mode=inspection.profile_match_mode,
+        profile_match_tolerance_px=inspection.profile_match_tolerance_px,
+        profile_match_warning=inspection.profile_match_warning,
     ).to_dict()
     return (fixed_profile_path, digit_template_dir, metadata)
 
@@ -963,7 +984,7 @@ def _print_guidance(output: Callable[[str], None], *, dry_run_info: bool) -> Non
         output("timeout recovery: --timeout-recovery-policy favorite-row-reload suppresses blind cancel and reloads row 01 -> target row after pre-submit BUY-open timeouts.")
         output("adaptive pacing: --adaptive-pacing-enabled alternates configured fast iterations with slowed iterations using multiplier percent.")
         output("submit-fast-path: optional execute-only path reduces noncritical reset-to-confirm delay while keeping confirm readiness and click guards.")
-        output("--fixed-profile auto selects a prebuilt physical fixed profile by exact current FC Online client geometry; no runtime coordinate scaling is used.")
+        output("--fixed-profile auto prefers an exact physical client match, then a unique registered profile within the configured size tolerance; no runtime coordinate scaling is used.")
         output("monitor-test arming text: ARM BUY MONITOR TEST.")
         output("reset-price-test arming text: ARM BUY RESET PRICE TEST.")
         output("Real modes require exact interactive console arming text before scheduling begins.")

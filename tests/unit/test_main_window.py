@@ -61,34 +61,52 @@ class MainWindowTests(unittest.TestCase):
         cls._app = QApplication.instance() or QApplication([])
 
     def make_window(self, action_type: ActionType = ActionType.BUY) -> main_window_module.MainWindow:
-        return main_window_module.MainWindow(workflow_engine=FakeWorkflowEngine(make_result(action_type)))
+        return main_window_module.MainWindow(
+            workflow_engine=FakeWorkflowEngine(make_result(action_type)),
+            admin_checker=lambda: True,
+        )
 
     def test_main_window_can_be_instantiated(self) -> None:
         window = self.make_window()
 
         self.assertEqual(window.windowTitle(), "FC Auto Desktop Automation")
 
-    def test_main_window_uses_readable_mock_ui_tabs(self) -> None:
+    def test_main_window_uses_live_buy_dashboard_tabs(self) -> None:
         window = self.make_window()
+        window.apply_language("vi")
+        window.resize(700, 700)
+        self._app.processEvents()
 
         tab_names = [window.tabs.tabText(index) for index in range(window.tabs.count())]
 
-        self.assertEqual(tab_names, ["Run", "Plan Preview", "Calibration", "Logs"])
-        self.assertGreaterEqual(window.minimumWidth(), 980)
-        self.assertGreaterEqual(window.minimumHeight(), 720)
+        self.assertEqual(tab_names, ["Chạy", "Chẩn đoán", "Hiệu chỉnh", "Nhật ký", "Cài đặt"])
+        self.assertLessEqual(window.minimumWidth(), 520)
+        self.assertLessEqual(window.minimumHeight(), 720)
 
-    def test_run_tab_contains_config_control_and_status_panels(self) -> None:
+    def test_execute_button_stays_clickable_so_preflight_can_explain_blocks(self) -> None:
+        window = self.make_window()
+        self.assertTrue(window.live_control_panel.execute_button.isEnabled())
+
+    def test_static_submit_token_status_replaces_editable_token_inputs(self) -> None:
+        window = self.make_window()
+        window.apply_language("vi")
+        self.assertFalse(hasattr(window.live_control_panel, "confirm_token_input"))
+        self.assertFalse(hasattr(window.live_control_panel, "trusted_click_token_input"))
+        self.assertIn("Token submit", window.live_control_panel.submit_token_status_label.text())
+
+    def test_run_tab_retires_legacy_mock_panels_from_visible_composition(self) -> None:
         window = self.make_window()
 
-        self.assertIs(window.config_panel.parent(), window.run_section)
-        self.assertIs(window.control_panel.parent(), window.run_section)
-        self.assertIs(window.status_panel.parent(), window.run_section)
+        self.assertIsNone(window.config_panel.parent())
+        self.assertIsNone(window.control_panel.parent())
+        self.assertIsNone(window.status_panel.parent())
+        self.assertEqual(len(window.run_sections), 13)
 
     def test_calibration_tab_contains_calibration_panel(self) -> None:
         window = self.make_window()
 
         self.assertIs(window.calibration_panel.parent(), window.calibration_section)
-        self.assertGreaterEqual(window.calibration_panel.region_table.minimumHeight(), 360)
+        self.assertGreaterEqual(window.calibration_panel.region_table.minimumHeight(), 240)
 
     def test_plan_preview_tab_contains_plan_preview_panel(self) -> None:
         window = self.make_window()
@@ -127,7 +145,7 @@ class MainWindowTests(unittest.TestCase):
 
     def test_start_mock_triggers_fake_workflow_engine(self) -> None:
         fake_engine = FakeWorkflowEngine(make_result(ActionType.BUY))
-        window = main_window_module.MainWindow(workflow_engine=fake_engine)
+        window = main_window_module.MainWindow(workflow_engine=fake_engine, admin_checker=lambda: True)
 
         window._on_start_mock()
 
@@ -177,7 +195,7 @@ class MainWindowTests(unittest.TestCase):
 
     def test_sell_mock_result_is_displayed(self) -> None:
         fake_engine = FakeWorkflowEngine(make_result(ActionType.SELL))
-        window = main_window_module.MainWindow(workflow_engine=fake_engine)
+        window = main_window_module.MainWindow(workflow_engine=fake_engine, admin_checker=lambda: True)
         window.workflow_type_combo.setCurrentText("SELL")
 
         window._on_start_mock()
@@ -209,7 +227,7 @@ class MainWindowTests(unittest.TestCase):
 
     def test_invalid_row_position_is_rejected(self) -> None:
         fake_engine = FakeWorkflowEngine(make_result(ActionType.BUY))
-        window = main_window_module.MainWindow(workflow_engine=fake_engine)
+        window = main_window_module.MainWindow(workflow_engine=fake_engine, admin_checker=lambda: True)
         window.row_input.setText("0")
 
         window._on_start_mock()
@@ -219,7 +237,7 @@ class MainWindowTests(unittest.TestCase):
 
     def test_invalid_max_retry_is_rejected(self) -> None:
         fake_engine = FakeWorkflowEngine(make_result(ActionType.BUY))
-        window = main_window_module.MainWindow(workflow_engine=fake_engine)
+        window = main_window_module.MainWindow(workflow_engine=fake_engine, admin_checker=lambda: True)
         window.max_retry_input.setText("abc")
 
         window._on_start_mock()

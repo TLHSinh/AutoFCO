@@ -82,8 +82,8 @@ class CalibrationPanelTests(unittest.TestCase):
 
         summary = panel.summary_area.toPlainText()
 
-        self.assertIn("Read-only mock calibration view", summary)
-        self.assertIn("No screenshots are captured", summary)
+        self.assertIn("Fixed-profile calibration reference", summary)
+        self.assertIn("no-click diagnostic script", summary)
         self.assertIn("no region files are modified", summary)
 
     def test_refresh_reload_is_read_only_and_preserves_rows(self) -> None:
