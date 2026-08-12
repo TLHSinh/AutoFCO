@@ -434,6 +434,45 @@ def _build_stylesheet(t: ThemeTokens) -> str:
     QLabel#nextActionHelper[state="warning"] { color: __WARNING__; border-color: __WARNING_BORDER__; }
     QLabel#nextActionHelper[state="running"] { color: __RUNNING__; border-color: __FOCUS__; }
 
+    QLabel#runtimeIndicator {
+        background: __SURFACE_ALT__;
+        border: 1px solid __BORDER_STRONG__;
+        border-radius: 7px;
+        color: __TEXT_PRIMARY__;
+        font-weight: 800;
+        padding: 4px 9px;
+        min-height: 22px;
+        max-height: 28px;
+        min-width: 0;
+    }
+
+    QLabel#runtimeIndicator[state="preparing"],
+    QLabel#runtimeIndicator[state="warning"],
+    QLabel#runtimeIndicator[state="stopping"] {
+        background: __WARNING_BG__;
+        border-color: __WARNING_BORDER__;
+        color: __WARNING__;
+    }
+
+    QLabel#runtimeIndicator[state="executing"],
+    QLabel#runtimeIndicator[state="monitor"] {
+        background: __RUNNING_BG__;
+        border-color: __FOCUS__;
+        color: __RUNNING__;
+    }
+
+    QLabel#runtimeIndicator[state="success"] {
+        background: __SUCCESS_BG__;
+        border-color: __SUCCESS_BORDER__;
+        color: __SUCCESS__;
+    }
+
+    QLabel#runtimeIndicator[state="error"] {
+        background: __DANGER_BG__;
+        border-color: __DANGER_BORDER__;
+        color: __DANGER__;
+    }
+
     QLabel#inlineStateBadge {
         background: __SURFACE_ALT__;
         border: 1px solid __BORDER__;
@@ -602,6 +641,27 @@ def _build_stylesheet(t: ThemeTokens) -> str:
         color: __PRIMARY_TEXT__;
     }
 
+    QPushButton[runtimeState="preparing"] {
+        background: __WARNING_BG__;
+        border: 2px solid __WARNING_BORDER__;
+        color: __WARNING__;
+        font-weight: 800;
+    }
+
+    QPushButton[runtimeState="executing"] {
+        background: __SUCCESS__;
+        border: 2px solid __SUCCESS_BORDER__;
+        color: __PRIMARY_TEXT__;
+        font-weight: 800;
+    }
+
+    QPushButton[runtimeState="monitor"] {
+        background: __ACCENT__;
+        border: 2px solid __ACCENT_HOVER__;
+        color: __PRIMARY_TEXT__;
+        font-weight: 800;
+    }
+
     QToolButton {
         background: __SURFACE__;
         border: 1px solid __BORDER__;
@@ -619,8 +679,7 @@ def _build_stylesheet(t: ThemeTokens) -> str:
     }
 
     QToolButton#runLayoutMenuButton {
-        min-width: 30px;
-        max-width: 30px;
+        min-width: 0;
         min-height: 26px;
         max-height: 26px;
         text-align: center;

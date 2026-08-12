@@ -43,6 +43,8 @@ class UiV2Tests(unittest.TestCase):
 
         self.assertEqual(tuple(window.run_sections), RUN_CARD_ORDER)
         self.assertEqual(len(window.run_sections), 13)
+        self.assertEqual(RUN_CARD_ORDER[:3], ("quick_start", "execute_safety", "buy_setup"))
+        self.assertEqual(list(window.run_sections)[1], "execute_safety")
 
     def test_every_run_card_can_be_collapsed(self) -> None:
         window = self.make_window()
@@ -72,14 +74,14 @@ class UiV2Tests(unittest.TestCase):
         self.assertNotIn("live_safety", window.run_sections)
         self.assertNotIn("safety_details", window.run_sections)
 
-    def test_basic_layout_opens_only_quick_start_and_buy_setup(self) -> None:
+    def test_basic_layout_opens_quick_start_execute_safety_and_buy_setup(self) -> None:
         window = self.make_window()
 
         window.run_view.expand_all()
         window.run_view.basic_layout()
 
         expanded = {key for key, card in window.run_sections.items() if card.is_expanded}
-        self.assertEqual(expanded, {"quick_start", "buy_setup"})
+        self.assertEqual(expanded, {"quick_start", "execute_safety", "buy_setup"})
 
     def test_reset_layout_restores_recommended_defaults(self) -> None:
         window = self.make_window()
@@ -183,6 +185,22 @@ class UiV2Tests(unittest.TestCase):
             window.live_control_panel.emergency_stop_live_button.objectName(),
             "emergencyButton",
         )
+
+    def test_run_top_bar_places_layout_menu_left_and_runtime_indicator_right(self) -> None:
+        window = self.make_window()
+        window.apply_language("en")
+
+        top_row = window.run_view.layout_root.itemAt(0).layout()
+
+        self.assertIs(top_row.itemAt(0).widget(), window.run_view.layout_menu_button)
+        self.assertIs(top_row.itemAt(2).widget(), window.run_view.runtime_indicator_label)
+        self.assertEqual(window.run_view.layout_menu_button.text(), "Layout ▾")
+        self.assertNotEqual(window.run_view.layout_menu_button.text(), "...")
+        self.assertEqual(window.run_view.runtime_indicator_label.text(), "Idle")
+
+        window.apply_language("vi")
+        self.assertEqual(window.run_view.layout_menu_button.text(), "Bố cục ▾")
+        self.assertEqual(window.run_view.runtime_indicator_label.text(), "Sẵn sàng")
 
     def test_next_action_is_guidance_not_a_new_control(self) -> None:
         window = self.make_window()

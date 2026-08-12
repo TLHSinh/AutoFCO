@@ -314,8 +314,8 @@ Live operations use `QProcess` with argument lists and never `shell=True`. The U
 
 ## 21. T-111 / UI-V2 Collapsible RUN Dashboard
 
-- The Run tab contains exactly 13 independently collapsible cards: Quick Start, BUY Setup, Environment, Live Behavior, Execute Safety, Live Status, Workflow Steps, Timing, Reset Validation, Recovery, Submit Fast, Logs & Output, and Command Details.
-- Basic layout expands only Quick Start and BUY Setup. Collapse all removes every card body from view; the only permanent Run chrome is the small layout menu.
+- The Run tab contains exactly 13 independently collapsible cards: Quick Start, Execute Safety, BUY Setup, Environment, Live Behavior, Live Status, Workflow Steps, Timing, Reset Validation, Recovery, Submit Fast, Logs & Output, and Command Details.
+- Basic layout expands Quick Start, Execute Safety, and BUY Setup. Collapse all removes every card body from view; the only permanent Run chrome is the small layout menu.
 - Quick Start contains all setup, run, stop, and Emergency Stop actions. There is no duplicate Live Safety strip, critical strip, command summary, or secondary action block above it.
 - Compact summaries remain in card headers. Long profile ids, paths, errors, and command text wrap or use tooltips and never establish the main-window minimum width.
 - Responsive modes use the actual Run viewport width: ultra compact below `360px`, compact from `360px`, comfortable from `520px`, and wide from `760px`. Grids and forms reflow instead of scaling text.
@@ -364,3 +364,20 @@ Live operations use `QProcess` with argument lists and never `shell=True`. The U
 - Semantic safety colors remain stable across palettes: success/validated uses green, warning uses amber, danger/error/Execute BUY/Emergency Stop uses red, running uses an explicit running color, and every status remains text-labelled rather than color-only.
 - Logs, cards, tabs, inputs, checkboxes, tables, menus, tooltips, dialogs, scrollbars, badges, empty states, and focus states are covered by the shared QSS generator. Ordinary stdout remains normal text; info, success, warning, and error lines use the active theme's semantic tokens.
 - The theme implementation is presentation-only. It does not change command building, execute preflight, arming, QProcess execution, OCR, profile matching, reset logic, click guards, submit gates, or workflow behavior.
+
+## 26. T-112A Smart Execute Pipeline
+
+- Execute Safety is placed directly after Quick Start so the required execute acknowledgement and submit-fast acknowledgement stay beside the Monitor-Test / Execute BUY action area.
+- Clicking Execute BUY starts Smart Execute: existing Normalize Window command, existing Inspect Geometry command, shared execute preflight, destructive confirmation, existing live visibility preparation, then the unchanged guarded execute CLI command.
+- Row, reset start/end, success quantity, live visibility, and acknowledgement choices remain manual user inputs. Smart Execute does not edit or infer them.
+- Smart Inspect updates the same profile/session state as manual Inspect, including validated/tolerance match data, so execute preflight no longer sees geometry as uninspected after a successful Smart Inspect.
+- Workflow Steps show Smart Execute progress while the sequence runs. Missing acknowledgements still expand Execute Safety, mark the missing checkbox, and block before Normalize starts.
+- The UI layer still uses QProcess argument lists only. It does not perform game clicks, OCR, capture, keyboard input, paste, or workflow logic directly.
+
+## 27. T-112B Runtime Indicator
+
+- The Run tab top row now reserves the left side for the keyboard-accessible Layout menu and the right side for a compact runtime indicator.
+- The runtime indicator shows a text stage plus elapsed time for Smart Execute setup, live Execute BUY, Monitor-Test, stopping, terminal success/error/blocked/cancelled, and idle. Color supports the label but is never the only state signal.
+- The elapsed timer is a Qt UI timer only. It starts when Smart Execute setup or Monitor-Test begins and stops when the UI-managed process or setup sequence finishes, fails, is cancelled, or is stopped.
+- Execute BUY remains danger-red while idle, switches to amber while Smart Execute is preparing Normalize/Inspect/preflight/live handoff, and switches to green only after the actual execute subprocess starts. The green state means active execute is running and the button is locked against duplicates, not final success.
+- Monitor-Test gets a blue running state while its subprocess is active. Its command remains non-submit and still omits submit tokens.

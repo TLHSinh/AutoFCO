@@ -227,6 +227,19 @@ if PYSIDE_AVAILABLE:
             self._last_monitor_passed = False
             self._inspect_output_chunks: list[str] = []
             self._show_hotkey_registration_warning = False
+            self._smart_execute_active = False
+            self._smart_execute_stop_requested = False
+            self._smart_execute_stage = "IDLE"
+            self._smart_execute_step_states: dict[str, str] = {}
+            self._smart_execute_summary = ""
+            self._runtime_stage = "IDLE"
+            self._runtime_detail = ""
+            self._runtime_started_at: datetime | None = None
+            self._runtime_elapsed_seconds = 0
+            self._runtime_visible_text = ""
+            self._runtime_timer = QTimer(self)
+            self._runtime_timer.setInterval(500)
+            self._runtime_timer.timeout.connect(self._tick_runtime_timer)
 
             self.setWindowTitle("FC Auto Desktop Automation")
             self.setFont(QFont("Segoe UI", 9))
@@ -895,6 +908,7 @@ if PYSIDE_AVAILABLE:
             self.emergency_hotkey_manager.triggered.connect(self._on_emergency_hotkey_triggered)
 
         def closeEvent(self, event: Any) -> None:
+            self._runtime_timer.stop()
             self.emergency_hotkey_manager.unregister()
             try:
                 self.live_config = self._collect_live_config()
@@ -963,6 +977,188 @@ if PYSIDE_AVAILABLE:
             for index, label in enumerate(labels):
                 if index < self.tabs.count():
                     self.tabs.setTabText(index, label)
+
+        def _runtime_stage_translation_key(self, stage: str) -> str:
+            return {
+                "IDLE": "runtime.idle",
+                "PREPARING": "runtime.preparing",
+                "NORMALIZING": "runtime.normalizing",
+                "INSPECTING_PROFILE": "runtime.inspecting_profile",
+                "PREFLIGHT": "runtime.preflight",
+                "WAITING_CONFIRMATION": "runtime.waiting_confirmation",
+                "LIVE_PREPARATION": "runtime.live_preparation",
+                "EXECUTING_BUY": "runtime.executing_buy",
+                "MONITOR_TEST": "runtime.monitor_test",
+                "STOPPING": "runtime.stopping",
+                "FINISHED": "runtime.finished",
+                "FAILED": "runtime.failed",
+                "BLOCKED": "runtime.blocked",
+                "CANCELLED": "runtime.cancelled",
+            }.get(stage, "runtime.idle")
+
+        def _runtime_stage_tone(self, stage: str) -> str:
+            if stage == "IDLE":
+                return "idle"
+            if stage in {
+                "PREPARING",
+                "NORMALIZING",
+                "INSPECTING_PROFILE",
+                "PREFLIGHT",
+                "WAITING_CONFIRMATION",
+                "LIVE_PREPARATION",
+            }:
+                return "preparing"
+            if stage == "EXECUTING_BUY":
+                return "executing"
+            if stage == "MONITOR_TEST":
+                return "monitor"
+            if stage == "FINISHED":
+                return "success"
+            if stage == "STOPPING":
+                return "stopping"
+            if stage in {"BLOCKED", "CANCELLED"}:
+                return "warning"
+            return "error"
+
+        def _format_runtime_elapsed(self) -> str:
+            seconds = max(0, int(self._runtime_elapsed_seconds))
+            if seconds >= 3600:
+                hours, remainder = divmod(seconds, 3600)
+                minutes, secs = divmod(remainder, 60)
+                return f"{hours}:{minutes:02d}:{secs:02d}"
+            minutes, secs = divmod(seconds, 60)
+            return f"{minutes:02d}:{secs:02d}"
+
+        def _runtime_stage_label(self) -> str:
+            return translate(
+                self._runtime_stage_translation_key(self._runtime_stage),
+                self.live_config.language,
+            )
+
+        def _set_runtime_stage(
+            self,
+            stage: str,
+            *,
+            detail: str = "",
+            start: bool = False,
+            terminal: bool = False,
+        ) -> None:
+            self._runtime_stage = stage
+            self._runtime_detail = detail
+            if start or (self._runtime_started_at is None and stage not in {"IDLE", "BLOCKED"}):
+                self._runtime_started_at = datetime.now().astimezone()
+                self._runtime_elapsed_seconds = 0
+                self._runtime_timer.start()
+            if terminal:
+                self._runtime_timer.stop()
+                if self._runtime_started_at is not None:
+                    delta = datetime.now().astimezone() - self._runtime_started_at
+                    self._runtime_elapsed_seconds = max(0, int(delta.total_seconds()))
+            if stage == "IDLE":
+                self._runtime_timer.stop()
+                self._runtime_started_at = None
+                self._runtime_elapsed_seconds = 0
+                self._runtime_detail = ""
+            self._update_runtime_indicator()
+            self._apply_runtime_button_state()
+            if hasattr(self, "run_view"):
+                self.run_view.update_workflow_steps()
+
+        def _tick_runtime_timer(self) -> None:
+            if self._runtime_started_at is None:
+                return
+            delta = datetime.now().astimezone() - self._runtime_started_at
+            self._runtime_elapsed_seconds = max(0, int(delta.total_seconds()))
+            self._update_runtime_indicator()
+            if hasattr(self, "run_view"):
+                self.run_view.update_workflow_steps()
+
+        def _update_runtime_indicator(self) -> None:
+            if not hasattr(self, "run_view"):
+                return
+            label = self._runtime_stage_label()
+            text = label if self._runtime_stage == "IDLE" else f"{label} · {self._format_runtime_elapsed()}"
+            self._runtime_visible_text = text
+            started = (
+                self._runtime_started_at.isoformat(timespec="seconds")
+                if self._runtime_started_at is not None
+                else "-"
+            )
+            tooltip = (
+                f"Stage: {self._runtime_stage}\n"
+                f"Elapsed: {self._format_runtime_elapsed()}\n"
+                f"Started: {started}"
+            )
+            if self._runtime_detail:
+                tooltip += f"\nDetail: {self._runtime_detail}"
+            self.run_view.update_runtime_indicator(
+                text,
+                tooltip,
+                self._runtime_stage_tone(self._runtime_stage),
+            )
+
+        def _set_button_runtime_state(self, button: QPushButton, state: str) -> None:
+            button.setProperty("runtimeState", state)
+            button.style().unpolish(button)
+            button.style().polish(button)
+
+        def _apply_runtime_button_state(self) -> None:
+            if (
+                self._runtime_stage in {"IDLE", "FINISHED", "FAILED", "BLOCKED", "CANCELLED"}
+                and not self.process_runner.is_running
+                and not self._smart_execute_active
+            ):
+                self.live_control_panel.set_live_running(False)
+            execute_button = self.live_control_panel.execute_button
+            monitor_button = self.live_control_panel.monitor_button
+            if self._runtime_stage == "EXECUTING_BUY":
+                execute_button.setText(translate("execute_button.executing", self.live_config.language))
+                execute_button.setToolTip(
+                    "Lệnh mua thật đang chạy. Nút bị khóa để tránh submit lặp."
+                    if self.live_config.language == "vi"
+                    else "Execute BUY is running. Button is locked to prevent duplicate submission."
+                )
+                execute_button.setAccessibleDescription(execute_button.toolTip())
+                execute_button.setEnabled(False)
+                self._set_button_runtime_state(execute_button, "executing")
+            elif self._runtime_stage in {
+                "PREPARING",
+                "NORMALIZING",
+                "INSPECTING_PROFILE",
+                "PREFLIGHT",
+                "WAITING_CONFIRMATION",
+                "LIVE_PREPARATION",
+            }:
+                execute_button.setText(translate("execute_button.preparing", self.live_config.language))
+                execute_button.setToolTip(
+                    "Đang chuẩn bị mua thật. Nút bị khóa để tránh chạy trùng."
+                    if self.live_config.language == "vi"
+                    else "Preparing Execute BUY. Button is locked to prevent duplicate runs."
+                )
+                execute_button.setAccessibleDescription(execute_button.toolTip())
+                execute_button.setEnabled(False)
+                self._set_button_runtime_state(execute_button, "preparing")
+            else:
+                execute_button.setText(translate("button.execute", self.live_config.language))
+                execute_button.setToolTip("")
+                execute_button.setAccessibleDescription("")
+                self._set_button_runtime_state(execute_button, "idle")
+
+            if self._runtime_stage == "MONITOR_TEST":
+                monitor_button.setText(translate("monitor_button.running", self.live_config.language))
+                monitor_button.setToolTip(
+                    "Monitor-Test đang chạy; submit vẫn bị chặn."
+                    if self.live_config.language == "vi"
+                    else "Monitor-Test is running; submit remains blocked."
+                )
+                monitor_button.setAccessibleDescription(monitor_button.toolTip())
+                monitor_button.setEnabled(False)
+                self._set_button_runtime_state(monitor_button, "monitor")
+            else:
+                monitor_button.setText("Chạy thử" if self.live_config.language == "vi" else "Monitor-Test")
+                monitor_button.setToolTip("")
+                monitor_button.setAccessibleDescription("")
+                self._set_button_runtime_state(monitor_button, "idle")
 
         def _collect_live_config(self) -> LiveBuyUiConfig:
             config = self.live_config_panel.collect_live_config(self.live_config)
@@ -1033,7 +1229,21 @@ if PYSIDE_AVAILABLE:
             )
 
         def _on_execute_buy(self) -> None:
+            self._on_smart_execute_buy()
+
+        def _on_smart_execute_buy(self) -> None:
             self.current_mode_badge.setText("Mode: Execute BUY")
+            self._append_ui_event("SMART_EXECUTE_BUTTON_CLICKED")
+            self._append_ui_event("SMART_EXECUTE_STARTED")
+            self._set_smart_execute_stage(
+                "EARLY_CHECK",
+                summary=translate("smart_execute.started", self.live_config.language),
+                normalize="pending",
+                inspect="pending",
+                setup="pending",
+                monitor="pending",
+                execute="pending",
+            )
             self._append_ui_event("EXECUTE_BUTTON_CLICKED")
             self._append_ui_event("EXECUTE_PREFLIGHT_STARTED")
             try:
@@ -1044,23 +1254,213 @@ if PYSIDE_AVAILABLE:
                     if "Reset window" in str(exc)
                     else "COMMAND_BUILD_FAILED"
                 )
+                self._append_ui_event("SMART_EXECUTE_EARLY_BLOCKED", reason_code=reason)
                 self._show_execute_blocked(reason, str(exc))
+                self._set_runtime_stage("BLOCKED", detail=reason, terminal=True)
+                self._finish_smart_execute("FAILED")
                 return
             config.allow_submit_buy = True
             config.confirm_submit_token = ""
             config.trusted_max_price_click_token = ""
+            early_preflight = self._build_smart_execute_early_preflight(config)
+            self._log_execute_preflight(early_preflight)
+            if not early_preflight.can_continue:
+                reason = early_preflight.primary_block_reason
+                self._append_ui_event("SMART_EXECUTE_EARLY_BLOCKED", reason_code=reason)
+                self._show_execute_blocked(reason, localized_reason(reason, config.language))
+                self._set_smart_execute_stage(
+                    "FAILED",
+                    summary=f"Execute blocked: {reason}",
+                    execute="blocked",
+                )
+                self._set_runtime_stage("BLOCKED", detail=reason, terminal=True)
+                self._finish_smart_execute("FAILED", keep_steps=True)
+                return
+            self._smart_execute_active = True
+            self._smart_execute_stop_requested = False
+            self._set_smart_execute_controls_enabled(False)
+            if not self._start_smart_execute_normalize(config):
+                self._finish_smart_execute("FAILED")
+                return
+
+        def _build_smart_execute_early_preflight(
+            self, config: LiveBuyUiConfig
+        ) -> ExecutePreflightResult:
+            language = config.language
+            checks = [
+                make_preflight_check(
+                    "admin",
+                    PREFLIGHT_PASS if self.admin_enabled else PREFLIGHT_BLOCKED,
+                    "PASS" if self.admin_enabled else "ADMIN_REQUIRED_NOT_ELEVATED",
+                    language,
+                    message="OK" if self.admin_enabled else None,
+                ),
+                make_preflight_check(
+                    "favorite_row",
+                    PREFLIGHT_PASS if 1 <= config.favorite_row_index <= 14 else PREFLIGHT_BLOCKED,
+                    "PASS" if 1 <= config.favorite_row_index <= 14 else "FAVORITE_ROW_INVALID",
+                    language,
+                    message=(
+                        f"favorite.player_row_{config.favorite_row_index:02d}"
+                        if 1 <= config.favorite_row_index <= 14
+                        else None
+                    ),
+                ),
+                make_preflight_check(
+                    "reset_window",
+                    PREFLIGHT_PASS,
+                    "PASS",
+                    language,
+                    message=f"{config.reset_window_start}-{config.reset_window_end}",
+                ),
+                make_preflight_check(
+                    "tokens",
+                    PREFLIGHT_PASS
+                    if self.command_builder.static_submit_token_policy_ready()
+                    else PREFLIGHT_BLOCKED,
+                    "PASS"
+                    if self.command_builder.static_submit_token_policy_ready()
+                    else "TOKENS_MISSING_OR_INVALID",
+                    language,
+                    message="Submit tokens: Configured"
+                    if self.command_builder.static_submit_token_policy_ready()
+                    else None,
+                ),
+                make_preflight_check(
+                    "execute_ack",
+                    PREFLIGHT_PASS
+                    if self.live_control_panel.execute_ack_checkbox.isChecked()
+                    else PREFLIGHT_BLOCKED,
+                    "PASS"
+                    if self.live_control_panel.execute_ack_checkbox.isChecked()
+                    else "EXECUTE_ACK_NOT_CHECKED",
+                    language,
+                    message="OK"
+                    if self.live_control_panel.execute_ack_checkbox.isChecked()
+                    else None,
+                ),
+                make_preflight_check(
+                    "submit_fast_ack",
+                    PREFLIGHT_PASS
+                    if (
+                        not config.submit_fast_skip_confirm_button_ready
+                        or self.live_control_panel.submit_fast_skip_ack_checkbox.isChecked()
+                    )
+                    else PREFLIGHT_BLOCKED,
+                    "PASS"
+                    if (
+                        not config.submit_fast_skip_confirm_button_ready
+                        or self.live_control_panel.submit_fast_skip_ack_checkbox.isChecked()
+                    )
+                    else "SUBMIT_FAST_ACK_NOT_CHECKED",
+                    language,
+                    message=(
+                        "OK"
+                        if (
+                            not config.submit_fast_skip_confirm_button_ready
+                            or self.live_control_panel.submit_fast_skip_ack_checkbox.isChecked()
+                        )
+                        else None
+                    ),
+                ),
+            ]
+            if self.process_runner.is_running:
+                checks.append(
+                    make_preflight_check(
+                        "admin",
+                        PREFLIGHT_BLOCKED,
+                        "PROCESS_ALREADY_RUNNING",
+                        language,
+                    )
+                )
+            return ExecutePreflightResult(tuple(checks))
+
+        def _start_smart_execute_normalize(self, config: LiveBuyUiConfig) -> bool:
+            self._append_ui_event("SMART_EXECUTE_NORMALIZE_STARTED")
+            self._set_runtime_stage("NORMALIZING", start=True)
+            self._set_smart_execute_stage(
+                "NORMALIZING",
+                summary=translate("smart_execute.normalizing", config.language),
+                normalize="running",
+            )
+            try:
+                command = self.command_builder.normalize_window(config)
+            except ValueError as exc:
+                self._append_ui_event("SMART_EXECUTE_NORMALIZE_FAILED", reason=str(exc))
+                self._show_live_error(str(exc))
+                return False
+            return self._start_non_armed_command(command, kind="smart_normalize")
+
+        def _start_smart_execute_inspect(self, config: LiveBuyUiConfig) -> bool:
+            self._append_ui_event("SMART_EXECUTE_INSPECT_STARTED")
+            self._set_runtime_stage("INSPECTING_PROFILE")
+            self._set_smart_execute_stage(
+                "INSPECTING",
+                summary=translate("smart_execute.inspecting", config.language),
+                inspect="running",
+            )
+            self._set_diagnostics_state("running")
+            try:
+                command = self.command_builder.inspect_geometry(config)
+            except ValueError as exc:
+                self._append_ui_event("SMART_EXECUTE_INSPECT_FAILED", reason=str(exc))
+                self._set_diagnostics_state("failure")
+                self._show_live_error(str(exc))
+                return False
+            return self._start_non_armed_command(command, kind="smart_inspect")
+
+        def _continue_smart_execute_after_inspect(self, config: LiveBuyUiConfig) -> bool:
+            if not self.profile_state.is_validated:
+                message = translate("smart_execute.profile_unvalidated", config.language)
+                self._append_ui_event(
+                    "SMART_EXECUTE_INSPECT_FAILED",
+                    reason_code="PROFILE_NOT_VALIDATED",
+                    profile_status=self.profile_state.status,
+                )
+                self._show_execute_blocked("PROFILE_NOT_VALIDATED", message)
+                self._set_smart_execute_stage("FAILED", summary=message, execute="blocked")
+                return False
+            if self.profile_state.geometry_match_status == "Tolerance / Dung sai":
+                warning = (
+                    "Profile khớp bằng dung sai. Tọa độ vẫn dùng profile chuẩn."
+                    if config.language == "vi"
+                    else "Profile matched by tolerance. Coordinates remain canonical."
+                )
+                self._append_ui_event("SMART_EXECUTE_TOLERANCE_PROFILE_WARNING", message=warning)
+                self.live_log_panel.append_stream(f"\n[UI] {warning}\n", "stderr")
+            self._set_smart_execute_stage(
+                "PREFLIGHT",
+                summary=translate("smart_execute.preflight", config.language),
+                normalize="complete",
+                inspect="complete",
+                setup="complete",
+                execute="pending",
+            )
+            self._set_runtime_stage("PREFLIGHT")
             preflight = self._build_execute_preflight(config)
             self._log_execute_preflight(preflight)
             preflight_accepted = self._show_execute_preflight_dialog(preflight)
             if not preflight.can_continue:
                 reason = preflight.primary_block_reason
+                self._append_ui_event("SMART_EXECUTE_PREFLIGHT_BLOCKED", reason_code=reason)
                 self._show_execute_blocked(reason, localized_reason(reason, config.language))
-                return
+                self._set_smart_execute_stage("FAILED", summary=f"Execute blocked: {reason}", execute="blocked")
+                self._set_runtime_stage("BLOCKED", detail=reason, terminal=True)
+                return False
             if not preflight_accepted:
                 self._append_ui_event("EXECUTE_PREFLIGHT_CANCELLED")
+                self._append_ui_event("SMART_EXECUTE_PREFLIGHT_BLOCKED", reason_code="USER_CANCELLED")
                 self._show_live_error("Execute BUY preflight was cancelled. No process was started.")
-                return
+                self._set_smart_execute_stage(
+                    "CANCELLED",
+                    summary=translate("smart_execute.cancelled", config.language),
+                    execute="cancelled",
+                )
+                self._set_runtime_stage("CANCELLED", detail="USER_CANCELLED", terminal=True)
+                return False
             self._append_ui_event("EXECUTE_PREFLIGHT_PASSED")
+            self._append_ui_event("SMART_EXECUTE_PREFLIGHT_PASSED")
+            self._set_runtime_stage("WAITING_CONFIRMATION")
             if not self._last_monitor_passed:
                 self.live_log_panel.append_stream(
                     "\n[UI] Warning: no successful Monitor-Test is recorded in this UI session.\n",
@@ -1068,20 +1468,53 @@ if PYSIDE_AVAILABLE:
                 )
             try:
                 if not self._assert_admin_for_live("execute", config):
-                    return
+                    return False
                 command = self.command_builder.execute_buy(config)
             except ValueError as exc:
                 self._show_execute_blocked("COMMAND_BUILD_FAILED", str(exc))
-                return
+                self._set_smart_execute_stage("FAILED", summary=str(exc), execute="blocked")
+                self._set_runtime_stage("BLOCKED", detail="COMMAND_BUILD_FAILED", terminal=True)
+                return False
             self._show_command_preview(command)
-            if not self._confirm_execute_start(config):
+            if not self._confirm_execute_start(config, smart_setup_completed=True):
                 self._append_ui_event("EXECUTE_CONFIRMATION_CANCELLED")
+                self._append_ui_event("SMART_EXECUTE_CONFIRMATION_CANCELLED")
                 self._show_live_error("Execute BUY confirmation was cancelled. No process was started.")
-                return
+                self._set_smart_execute_stage(
+                    "CANCELLED",
+                    summary=translate("smart_execute.cancelled", config.language),
+                    execute="cancelled",
+                )
+                self._set_runtime_stage("CANCELLED", detail="USER_CANCELLED", terminal=True)
+                return False
             self._append_ui_event("EXECUTE_CONFIRMATION_ACCEPTED")
             self._append_ui_event("EXECUTE_ARMING_CONFIRMED_BY_UI")
             self.execute_armed_badge.setText("Execute armed: current run only")
-            self._prepare_live_run(command, kind="execute", arming_phrase=command.arming_phrase or "")
+            self._append_ui_event("SMART_EXECUTE_LIVE_PREPARATION_STARTED")
+            self._set_runtime_stage("LIVE_PREPARATION")
+            self._set_smart_execute_stage(
+                "LIVE_PREPARATION",
+                summary=translate("smart_execute.executing", config.language),
+                execute="running",
+            )
+            if not self._prepare_live_run(command, kind="execute", arming_phrase=command.arming_phrase or ""):
+                self._append_ui_event("SMART_EXECUTE_LIVE_PREPARATION_CANCELLED")
+                self._set_smart_execute_stage(
+                    "CANCELLED",
+                    summary=translate("smart_execute.cancelled", config.language),
+                    execute="cancelled",
+                )
+                self._set_runtime_stage("CANCELLED", detail="LIVE_PREPARATION_CANCELLED", terminal=True)
+                return False
+            self._append_ui_event("SMART_EXECUTE_LIVE_PREPARATION_COMPLETED")
+            self._append_ui_event("SMART_EXECUTE_PROCESS_STARTED")
+            self._set_runtime_stage("EXECUTING_BUY")
+            self._set_smart_execute_stage(
+                "EXECUTING",
+                summary=translate("smart_execute.executing", config.language),
+                execute="running",
+            )
+            return True
 
         def _request_armed_start(
             self,
@@ -1273,14 +1706,26 @@ if PYSIDE_AVAILABLE:
             )
             return int(dialog.exec()) == 1
 
-        def _confirm_execute_start(self, config: LiveBuyUiConfig) -> bool:
+        def _confirm_execute_start(
+            self, config: LiveBuyUiConfig, *, smart_setup_completed: bool = False
+        ) -> bool:
             self._append_ui_event("EXECUTE_CONFIRMATION_DIALOG_SHOWN")
             message = (
-                "Thao tac nay co the dat mot lenh mua that. Chi tiep tuc neu ban da kiem tra "
-                "dung dong cau thu, gio reset, profile va monitor-test."
-                if config.language == "vi"
-                else "This can submit one real BUY order. Continue only if you verified favorite row, "
-                "reset window, profile, and monitor-test."
+                (
+                    "Normalize và Kiểm tra profile đã hoàn tất. Thao tác tiếp theo có thể đặt "
+                    "một lệnh mua thật. Bạn có chắc muốn tiếp tục?"
+                    if config.language == "vi"
+                    else "Normalize and Inspect Profile completed. The next step can submit one "
+                    "real BUY order. Continue?"
+                )
+                if smart_setup_completed
+                else (
+                    "Thao tac nay co the dat mot lenh mua that. Chi tiep tuc neu ban da kiem tra "
+                    "dung dong cau thu, gio reset, profile va monitor-test."
+                    if config.language == "vi"
+                    else "This can submit one real BUY order. Continue only if you verified favorite row, "
+                    "reset window, profile, and monitor-test."
+                )
             )
             box = QMessageBox(self)
             box.setIcon(QMessageBox.Icon.Warning)
@@ -1315,17 +1760,17 @@ if PYSIDE_AVAILABLE:
             *,
             kind: str,
             arming_phrase: str,
-        ) -> None:
+        ) -> bool:
             config = self._collect_live_config()
             visibility_mode = self._choose_live_run_visibility(config)
             if visibility_mode is None:
                 self._show_live_error("Live run visibility selection was cancelled.")
-                return
+                return False
             should_minimize = visibility_mode == "minimize_before_run"
             if config.countdown_before_live_run and config.countdown_seconds > 0:
                 if not self._run_live_countdown(config.countdown_seconds):
                     self._show_live_error("Live run countdown was cancelled.")
-                    return
+                    return False
             if should_minimize:
                 self.showMinimized()
                 self._restore_after_live_process = config.restore_ui_after_live_run
@@ -1347,10 +1792,10 @@ if PYSIDE_AVAILABLE:
                             self._show_execute_blocked("FOCUS_GAME_FAILED", message)
                         else:
                             self._show_live_error(message)
-                        return
+                        return False
                     if should_minimize:
                         self.showMinimized()
-            self._start_command(command, kind=kind, arming_phrase=arming_phrase)
+            return self._start_command(command, kind=kind, arming_phrase=arming_phrase)
 
         def _choose_live_run_visibility(self, config: LiveBuyUiConfig) -> str | None:
             mode = config.live_run_ui_visibility_mode
@@ -1575,6 +2020,8 @@ if PYSIDE_AVAILABLE:
             self.run_view.retranslate(self.live_config.language)
             self.live_visibility_section.set_summary(self.live_visibility_combo.currentText())
             self.run_view.update_workflow_steps()
+            self._update_runtime_indicator()
+            self._apply_runtime_button_state()
             admin_text = tr("admin.enabled" if self.admin_enabled else "admin.disabled")
             self.admin_status_badge.setText(admin_text)
             self.settings_admin_status_badge.setText(admin_text)
@@ -1786,9 +2233,9 @@ if PYSIDE_AVAILABLE:
             )
             self.diagnostics_result_card.set_summary(summary, tone=tone)
 
-        def _start_non_armed_command(self, command: BuiltUiCommand, *, kind: str) -> None:
+        def _start_non_armed_command(self, command: BuiltUiCommand, *, kind: str) -> bool:
             self._show_command_preview(command)
-            self._start_command(command, kind=kind, arming_phrase=None)
+            return self._start_command(command, kind=kind, arming_phrase=None)
 
         def _on_normalize_window(self) -> None:
             if not self.admin_enabled:
@@ -1824,10 +2271,10 @@ if PYSIDE_AVAILABLE:
             *,
             kind: str,
             arming_phrase: str | None,
-        ) -> None:
+        ) -> bool:
             self.current_live_command = command
             self.current_process_kind = kind
-            if kind == "inspect":
+            if kind in {"inspect", "smart_inspect"}:
                 self._inspect_output_chunks = []
             try:
                 self.process_runner.start(
@@ -1843,16 +2290,27 @@ if PYSIDE_AVAILABLE:
                 self.current_live_command = None
                 self.current_process_kind = ""
                 self._show_live_error(str(exc))
+                if kind in {"monitor", "execute", "smart_normalize", "smart_inspect"}:
+                    self._set_runtime_stage("FAILED", detail=str(exc), terminal=True)
                 if self._restore_after_live_process:
                     self.showNormal()
                     self.raise_()
                     self.activateWindow()
                     self._restore_after_live_process = False
-                return
+                return False
             if kind == "execute":
                 self._append_ui_event("EXECUTE_PROCESS_STARTED")
+                self._set_runtime_stage("EXECUTING_BUY")
+            elif kind == "monitor":
+                self._append_ui_event("MONITOR_TEST_PROCESS_STARTED")
+                self._set_runtime_stage("MONITOR_TEST", start=True)
             self.live_log_panel.set_run_paths(command.run_paths)
-            self.tabs.setCurrentWidget(self.run_tab if kind in {"monitor", "execute"} else self.logs_tab)
+            self.tabs.setCurrentWidget(
+                self.run_tab
+                if kind in {"monitor", "execute", "smart_normalize", "smart_inspect"}
+                else self.logs_tab
+            )
+            return True
 
         def _show_command_preview(self, command: BuiltUiCommand) -> None:
             preview = command.preview()
@@ -1910,12 +2368,19 @@ if PYSIDE_AVAILABLE:
             self._start_non_armed_command(command, kind=f"capture:{page}")
 
         def _on_stop_live(self) -> None:
+            if self._smart_execute_active:
+                self._smart_execute_stop_requested = True
+                self._append_ui_event("SMART_EXECUTE_STOPPED_BY_USER")
+            if self.process_runner.is_running or self._smart_execute_active:
+                self._set_runtime_stage("STOPPING")
             self.live_status_panel.safety_state_value.setText("STOP_REQUESTED")
             self.live_log_panel.append_stream(
                 "\n[UI] Stop requested. An already-clicked game action cannot be recalled.\n",
                 "stderr",
             )
             self.process_runner.stop()
+            if self._smart_execute_active and not self.process_runner.is_running:
+                self._finish_smart_execute("STOPPED", keep_steps=True)
 
         def _on_emergency_stop_live(self) -> None:
             self._request_emergency_stop(source="button")
@@ -1938,16 +2403,19 @@ if PYSIDE_AVAILABLE:
                 button.setEnabled(not running)
             if running:
                 self.live_status_panel.set_process_running()
+            if self._smart_execute_active:
+                self._set_smart_execute_controls_enabled(False)
             self.live_log_panel.set_running(running)
+            self._apply_runtime_button_state()
             self._render_safety_chips()
 
         def _on_process_stdout(self, text: str) -> None:
-            if self.current_process_kind == "inspect":
+            if self.current_process_kind in {"inspect", "smart_inspect"}:
                 self._inspect_output_chunks.append(text)
             self.live_log_panel.append_stream(text, "stdout")
 
         def _on_process_stderr(self, text: str) -> None:
-            if self.current_process_kind == "inspect":
+            if self.current_process_kind in {"inspect", "smart_inspect"}:
                 self._inspect_output_chunks.append(text)
             self.live_log_panel.append_stream(text, "stderr")
 
@@ -2099,6 +2567,130 @@ if PYSIDE_AVAILABLE:
 
             )
 
+        def _set_smart_execute_stage(
+            self,
+            stage: str,
+            *,
+            summary: str = "",
+            normalize: str | None = None,
+            inspect: str | None = None,
+            setup: str | None = None,
+            monitor: str | None = None,
+            execute: str | None = None,
+        ) -> None:
+            self._smart_execute_stage = stage
+            if summary:
+                self._smart_execute_summary = summary
+            updates = {
+                "normalize": normalize,
+                "inspect": inspect,
+                "setup": setup,
+                "monitor": monitor,
+                "execute": execute,
+            }
+            for key, value in updates.items():
+                if value is not None:
+                    self._smart_execute_step_states[key] = value
+            if hasattr(self, "run_view"):
+                self.run_view.update_workflow_steps()
+
+        def _finish_smart_execute(self, outcome: str, *, keep_steps: bool = False) -> None:
+            if outcome == "FINISHED":
+                self._append_ui_event("SMART_EXECUTE_FINISHED")
+                self._set_runtime_stage("FINISHED", terminal=True)
+            elif outcome == "STOPPED":
+                self._append_ui_event("SMART_EXECUTE_STOPPED_BY_USER")
+                self._set_smart_execute_stage(
+                    "STOPPED",
+                    summary=translate("smart_execute.stopped", self.live_config.language),
+                    execute="stopped",
+                )
+                self._set_runtime_stage("STOPPING", detail="USER_STOPPED", terminal=True)
+            elif outcome == "FAILED" and self._runtime_stage not in {"BLOCKED", "CANCELLED", "FAILED"}:
+                self._set_runtime_stage("FAILED", terminal=True)
+            self._smart_execute_active = False
+            self._smart_execute_stop_requested = False
+            self._smart_execute_stage = outcome
+            if not keep_steps and outcome == "FINISHED":
+                self._smart_execute_step_states = {}
+                self._smart_execute_summary = ""
+            self._set_smart_execute_controls_enabled(True)
+            if hasattr(self, "run_view"):
+                self.run_view.refresh_summaries()
+
+        def _set_smart_execute_controls_enabled(self, enabled: bool) -> None:
+            if enabled:
+                self.live_control_panel.set_live_running(False)
+                self.live_config_panel.set_live_editing_enabled(True)
+            for button in (
+                self.normalize_window_button,
+                self.inspect_geometry_button,
+                self.focus_game_button,
+                self.run_normalize_button,
+                self.run_inspect_button,
+                self.run_focus_game_button,
+            ):
+                button.setEnabled(enabled and not self.process_runner.is_running)
+            if not enabled:
+                self.live_control_panel.monitor_button.setEnabled(False)
+                self.live_control_panel.execute_button.setEnabled(False)
+                self.live_control_panel.stop_live_button.setEnabled(self.process_runner.is_running)
+                self.live_control_panel.emergency_stop_live_button.setEnabled(True)
+            self._apply_runtime_button_state()
+
+        def _handle_smart_execute_process_finished(self, kind: str, exit_code: int) -> None:
+            if self._smart_execute_stop_requested:
+                self._finish_smart_execute("STOPPED", keep_steps=True)
+                self.current_process_kind = ""
+                return
+            try:
+                config = self._collect_live_config()
+            except ValueError as exc:
+                self._append_ui_event("SMART_EXECUTE_EARLY_BLOCKED", reason=str(exc))
+                self._show_live_error(str(exc))
+                self._finish_smart_execute("FAILED", keep_steps=True)
+                self.current_process_kind = ""
+                return
+            config.allow_submit_buy = True
+            config.confirm_submit_token = ""
+            config.trusted_max_price_click_token = ""
+            if kind == "smart_normalize":
+                self.window_normalized_badge.setText(
+                    f"Window normalized: {'pass' if exit_code == 0 else 'fail'}"
+                )
+                if exit_code != 0:
+                    message = (
+                        "Không thể chuẩn hóa cửa sổ game. Hãy kiểm tra FC Online đang mở rồi thử lại."
+                        if config.language == "vi"
+                        else "Could not normalize the game window. Make sure FC Online is open and try again."
+                    )
+                    self._append_ui_event("SMART_EXECUTE_NORMALIZE_FAILED", exit_code=exit_code)
+                    self._show_live_error(message)
+                    self._set_smart_execute_stage("FAILED", summary=message, normalize="failed", execute="blocked")
+                    self._finish_smart_execute("FAILED", keep_steps=True)
+                    self.current_process_kind = ""
+                    return
+                self._append_ui_event("SMART_EXECUTE_NORMALIZE_SUCCEEDED")
+                self._set_smart_execute_stage("INSPECTING", normalize="complete")
+                if not self._start_smart_execute_inspect(config):
+                    self._finish_smart_execute("FAILED", keep_steps=True)
+                return
+            if kind == "smart_inspect":
+                inspected = self._finalize_inspect_geometry_state(exit_code)
+                if not inspected:
+                    message = translate("smart_execute.inspect_failed", config.language)
+                    self._append_ui_event("SMART_EXECUTE_INSPECT_FAILED", exit_code=exit_code)
+                    self._show_live_error(message)
+                    self._set_smart_execute_stage("FAILED", summary=message, inspect="failed", execute="blocked")
+                    self._finish_smart_execute("FAILED", keep_steps=True)
+                    self.current_process_kind = ""
+                    return
+                self._append_ui_event("SMART_EXECUTE_INSPECT_SUCCEEDED")
+                self._set_smart_execute_stage("PREFLIGHT", inspect="complete", setup="complete")
+                if not self._continue_smart_execute_after_inspect(config):
+                    self._finish_smart_execute("FAILED", keep_steps=True)
+                    self.current_process_kind = ""
+
         def _finalize_inspect_geometry_state(self, exit_code: int) -> bool:
             text = "".join(self._inspect_output_chunks)
             payload = extract_last_json_object(text)
@@ -2129,20 +2721,28 @@ if PYSIDE_AVAILABLE:
             return False
 
         def _on_live_process_finished(self, exit_code: int) -> None:
+            kind = self.current_process_kind
             self.live_log_panel.append_stream(f"\n[UI] Process exited with code {exit_code}.\n")
             self.live_log_panel.finish_run(exit_code)
-            if self.current_process_kind.startswith("benchmark:"):
-                self._render_benchmark_result(self.current_process_kind.split(":", 1)[1])
+            if kind in {"smart_normalize", "smart_inspect"}:
+                if not self._smart_execute_active and not self._smart_execute_stop_requested:
+                    self.current_process_kind = ""
+                    self._render_safety_chips()
+                    return
+                self._handle_smart_execute_process_finished(kind, exit_code)
+                return
+            if kind.startswith("benchmark:"):
+                self._render_benchmark_result(kind.split(":", 1)[1])
                 self.ocr_benchmark_badge.setText(
                     f"OCR benchmark: {'pass' if exit_code == 0 else 'fail'}"
                 )
-            elif self.current_process_kind == "normalize":
+            elif kind == "normalize":
                 self.window_normalized_badge.setText(
                     f"Window normalized: {'pass' if exit_code == 0 else 'fail'}"
                 )
-            elif self.current_process_kind == "inspect":
+            elif kind == "inspect":
                 self._finalize_inspect_geometry_state(exit_code)
-            elif self.current_process_kind == "monitor":
+            elif kind == "monitor":
                 self._last_monitor_passed = exit_code == 0
                 self.monitor_result_badge.setText(
                     f"Monitor-test last result: {'pass' if exit_code == 0 else 'fail'}"
@@ -2157,12 +2757,27 @@ if PYSIDE_AVAILABLE:
                 self.activateWindow()
                 self._restore_after_live_process = False
             self.current_process_kind = ""
+            if kind == "execute" and self._smart_execute_active:
+                self._finish_smart_execute("FINISHED")
+            elif kind in {"monitor", "execute"}:
+                self._set_runtime_stage(
+                    "FINISHED" if exit_code == 0 else "FAILED",
+                    detail=f"exit_code={exit_code}",
+                    terminal=True,
+                )
+            elif self._runtime_stage in {"STOPPING", "MONITOR_TEST", "EXECUTING_BUY"}:
+                self._set_runtime_stage(
+                    "FINISHED" if exit_code == 0 else "FAILED",
+                    detail=f"exit_code={exit_code}",
+                    terminal=True,
+                )
             self._render_safety_chips()
 
         def _on_live_process_error(self, message: str) -> None:
             self.live_log_panel.append_stream(f"\n[UI] {message}\n", "stderr")
             self.live_log_panel.set_error(message)
             self.live_status_panel.last_error_value.setText(message)
+            self._set_runtime_stage("FAILED", detail=message, terminal=True)
             if self._restore_after_live_process and not self.process_runner.is_running:
                 self.showNormal()
                 self.raise_()
@@ -2174,6 +2789,7 @@ if PYSIDE_AVAILABLE:
             self.live_status_panel.set_emergency_stopped()
             self.live_log_panel.append_stream("\n[UI] EMERGENCY STOPPED.\n", "stderr")
             self.live_log_panel.set_error("EMERGENCY_STOPPED", aborted=True)
+            self._set_runtime_stage("CANCELLED", detail="EMERGENCY_STOPPED", terminal=True)
             self._render_safety_chips()
 
         def _request_emergency_stop(self, *, source: str) -> None:
@@ -2185,9 +2801,11 @@ if PYSIDE_AVAILABLE:
                     f"\n[UI] {translate('hotkey.triggered', self.live_config.language)}\n",
                     "stderr",
                 )
+                self._set_runtime_stage("CANCELLED", detail="EMERGENCY_STOP_NO_PROCESS_RUNNING", terminal=True)
                 return
             self.process_runner.emergency_stop()
             self._append_ui_event("EMERGENCY_STOP_PROCESS_KILLED", source=source)
+            self._set_runtime_stage("STOPPING", detail="EMERGENCY_STOP")
 
         def _on_emergency_hotkey_triggered(self, hotkey: str) -> None:
             self._append_ui_event("EMERGENCY_HOTKEY_TRIGGERED", hotkey=hotkey)
@@ -2531,6 +3149,7 @@ if PYSIDE_AVAILABLE:
             )
             self._mark_execute_ack_attention(reason_code)
             self._show_live_error(f"{reason_code}: {message}")
+            self._set_runtime_stage("BLOCKED", detail=reason_code, terminal=True)
             self._show_user_warning("Execute BUY blocked", message)
 
         def _mark_execute_ack_attention(self, reason_code: str) -> None:
@@ -2686,6 +3305,7 @@ if PYSIDE_AVAILABLE:
             self.log_panel.set_idle()
             self.live_status_panel.set_idle()
             self.live_control_panel.set_live_running(False)
+            self._set_runtime_stage("IDLE")
             self._render_profile_state()
 
         def _show_validation_error(self, message: str) -> None:

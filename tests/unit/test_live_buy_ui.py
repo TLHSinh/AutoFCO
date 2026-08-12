@@ -252,6 +252,182 @@ class LiveBuyMainWindowTests(unittest.TestCase):
         self.assertNotIn("PROFILE_STATUS_UNKNOWN", reason_codes)
         self.assertTrue(result.can_continue)
 
+    def test_smart_execute_missing_ack_blocks_before_normalize(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        window.live_control_panel.execute_ack_checkbox.setChecked(False)
+
+        with (
+            patch.object(window.process_runner, "start") as start_process,
+            patch.object(window, "_show_user_warning"),
+        ):
+            window._on_execute_buy()
+
+        start_process.assert_not_called()
+        log = window.live_log_panel.live_log.toPlainText()
+        self.assertIn("SMART_EXECUTE_BUTTON_CLICKED", log)
+        self.assertIn("SMART_EXECUTE_EARLY_BLOCKED", log)
+        self.assertIn("EXECUTE_ACK_NOT_CHECKED", log)
+        self.assertTrue(window.execute_safety_section.is_expanded)
+        self.assertTrue(window.live_control_panel.execute_ack_checkbox.property("attention"))
+
+    def test_smart_execute_runs_normalize_then_inspect_then_execute_preparation(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        window.live_control_panel.execute_ack_checkbox.setChecked(True)
+        window.live_control_panel.submit_fast_skip_ack_checkbox.setChecked(True)
+        started: list[list[str]] = []
+        preflight_reasons: list[set[str]] = []
+        prepared: list[tuple[list[str], str, str]] = []
+
+        def fake_start(arguments: list[str], **_kwargs: object) -> None:
+            started.append(arguments)
+
+        def accept_preflight(result: object) -> bool:
+            preflight_reasons.append({check.reason_code for check in result.checks})
+            return True
+
+        def prepare_live(command: object, *, kind: str, arming_phrase: str) -> bool:
+            prepared.append((command.as_list(), kind, arming_phrase))
+            return True
+
+        with (
+            patch.object(window.process_runner, "start", side_effect=fake_start),
+            patch.object(window, "_show_execute_preflight_dialog", side_effect=accept_preflight),
+            patch.object(window, "_confirm_execute_start", return_value=True),
+            patch.object(window, "_prepare_live_run", side_effect=prepare_live),
+        ):
+            window._on_execute_buy()
+            self.assertEqual(window.current_process_kind, "smart_normalize")
+            self.assertIn("scripts/check_game_window.py", started[0])
+            self.assertIn("--normalize-window", started[0])
+
+            window._on_live_process_finished(0)
+            self.assertEqual(window.current_process_kind, "smart_inspect")
+            self.assertIn("scripts/inspect_game_geometry.py", started[1])
+
+            window._inspect_output_chunks = [json.dumps(_matched_inspect_payload(), indent=2)]
+            window._on_live_process_finished(0)
+
+        self.assertEqual(len(started), 2)
+        self.assertEqual(prepared[0][1], "execute")
+        self.assertEqual(prepared[0][2], "ARM SINGLE BUY")
+        execute_command = prepared[0][0]
+        self.assertIn("scripts/run_live_buy_workflow.py", execute_command)
+        self.assertIn("--allow-submit-buy", execute_command)
+        self.assertIn("CONFIRM_SINGLE_BUY", execute_command)
+        self.assertIn("TRUST_BUY_MAX_PRICE_CLICK", execute_command)
+        self.assertNotIn("GEOMETRY_NOT_INSPECTED", preflight_reasons[0])
+        self.assertEqual(window.profile_state.status, "validated")
+        log = window.live_log_panel.live_log.toPlainText()
+        self.assertIn("SMART_EXECUTE_NORMALIZE_STARTED", log)
+        self.assertIn("SMART_EXECUTE_NORMALIZE_SUCCEEDED", log)
+        self.assertIn("SMART_EXECUTE_INSPECT_STARTED", log)
+        self.assertIn("SMART_EXECUTE_INSPECT_SUCCEEDED", log)
+        self.assertIn("SMART_EXECUTE_PREFLIGHT_PASSED", log)
+        self.assertIn("SMART_EXECUTE_PROCESS_STARTED", log)
+
+    def test_runtime_timer_starts_with_smart_execute_setup(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        window.live_control_panel.execute_ack_checkbox.setChecked(True)
+        window.live_control_panel.submit_fast_skip_ack_checkbox.setChecked(True)
+
+        with patch.object(window.process_runner, "start"):
+            window._on_execute_buy()
+
+        self.assertEqual(window._runtime_stage, "NORMALIZING")
+        self.assertTrue(window._runtime_timer.isActive())
+        self.assertIn("Đang chuẩn hóa", window.run_view.runtime_indicator_label.text())
+        self.assertEqual(window.live_control_panel.execute_button.property("runtimeState"), "preparing")
+        self.assertEqual(window.live_control_panel.execute_button.text(), "Đang chuẩn bị...")
+
+    def test_runtime_stage_execute_makes_execute_button_green_active(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+
+        window._set_runtime_stage("EXECUTING_BUY", start=True)
+
+        button = window.live_control_panel.execute_button
+        self.assertEqual(button.property("runtimeState"), "executing")
+        self.assertEqual(button.text(), "Đang mua thật...")
+        self.assertFalse(button.isEnabled())
+        self.assertIn("Đang mua thật", window.run_view.runtime_indicator_label.text())
+
+    def test_runtime_stage_finish_stops_timer_and_restores_execute_label(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+
+        window._set_runtime_stage("EXECUTING_BUY", start=True)
+        window._set_runtime_stage("FINISHED", terminal=True)
+
+        self.assertFalse(window._runtime_timer.isActive())
+        self.assertEqual(window.live_control_panel.execute_button.property("runtimeState"), "idle")
+        self.assertEqual(window.live_control_panel.execute_button.text(), "Chạy mua thật")
+        self.assertIn("Hoàn tất", window.run_view.runtime_indicator_label.text())
+
+    def test_monitor_process_started_sets_monitor_runtime_without_submit_tokens(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        command = window.command_builder.monitor_test(window._collect_live_config())
+
+        with patch.object(window.process_runner, "start"):
+            self.assertTrue(
+                window._start_command(
+                    command,
+                    kind="monitor",
+                    arming_phrase="ARM BUY MONITOR TEST",
+                )
+            )
+
+        self.assertEqual(window._runtime_stage, "MONITOR_TEST")
+        self.assertEqual(window.live_control_panel.monitor_button.property("runtimeState"), "monitor")
+        self.assertIn("Đang chạy thử", window.run_view.runtime_indicator_label.text())
+        joined = " ".join(command.as_list())
+        self.assertNotIn("CONFIRM_SINGLE_BUY", joined)
+        self.assertNotIn("TRUST_BUY_MAX_PRICE_CLICK", joined)
+
+    def test_smart_execute_normalize_failure_stops_before_inspect(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        window.live_control_panel.execute_ack_checkbox.setChecked(True)
+        window.live_control_panel.submit_fast_skip_ack_checkbox.setChecked(True)
+        started: list[list[str]] = []
+
+        with (
+            patch.object(window.process_runner, "start", side_effect=lambda args, **_kwargs: started.append(args)),
+            patch.object(window, "_show_user_warning"),
+        ):
+            window._on_execute_buy()
+            window._on_live_process_finished(1)
+
+        self.assertEqual(len(started), 1)
+        self.assertEqual(window.current_process_kind, "")
+        log = window.live_log_panel.live_log.toPlainText()
+        self.assertIn("SMART_EXECUTE_NORMALIZE_FAILED", log)
+        self.assertNotIn("SMART_EXECUTE_INSPECT_STARTED", log)
+
+    def test_smart_execute_unvalidated_profile_stops_before_execute(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        window.live_control_panel.execute_ack_checkbox.setChecked(True)
+        window.live_control_panel.submit_fast_skip_ack_checkbox.setChecked(True)
+        window.profile_state = UiProfileState(
+            profile_id="laptop",
+            status="unvalidated",
+            physical_client="1600x900",
+            canonical_physical_client="1600x900",
+            fixed_profile_path="configs/fixed_profiles/laptop.fixed.json",
+            digit_template_dir="configs/ocr_digit_templates/laptop/v1",
+            last_inspect_time="2026-08-11T12:00:00+07:00",
+            geometry_match_status="exact match",
+        )
+
+        with (
+            patch.object(window, "_prepare_live_run") as prepare_live,
+            patch.object(window, "_show_execute_blocked") as show_blocked,
+        ):
+            continued = window._continue_smart_execute_after_inspect(LiveBuyUiConfig(allow_submit_buy=True))
+
+        self.assertFalse(continued)
+        prepare_live.assert_not_called()
+        show_blocked.assert_called_once()
+        log = window.live_log_panel.live_log.toPlainText()
+        self.assertIn("PROFILE_NOT_VALIDATED", log)
+        self.assertNotIn("SMART_EXECUTE_PROCESS_STARTED", log)
+
     def test_inspect_final_json_is_preferred_over_prior_event_lines(self) -> None:
         window = main_window_module.MainWindow(admin_checker=lambda: True)
         window._on_live_event(
@@ -800,12 +976,13 @@ class LiveBuyMainWindowTests(unittest.TestCase):
         window.profile_state.status = "validated"
         window.live_control_panel.execute_ack_checkbox.setChecked(True)
         window.live_control_panel.submit_fast_skip_ack_checkbox.setChecked(True)
-        with patch.object(window, "_show_execute_preflight_dialog", return_value=False), patch.object(
+        with patch.object(window, "_show_execute_preflight_dialog", return_value=True), patch.object(
             window, "_show_user_warning"
         ):
-            window._on_execute_buy()
+            continued = window._continue_smart_execute_after_inspect(LiveBuyUiConfig(allow_submit_buy=True))
 
         log_text = window.live_log_panel.live_log.toPlainText()
+        self.assertFalse(continued)
         self.assertIn("GEOMETRY_NOT_INSPECTED", log_text)
         self.assertIn("GEOMETRY_NOT_INSPECTED", window.live_status_panel.last_error_value.text())
 
@@ -826,7 +1003,9 @@ class LiveBuyMainWindowTests(unittest.TestCase):
         with patch.object(window, "_show_execute_preflight_dialog", return_value=True), patch.object(
             window, "_confirm_execute_start", return_value=True
         ), patch.object(window, "_prepare_live_run") as prepare:
-            window._on_execute_buy()
+            self.assertTrue(
+                window._continue_smart_execute_after_inspect(LiveBuyUiConfig(allow_submit_buy=True))
+            )
             command = prepare.call_args.args[0]
             captured["command"] = command.as_list()
             captured["arming_phrase"] = prepare.call_args.kwargs["arming_phrase"]

@@ -47,10 +47,10 @@ except ModuleNotFoundError as exc:  # pragma: no cover
 
 RUN_CARD_ORDER = (
     "quick_start",
+    "execute_safety",
     "buy_setup",
     "environment",
     "live_behavior",
-    "execute_safety",
     "live_status",
     "workflow_steps",
     "timing",
@@ -61,7 +61,9 @@ RUN_CARD_ORDER = (
     "command_details",
 )
 
-DEFAULT_CARD_STATE = {key: key in {"quick_start", "buy_setup"} for key in RUN_CARD_ORDER}
+DEFAULT_CARD_STATE = {
+    key: key in {"quick_start", "execute_safety", "buy_setup"} for key in RUN_CARD_ORDER
+}
 
 
 if PYSIDE_AVAILABLE:
@@ -102,12 +104,14 @@ if PYSIDE_AVAILABLE:
         def _build_page_menu(self) -> None:
             row = QHBoxLayout()
             row.setContentsMargins(0, 0, 0, 0)
-            row.addStretch(1)
             self.layout_menu_button = QToolButton()
             self.layout_menu_button.setObjectName("runLayoutMenuButton")
-            self.layout_menu_button.setText("...")
+            self.layout_menu_button.setText("Layout ▾")
             self.layout_menu_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
             self.layout_menu_button.setAccessibleName("Run layout options")
+            self.layout_menu_button.setAccessibleDescription(
+                "Open Run tab layout controls."
+            )
             self.layout_menu = QMenu(self.layout_menu_button)
             self.collapse_all_action = self.layout_menu.addAction("Collapse all")
             self.basic_layout_action = self.layout_menu.addAction("Basic layout")
@@ -115,12 +119,32 @@ if PYSIDE_AVAILABLE:
             self.reset_layout_action = self.layout_menu.addAction("Reset layout")
             self.layout_menu_button.setMenu(self.layout_menu)
             row.addWidget(self.layout_menu_button)
+            row.addStretch(1)
+            self.runtime_indicator_label = QLabel("Idle")
+            self.runtime_indicator_label.setObjectName("runtimeIndicator")
+            self.runtime_indicator_label.setProperty("state", "idle")
+            self.runtime_indicator_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.runtime_indicator_label.setSizePolicy(
+                QSizePolicy.Policy.Maximum,
+                QSizePolicy.Policy.Fixed,
+            )
+            self.runtime_indicator_label.setAccessibleName("Run runtime indicator")
+            self.runtime_indicator_label.setAccessibleDescription("Current live run stage.")
+            row.addWidget(self.runtime_indicator_label, 0, Qt.AlignmentFlag.AlignRight)
             self.layout_root.addLayout(row)
 
             self.collapse_all_action.triggered.connect(self.collapse_all)
             self.basic_layout_action.triggered.connect(self.basic_layout)
             self.expand_all_action.triggered.connect(self.expand_all)
             self.reset_layout_action.triggered.connect(self.reset_layout)
+
+        def update_runtime_indicator(self, text: str, tooltip: str, state: str) -> None:
+            self.runtime_indicator_label.setText(text)
+            self.runtime_indicator_label.setToolTip(tooltip)
+            self.runtime_indicator_label.setAccessibleDescription(tooltip)
+            self.runtime_indicator_label.setProperty("state", state)
+            self.runtime_indicator_label.style().unpolish(self.runtime_indicator_label)
+            self.runtime_indicator_label.style().polish(self.runtime_indicator_label)
 
         def _add_card(
             self,
@@ -144,10 +168,10 @@ if PYSIDE_AVAILABLE:
 
         def _build_cards(self) -> None:
             self._build_quick_start()
+            self._build_execute_safety()
             self._build_buy_setup()
             self._build_environment()
             self._build_live_behavior()
-            self._build_execute_safety()
             self._build_live_status()
             self._build_workflow_steps()
             self._build_advanced_cards()
@@ -726,7 +750,7 @@ if PYSIDE_AVAILABLE:
 
         def basic_layout(self) -> None:
             for key, card in self.cards.items():
-                card.set_expanded(key in {"quick_start", "buy_setup"})
+                card.set_expanded(key in {"quick_start", "execute_safety", "buy_setup"})
             self.owner._remember_run_section_state("layout")
 
         def expand_all(self) -> None:
@@ -876,6 +900,8 @@ if PYSIDE_AVAILABLE:
             self.reset_layout_action.setText(
                 "Khôi phục bố cục mặc định" if vietnamese else "Reset layout"
             )
+            self.layout_menu_button.setText("Bố cục ▾" if vietnamese else "Layout ▾")
+            self.layout_menu_button.setAccessibleName("Bố cục" if vietnamese else "Layout")
             self.token_policy_button.setText(
                 "Xem chính sách token" if vietnamese else "Show token policy"
             )
@@ -1045,17 +1071,63 @@ if PYSIDE_AVAILABLE:
         def update_workflow_steps(self) -> None:
             owner = self.owner
             vi = owner.live_config.language == "vi"
+            smart_states = getattr(owner, "_smart_execute_step_states", {})
             normalized = "pass" in owner.window_normalized_badge.text().lower()
             inspected = owner.profile_state.last_inspect_time != "never"
             configured = owner.live_config_panel.favorite_row_input.value() >= 1
             monitor_passed = owner._last_monitor_passed
             execute_started = owner.current_process_kind == "execute"
-            complete = (normalized, inspected, configured, monitor_passed, execute_started)
             names = (
                 ("Chuẩn hóa", "Kiểm tra profile", "Thiết lập dòng/giờ", "Chạy thử", "Mua thật")
                 if vi
                 else ("Normalize", "Inspect Profile", "Set row/time", "Monitor-Test", "Execute BUY")
             )
+            if smart_states:
+                keys = ("normalize", "inspect", "setup", "monitor", "execute")
+                state_text = {
+                    "pending": "Chờ" if vi else "Pending",
+                    "running": "Đang chạy" if vi else "Running",
+                    "complete": "Hoàn tất" if vi else "Complete",
+                    "failed": "Lỗi" if vi else "Failed",
+                    "blocked": "Bị chặn" if vi else "Blocked",
+                    "cancelled": "Đã hủy" if vi else "Cancelled",
+                    "stopped": "Đã dừng" if vi else "Stopped",
+                    "warning": "Cảnh báo" if vi else "Warning",
+                }
+                tone_by_state = {
+                    "complete": "complete",
+                    "running": "recommended",
+                    "warning": "recommended",
+                    "failed": "failed",
+                    "blocked": "failed",
+                    "cancelled": "pending",
+                    "stopped": "pending",
+                }
+                for index, (label, name, key) in enumerate(
+                    zip(owner.live_buy_step_labels, names, keys)
+                ):
+                    state = str(smart_states.get(key, "pending"))
+                    label.setText(f"{index + 1}. {name} — {state_text.get(state, state)}")
+                    label.setProperty("state", tone_by_state.get(state, "pending"))
+                    label.style().unpolish(label)
+                    label.style().polish(label)
+                runtime_stage = getattr(owner, "_runtime_stage", "IDLE")
+                runtime_text = getattr(owner, "_runtime_visible_text", "")
+                summary = runtime_text if runtime_stage != "IDLE" and runtime_text else getattr(owner, "_smart_execute_summary", "") or (
+                    "Smart Execute" if not vi else "Mua thật thông minh"
+                )
+                self.cards["workflow_steps"].set_summary(
+                    summary,
+                    tone=(
+                        "danger"
+                        if any(smart_states.get(key) in {"failed", "blocked"} for key in keys)
+                        else "running"
+                        if any(smart_states.get(key) == "running" for key in keys)
+                        else "success"
+                    ),
+                )
+                return
+            complete = (normalized, inspected, configured, monitor_passed, execute_started)
             try:
                 recommended = complete.index(False)
             except ValueError:

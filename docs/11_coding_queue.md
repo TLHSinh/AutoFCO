@@ -128,6 +128,8 @@ This milestone adds the first explicitly authorized real-click workflow for BUY 
 | T-111B Diagnostics/Calibration/Settings UX | DONE    | Operational tabs now use responsive progressive disclosure, friendly profile states, BUY-first calibration filtering with retained technical data, grouped bilingual settings, and accessible native checkbox rendering. |
 | T-111C Logs/Accessibility/Regression Audit | DONE    | Logs now prioritizes friendly run results and filtered events, keeps raw/command details collapsed, uses theme-aware severity, supports compact file actions, and completes five-tab responsive/accessibility regression coverage. |
 | T-111D Multi-Theme Color System            | DONE    | System, Soft Light, Graphite Dark, Midnight Blue, Warm Gray, and Forest Teal palettes now come from shared tokens with anti-glare light fallback, legacy light/dark migration, Settings preview, semantic safety colors, and no workflow changes. |
+| T-112A Smart Execute Pipeline              | DONE    | Execute Safety is placed directly after Quick Start, and Execute BUY now runs the existing Normalize then Inspect commands before unchanged execute preflight, destructive confirmation, and guarded CLI start. |
+| T-112B Execute Runtime Indicator           | DONE    | Run now shows a top-right elapsed stage indicator, moves Layout to top-left, and switches Execute/Monitor button presentation during setup/running without changing command or workflow safety. |
 
 ## 3. Completed Tickets
 

@@ -258,6 +258,10 @@ Read the price column.
 Read the quantity column.
 If the last row price matches CurrentMaxPrice and quantity is less than 5, consider the buy order successful.
 Formal BUY success rule: price == CurrentMaxPrice and quantity < 5.
+
+6.9 UI Runtime Presentation
+
+The PySide6 UI may show a presentation-only elapsed timer and current stage for Smart Execute setup, Monitor-Test, and Execute BUY. These indicators do not influence workflow decisions. The CLI workflow, submit gates, arming prompt, foreground/focus/profile guards, OCR confidence checks, reset-ratio validation, click permission, and single-submit invariant remain authoritative.
 The calibrated fixed-coordinate contract uses `favorite.player_rows_area`, `favorite.buy_open_button`, `buy.max_price`, `buy.price_input`, `buy.confirm_button`, `buy.cancel_button`, and `buy.order_table_last_row`. T-102G validates the corrected metadata. Dynamic table scanning remains disabled because the direct last-row crop is the current source of truth; no click or workflow is executed.
 T-102F interprets these calibrated coordinates as physical `1920x1080` game-client pixels. A logical `1280x720` geometry report at 150% Windows scale is diagnostic input only and must pass DPI-scale plus physical-capture compatibility checks before these crops are used. T-102G reads the direct BUY row as `price quantity`, compares normalized base prices, and previews `quantity < 5`; this remains diagnostic and does not enable workflow execution. T-102H may use parser-scored OCR candidates and split-row fallback for the same calibrated row, but this remains read-only diagnostic evidence and must not trigger submission or clicking.
 T-105A adds an offline digit-template recognizer for the fixed-profile `buy.max_price` crop only. It reads full crop PNGs from disk, segments dark foreground glyphs by column projection, matches only digit/comma/B templates, validates `^\d{1,3}(,\d{3})*B$`, and normalizes B-suffix prices to base values. This recognizer is an offline calibration/benchmark tool; it does not capture the screen, use Tesseract/PaddleOCR, click, type, select prices, or change live BUY workflow behavior.
@@ -645,7 +649,7 @@ Safety Controls are grouped by setup, run, and stop actions. Basic BUY inputs us
 
 ### 13.6 T-111 / UI-V2 RUN presentation
 
-The Run presentation is rebuilt as 13 independent collapsible cards in this fixed order: Quick Start, BUY Setup, Environment, Live Behavior, Execute Safety, Live Status, Workflow Steps, Timing, Reset Validation, Recovery, Submit Fast, Logs & Output, and Command Details. Basic layout expands only Quick Start and BUY Setup. Collapse all hides every card body and leaves only the small layout menu; there is no permanent Live Safety strip, critical-status block, command summary, or duplicate action bar.
+The Run presentation is rebuilt as 13 independent collapsible cards in this fixed order: Quick Start, Execute Safety, BUY Setup, Environment, Live Behavior, Live Status, Workflow Steps, Timing, Reset Validation, Recovery, Submit Fast, Logs & Output, and Command Details. Basic layout expands Quick Start, Execute Safety, and BUY Setup so the required execute acknowledgements sit directly under the Monitor-Test / Execute BUY action row. Collapse all hides every card body and leaves only the small layout menu; there is no permanent Live Safety strip, critical-status block, command summary, or duplicate action bar.
 
 Quick Start owns the visible Normalize, Inspect Profile, Focus Game, Monitor-Test, Execute BUY, Stop, and Emergency Stop controls. Environment and Live Status reuse the existing controller state through compact key/value panels, with long profile identifiers and paths kept in tooltips. Command Details stays collapsed by default and its preview cannot set the main-window width.
 
@@ -672,3 +676,11 @@ Diagnostics shows friendly inspection states and keeps raw IDs, paths, timestamp
 The Logs tab consumes the same parsed events and QProcess output as before, but presents a friendly latest-run summary before filtered events. Raw stdout/stderr and the exact command remain collapsed and available for debugging. Log severity coloring is presentation-only and does not alter event parsing, state transitions, stop behavior, or saved logs.
 
 Full log paths remain authoritative for open operations even though the visible UI shows compact filenames. Monitor-Test and Execute still originate from Run; removing the obsolete hidden Diagnostics Monitor-Test button does not remove or change either command path. Keyboard navigation, accessible descriptions, textual status, responsive reflow, and Light/Dark focus contrast are presentation concerns only.
+
+### 13.10 T-112A Smart Execute pipeline
+
+Execute BUY in the PySide6 UI now runs a Smart Execute sequence by default. The UI first performs cheap local checks for a running process, Administrator state, favorite row/reset time validity, acknowledgement checkboxes, and static submit-token policy. If these fail, it expands Execute Safety and stops before any subprocess starts.
+
+When early checks pass, the UI reuses the existing Normalize Window QProcess command, waits for it to exit successfully, then reuses the existing Inspect Geometry QProcess command. Smart Inspect feeds the same output parser and `_finalize_inspect_geometry_state()` path as manual Inspect, so execute preflight sees `geometry_inspected=true`, the selected profile status, and exact/tolerance match metadata from the shared UI session state. Unvalidated profiles still block Execute; validated tolerance matches remain warnings.
+
+Only after Normalize and Inspect succeed does the UI run the existing execute preflight, show the existing destructive confirmation with Smart Execute context, run the existing live visibility/countdown/focus preparation, and start the unchanged execute command with `--allow-submit-buy`, `CONFIRM_SINGLE_BUY`, and `TRUST_BUY_MAX_PRICE_CLICK`. The UI still sends `ARM SINGLE BUY` only after the matching CLI prompt is detected. Monitor-Test remains separate and does not receive submit tokens.
