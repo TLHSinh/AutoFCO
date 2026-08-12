@@ -6,6 +6,8 @@ from pathlib import Path
 import re
 from typing import Any
 
+from fc_auto.ui.theme import THEME_CHOICES, normalize_theme_id
+
 
 _TIME_PATTERN = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$")
 _NON_PERSISTED_FIELDS = {
@@ -14,7 +16,6 @@ _NON_PERSISTED_FIELDS = {
     "trusted_max_price_click_token",
 }
 _LIVE_RUN_UI_VISIBILITY_MODES = {"ask_each_time", "minimize_before_run", "keep_visible"}
-_THEMES = {"system", "dark", "light"}
 
 
 @dataclass(slots=True)
@@ -113,8 +114,9 @@ class LiveBuyUiConfig:
             raise ValueError("buy.max_price must use digit-template decision OCR.")
         if self.live_run_ui_visibility_mode not in _LIVE_RUN_UI_VISIBILITY_MODES:
             raise ValueError("Live-run UI visibility mode is invalid.")
-        if self.theme not in _THEMES:
-            raise ValueError("UI theme must be system, dark, or light.")
+        self.theme = normalize_theme_id(self.theme)
+        if self.theme not in THEME_CHOICES:
+            raise ValueError("UI theme is invalid.")
         if not self.emergency_stop_hotkey.strip():
             raise ValueError("Emergency stop hotkey is required.")
         validate_hhmmss(self.reset_window_start, "Reset window start")
@@ -183,6 +185,8 @@ class LiveBuyUiConfig:
     def from_dict(cls, payload: dict[str, Any]) -> "LiveBuyUiConfig":
         allowed = {item.name for item in fields(cls)} - _NON_PERSISTED_FIELDS
         values = {key: value for key, value in payload.items() if key in allowed}
+        if "theme" in values:
+            values["theme"] = normalize_theme_id(str(values["theme"]))
         if "live_run_ui_visibility_mode" not in values and "minimize_ui_before_live_run" in values:
             values["live_run_ui_visibility_mode"] = (
                 "minimize_before_run" if values.get("minimize_ui_before_live_run") is True else "ask_each_time"

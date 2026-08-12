@@ -124,6 +124,10 @@ This milestone adds the first explicitly authorized real-click workflow for BUY 
 | T-110G Light Theme / Density Polish        | DONE    | System/Dark/Light themes, readable light QSS, compact target, collapsible Live Status/BUY Steps/Safety Details, shorter compact labels, and remembered live-run visibility choice added without changing BUY workflow safety. |
 | T-110I RUN Tab Safety Polish               | DONE    | Redundant top Live Safety/safety-strip UI is hidden, Emergency Stop remains in Safety Controls, BUY forms are tighter, and execute-ack attention guidance remains unchanged. |
 | T-111 / UI-V2 RUN Interface Rebuild        | DONE    | RUN presentation rebuilt as 13 independent collapsible cards with Basic-only defaults, 300px responsive support, compact bilingual summaries, and no permanent safety/action strip; existing CLI/QProcess safety remains unchanged. |
+| T-111A RUN UX Polish / Design Foundation   | DONE    | Shared PySide6 density tokens, action hierarchy, Next Action guidance, compact BUY setup, summaries for all 13 cards, friendly status/progress, bilingual advanced labels, and acknowledgement focus UX added without changing workflow semantics. |
+| T-111B Diagnostics/Calibration/Settings UX | DONE    | Operational tabs now use responsive progressive disclosure, friendly profile states, BUY-first calibration filtering with retained technical data, grouped bilingual settings, and accessible native checkbox rendering. |
+| T-111C Logs/Accessibility/Regression Audit | DONE    | Logs now prioritizes friendly run results and filtered events, keeps raw/command details collapsed, uses theme-aware severity, supports compact file actions, and completes five-tab responsive/accessibility regression coverage. |
+| T-111D Multi-Theme Color System            | DONE    | System, Soft Light, Graphite Dark, Midnight Blue, Warm Gray, and Forest Teal palettes now come from shared tokens with anti-glare light fallback, legacy light/dark migration, Settings preview, semantic safety colors, and no workflow changes. |
 
 ## 3. Completed Tickets
 

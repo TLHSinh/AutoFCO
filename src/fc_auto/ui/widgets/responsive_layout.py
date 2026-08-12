@@ -3,14 +3,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Iterable
 
+from fc_auto.ui.theme import UI_METRICS
+
 try:  # pragma: no cover - import availability is environment-dependent.
-    from PySide6.QtWidgets import QGridLayout, QLabel, QWidget
+    from PySide6.QtWidgets import QGridLayout, QLabel, QSizePolicy, QWidget
 
     PYSIDE_AVAILABLE = True
     _PYSIDE_IMPORT_ERROR: ModuleNotFoundError | None = None
 except ModuleNotFoundError as exc:  # pragma: no cover
     QGridLayout = object  # type: ignore[assignment]
     QLabel = object  # type: ignore[assignment]
+    QSizePolicy = object  # type: ignore[assignment]
     QWidget = object  # type: ignore[assignment]
     PYSIDE_AVAILABLE = False
     _PYSIDE_IMPORT_ERROR = exc
@@ -29,12 +32,19 @@ if PYSIDE_AVAILABLE:
             super().__init__()
             self.layout_grid = QGridLayout(self)
             self.layout_grid.setContentsMargins(0, 0, 0, 0)
-            self.layout_grid.setHorizontalSpacing(6)
-            self.layout_grid.setVerticalSpacing(6)
+            self.layout_grid.setHorizontalSpacing(UI_METRICS.space_sm)
+            self.layout_grid.setVerticalSpacing(UI_METRICS.space_sm)
             self.widgets = list(widgets)
+            self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Maximum)
+            for widget in self.widgets:
+                widget.setMinimumWidth(0)
+                widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
         def set_widgets(self, widgets: Iterable[QWidget]) -> None:
             self.widgets = list(widgets)
+            for widget in self.widgets:
+                widget.setMinimumWidth(0)
+                widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
         def reflow(self, columns: int) -> None:
             for widget in self.widgets:
@@ -43,8 +53,8 @@ if PYSIDE_AVAILABLE:
             for index, widget in enumerate(self.widgets):
                 row, column = divmod(index, column_count)
                 self.layout_grid.addWidget(widget, row, column)
-            for column in range(column_count):
-                self.layout_grid.setColumnStretch(column, 1)
+            for column in range(max(4, column_count)):
+                self.layout_grid.setColumnStretch(column, 1 if column < column_count else 0)
 
 
     class ResponsiveForm(QWidget):  # type: ignore[misc]
@@ -52,12 +62,26 @@ if PYSIDE_AVAILABLE:
             super().__init__()
             self.layout_grid = QGridLayout(self)
             self.layout_grid.setContentsMargins(0, 0, 0, 0)
-            self.layout_grid.setHorizontalSpacing(8)
-            self.layout_grid.setVerticalSpacing(6)
+            self.layout_grid.setHorizontalSpacing(UI_METRICS.space_sm)
+            self.layout_grid.setVerticalSpacing(UI_METRICS.space_sm)
             self.items = list(items)
+            self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Maximum)
+            self._prepare_items()
 
         def set_items(self, items: Iterable[FormItem]) -> None:
             self.items = list(items)
+            self._prepare_items()
+
+        def _prepare_items(self) -> None:
+            for item in self.items:
+                item.label.setBuddy(item.field)
+                item.label.setWordWrap(True)
+                item.label.setSizePolicy(
+                    QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed
+                )
+                item.field.setMinimumWidth(0)
+                if not item.field.accessibleName():
+                    item.field.setAccessibleName(item.label.text())
 
         def reflow(self, *, stacked: bool, pairs_per_row: int = 1) -> None:
             for item in self.items:
@@ -76,6 +100,7 @@ if PYSIDE_AVAILABLE:
                 column = pair * 2
                 self.layout_grid.addWidget(item.label, row, column)
                 self.layout_grid.addWidget(item.field, row, column + 1)
+                self.layout_grid.setColumnStretch(column, 0)
                 self.layout_grid.setColumnStretch(column + 1, 1)
 
 
@@ -88,4 +113,3 @@ else:
     class ResponsiveForm:  # type: ignore[no-redef]
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             raise RuntimeError("PySide6 is required to create ResponsiveForm.") from _PYSIDE_IMPORT_ERROR
-

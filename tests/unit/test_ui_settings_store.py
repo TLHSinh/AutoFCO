@@ -28,7 +28,7 @@ class UiSettingsStoreTests(unittest.TestCase):
             config = LiveBuyUiConfig(
                 favorite_row_index=7,
                 language="en",
-                theme="light",
+                theme="warm_gray",
                 live_run_ui_visibility_mode="keep_visible",
                 remember_live_run_ui_visibility_choice=True,
                 countdown_seconds=5,
@@ -43,7 +43,7 @@ class UiSettingsStoreTests(unittest.TestCase):
             loaded = store.load()
         self.assertEqual(loaded.favorite_row_index, 7)
         self.assertEqual(loaded.language, "en")
-        self.assertEqual(loaded.theme, "light")
+        self.assertEqual(loaded.theme, "warm_gray")
         self.assertEqual(loaded.live_run_ui_visibility_mode, "keep_visible")
         self.assertTrue(loaded.remember_live_run_ui_visibility_choice)
         self.assertEqual(loaded.emergency_stop_hotkey, "Ctrl+Alt+S")
@@ -67,6 +67,25 @@ class UiSettingsStoreTests(unittest.TestCase):
             path.write_text('{"minimize_ui_before_live_run": true}', encoding="utf-8")
             loaded = SettingsStore(path).load()
         self.assertEqual(loaded.live_run_ui_visibility_mode, "minimize_before_run")
+
+    def test_legacy_light_and_dark_theme_values_migrate(self) -> None:
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "settings.json"
+            path.write_text('{"theme":"light"}', encoding="utf-8")
+            loaded_light = SettingsStore(path).load()
+            path.write_text('{"theme":"dark"}', encoding="utf-8")
+            loaded_dark = SettingsStore(path).load()
+
+        self.assertEqual(loaded_light.theme, "soft_light")
+        self.assertEqual(loaded_dark.theme, "graphite_dark")
+
+    def test_invalid_theme_falls_back_safely(self) -> None:
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "settings.json"
+            path.write_text('{"theme":"unexpected"}', encoding="utf-8")
+            loaded = SettingsStore(path).load()
+
+        self.assertEqual(loaded.theme, "system")
 
 
 if __name__ == "__main__":

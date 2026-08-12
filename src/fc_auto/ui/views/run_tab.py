@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from fc_auto.ui.i18n import translate
+from fc_auto.ui.theme import UI_METRICS
 from fc_auto.ui.widgets.collapsible_card import CollapsibleCard
 from fc_auto.ui.widgets.key_value_panel import KeyValuePanel
 from fc_auto.ui.widgets.responsive_layout import FormItem, ResponsiveForm, ResponsiveGrid
@@ -91,9 +92,12 @@ if PYSIDE_AVAILABLE:
 
             self._build_page_menu()
             self._build_cards()
+            self._connect_summary_sources()
+            self._configure_tab_order()
             self.layout_root.addStretch(1)
             self.setWidget(self.page)
             self.reflow(420)
+            self.refresh_summaries()
 
         def _build_page_menu(self) -> None:
             row = QHBoxLayout()
@@ -166,19 +170,37 @@ if PYSIDE_AVAILABLE:
             owner.live_control_panel.stop_live_button.setObjectName("secondaryButton")
             owner.live_control_panel.emergency_stop_live_button.setObjectName("emergencyButton")
 
-            self.quick_grid = ResponsiveGrid(
-                (
-                    owner.run_normalize_button,
-                    owner.run_inspect_button,
-                    owner.run_focus_game_button,
-                    owner.live_control_panel.monitor_button,
-                    owner.live_control_panel.execute_button,
-                    owner.live_control_panel.stop_live_button,
-                    owner.live_control_panel.emergency_stop_live_button,
-                )
+            self.quick_environment_grid = ResponsiveGrid(
+                (owner.run_normalize_button, owner.run_inspect_button, owner.run_focus_game_button)
             )
-            self._responsive_grids.append(self.quick_grid)
-            card = self._add_card("quick_start", "Quick Start", self.quick_grid)
+            self.quick_run_grid = ResponsiveGrid(
+                (owner.live_control_panel.monitor_button, owner.live_control_panel.execute_button)
+            )
+            self.quick_process_grid = ResponsiveGrid(
+                (owner.live_control_panel.stop_live_button, owner.live_control_panel.emergency_stop_live_button)
+            )
+            self.quick_grid = self.quick_environment_grid
+            self._responsive_grids.extend(
+                (self.quick_environment_grid, self.quick_run_grid, self.quick_process_grid)
+            )
+            content = QWidget()
+            layout = QVBoxLayout(content)
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.setSpacing(UI_METRICS.space_sm)
+            self.quick_group_labels = [QLabel() for _ in range(3)]
+            for label, grid in zip(
+                self.quick_group_labels,
+                (self.quick_environment_grid, self.quick_run_grid, self.quick_process_grid),
+            ):
+                label.setObjectName("groupCaption")
+                layout.addWidget(label)
+                layout.addWidget(grid)
+            self.next_action_label = QLabel()
+            self.next_action_label.setObjectName("nextActionHelper")
+            self.next_action_label.setWordWrap(True)
+            self.next_action_label.setAccessibleName("Recommended next action")
+            layout.addWidget(self.next_action_label)
+            card = self._add_card("quick_start", "Quick Start", content, summary="Ready")
             owner.quick_controls_section = card
             owner.live_control_panel.emergency_stop_live_button.setToolTip(
                 "Alt+S remains available even when this section is collapsed or the UI is not focused."
@@ -201,6 +223,17 @@ if PYSIDE_AVAILABLE:
             panel.success_quantity_input.setToolTip(
                 "Post-submit verification succeeds only when order quantity is below this value."
             )
+            for field in (
+                panel.favorite_row_input,
+                panel.reset_start_time,
+                panel.reset_end_time,
+                panel.success_quantity_input,
+            ):
+                field.setFixedHeight(UI_METRICS.control_height)
+            panel.favorite_row_input.setMaximumWidth(78)
+            panel.success_quantity_input.setMaximumWidth(92)
+            panel.reset_start_time.setMaximumWidth(116)
+            panel.reset_end_time.setMaximumWidth(116)
 
             self.quick_window_grid = ResponsiveGrid(
                 (
@@ -218,6 +251,9 @@ if PYSIDE_AVAILABLE:
             layout.addWidget(self.quick_window_grid)
             panel.reset_window_warning_label.setObjectName("statusBadge")
             panel.reset_window_warning_label.setWordWrap(True)
+            panel.reset_window_warning_label.setSizePolicy(
+                QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed
+            )
             layout.addWidget(panel.reset_window_warning_label)
             card = self._add_card("buy_setup", "BUY Setup", content)
             self.owner.basic_buy_setup_section = card
@@ -249,14 +285,10 @@ if PYSIDE_AVAILABLE:
             self.environment_panel = KeyValuePanel(
                 (
                     ("Admin", self.environment_values["admin"]),
-                    ("Geometry", self.environment_values["geometry"]),
                     ("Profile", self.environment_values["profile"]),
                     ("Status", self.environment_values["status"]),
                     ("Match", self.environment_values["match"]),
                     ("Measured", self.environment_values["measured"]),
-                    ("Canonical", self.environment_values["canonical"]),
-                    ("Delta", self.environment_values["delta"]),
-                    ("Tolerance", self.environment_values["tolerance"]),
                     ("OCR", self.environment_values["ocr"]),
                     ("Confidence", self.environment_values["confidence"]),
                     ("Hotkey", self.environment_values["hotkey"]),
@@ -270,7 +302,12 @@ if PYSIDE_AVAILABLE:
             layout.addWidget(owner.admin_banner)
             layout.addWidget(owner.run_restart_admin_button)
             layout.addWidget(self.environment_panel)
-            self._add_card("environment", "Environment / Profile", content, summary="Not inspected")
+            self._add_card(
+                "environment",
+                "Environment / Profile",
+                content,
+                summary="Profile not inspected",
+            )
 
         def _build_live_behavior(self) -> None:
             owner = self.owner
@@ -306,6 +343,7 @@ if PYSIDE_AVAILABLE:
 
         def _build_execute_safety(self) -> None:
             control = self.owner.live_control_panel
+            self.ack_state_labels: dict[QCheckBox, QLabel] = {}
             content = QWidget()
             layout = QVBoxLayout(content)
             layout.setContentsMargins(0, 0, 0, 0)
@@ -323,25 +361,62 @@ if PYSIDE_AVAILABLE:
                 (control.submit_fast_skip_ack_checkbox, control.submit_fast_skip_ack_label),
             ):
                 row_widget = QWidget()
+                row_widget.setObjectName("acknowledgementRow")
                 row = QHBoxLayout(row_widget)
-                row.setContentsMargins(0, 0, 0, 0)
+                row.setContentsMargins(6, 4, 6, 4)
                 row.setSpacing(8)
-                checkbox.setMinimumSize(24, 24)
+                checkbox.setMinimumSize(28, 28)
+                checkbox.setAccessibleName(label.text())
                 label.setWordWrap(True)
+                label.setBuddy(checkbox)
                 row.addWidget(checkbox, 0, Qt.AlignmentFlag.AlignTop)
                 row.addWidget(label, 1)
+                state_label = QLabel()
+                state_label.setObjectName("inlineStateBadge")
+                state_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                self.ack_state_labels[checkbox] = state_label
+                row.addWidget(state_label, 0, Qt.AlignmentFlag.AlignTop)
                 layout.addWidget(row_widget)
-            card = self._add_card("execute_safety", "Execute Safety", content)
+                if checkbox is control.execute_ack_checkbox:
+                    self.execute_ack_row = row_widget
+                else:
+                    self.submit_fast_ack_row = row_widget
+            self.execute_inline_warning = QLabel()
+            self.execute_inline_warning.setObjectName("executeInlineWarning")
+            self.execute_inline_warning.setWordWrap(True)
+            self.execute_inline_warning.hide()
+            layout.addWidget(self.execute_inline_warning)
+            card = self._add_card("execute_safety", "Execute Safety", content, summary="2 checks")
             self.owner.execute_safety_section = card
             self.owner.execute_ack_container = content
 
         def _build_live_status(self) -> None:
             status = self.owner.live_status_panel
-            rows = [
-                (status.field_labels[key].text(), status.values[key])
-                for key in status.values
-            ]
-            self.status_key_values = KeyValuePanel(rows)
+            self.live_status_values = {
+                key: QLabel("-")
+                for key in (
+                    "process",
+                    "workflow",
+                    "last_price",
+                    "current_price",
+                    "latest_event",
+                    "last_error",
+                    "stop_reason",
+                    "final_result",
+                )
+            }
+            self.status_key_values = KeyValuePanel(
+                (
+                    ("Process", self.live_status_values["process"]),
+                    ("Workflow", self.live_status_values["workflow"]),
+                    ("Last price", self.live_status_values["last_price"]),
+                    ("Current price", self.live_status_values["current_price"]),
+                    ("Latest event", self.live_status_values["latest_event"]),
+                    ("Last error", self.live_status_values["last_error"]),
+                    ("Stop reason", self.live_status_values["stop_reason"]),
+                    ("Final result", self.live_status_values["final_result"]),
+                )
+            )
             self._key_value_panels.append(self.status_key_values)
             card = self._add_card("live_status", "Live Status", self.status_key_values, summary="Idle")
             self.owner.live_status_section = card
@@ -356,6 +431,7 @@ if PYSIDE_AVAILABLE:
             for label in owner.live_buy_step_labels:
                 label.setWordWrap(True)
                 label.setObjectName("workflowStep")
+                label.setAccessibleName("BUY workflow step")
                 layout.addWidget(label)
             owner.admin_status_badge = QLabel()
             owner.current_mode_badge = QLabel("Monitor-Test / Execute BUY")
@@ -365,7 +441,7 @@ if PYSIDE_AVAILABLE:
             owner.profile_validated_badge = QLabel("-")
             owner.monitor_result_badge = QLabel("-")
             owner.execute_armed_badge = QLabel("-")
-            card = self._add_card("workflow_steps", "BUY Workflow Steps", content)
+            card = self._add_card("workflow_steps", "BUY Workflow Steps", content, summary="0/5")
             owner.live_buy_steps_section = card
 
         def _build_advanced_cards(self) -> None:
@@ -377,7 +453,7 @@ if PYSIDE_AVAILABLE:
                 ("submit_fast", "Submit-Fast", panel.submit_fast_section.content),
             )
             for key, title, content in cards:
-                card = self._add_card(key, title, content)
+                card = self._add_card(key, title, content, summary="-")
                 if key == "timing":
                     panel.timing_section = card
                 elif key == "reset_validation":
@@ -416,7 +492,7 @@ if PYSIDE_AVAILABLE:
             self._key_value_panels.append(self.output_paths)
             layout.addWidget(self.output_paths)
             layout.addWidget(self.logs_grid)
-            card = self._add_card("logs_output", "Logs & Output", content)
+            card = self._add_card("logs_output", "Logs & Output", content, summary="No logs yet")
             owner.logs_output_section = card
 
         def _build_command_details(self) -> None:
@@ -445,8 +521,203 @@ if PYSIDE_AVAILABLE:
             layout.addWidget(owner.command_summary_label)
             layout.addWidget(owner.run_show_full_command_button)
             layout.addWidget(owner.run_command_preview)
-            card = self._add_card("command_details", "Command Details", content)
+            card = self._add_card("command_details", "Command Details", content, summary="No command")
             owner.command_preview_section = card
+
+        def _connect_summary_sources(self) -> None:
+            panel = self.owner.live_config_panel
+            control = self.owner.live_control_panel
+            for signal in (
+                panel.favorite_row_input.valueChanged,
+                panel.success_quantity_input.valueChanged,
+                panel.reset_start_time.timeChanged,
+                panel.reset_end_time.timeChanged,
+                panel.reset_ratio_min_input.valueChanged,
+                panel.reset_ratio_max_input.valueChanged,
+                panel.recovery_anchor_row_input.valueChanged,
+                panel.recovery_target_delay_input.valueChanged,
+                panel.submit_fast_wait_input.valueChanged,
+                panel.adaptive_pacing_checkbox.toggled,
+                panel.reload_rejected_candidate_checkbox.toggled,
+                panel.submit_fast_path_checkbox.toggled,
+                panel.submit_fast_skip_ready_checkbox.toggled,
+                control.execute_ack_checkbox.toggled,
+                control.submit_fast_skip_ack_checkbox.toggled,
+                self.owner.live_visibility_combo.currentIndexChanged,
+            ):
+                signal.connect(lambda *_args: self.refresh_summaries())
+
+        def _configure_tab_order(self) -> None:
+            owner = self.owner
+            controls = (
+                owner.run_normalize_button,
+                owner.run_inspect_button,
+                owner.run_focus_game_button,
+                owner.live_control_panel.monitor_button,
+                owner.live_control_panel.execute_button,
+                owner.live_control_panel.stop_live_button,
+                owner.live_control_panel.emergency_stop_live_button,
+                owner.live_config_panel.favorite_row_input,
+                owner.live_config_panel.reset_start_time,
+                owner.live_config_panel.reset_end_time,
+                owner.live_config_panel.success_quantity_input,
+                owner.live_control_panel.execute_ack_checkbox,
+                owner.live_control_panel.submit_fast_skip_ack_checkbox,
+            )
+            for first, second in zip(controls, controls[1:]):
+                QWidget.setTabOrder(first, second)
+
+        def refresh_summaries(self) -> None:
+            self.update_buy_setup_summary()
+            self.update_environment()
+            self.update_live_behavior_summary()
+            self.update_execute_safety_summary()
+            self.update_live_status_summary()
+            self.update_workflow_steps()
+            self.update_advanced_summaries()
+            self.update_logs_summary()
+            self.update_next_action()
+
+        def update_buy_setup_summary(self) -> None:
+            panel = self.owner.live_config_panel
+            start = panel.reset_start_time.time().toString("HH:mm")
+            end = panel.reset_end_time.time().toString("HH:mm")
+            summary = f"Row {panel.favorite_row_input.value()} · {start}–{end}"
+            status_class = panel.reset_window_warning_label.property("class")
+            self.cards["buy_setup"].set_summary(
+                summary,
+                tone=(
+                    "danger"
+                    if status_class == "chipDanger"
+                    else "warning"
+                    if status_class == "chipWarning"
+                    else "success"
+                ),
+            )
+
+        def update_live_behavior_summary(self) -> None:
+            text = self.owner.live_visibility_combo.currentText() or "-"
+            self.cards["live_behavior"].set_summary(text)
+
+        def update_execute_safety_summary(self) -> None:
+            control = self.owner.live_control_panel
+            panel = self.owner.live_config_panel
+            missing = int(not control.execute_ack_checkbox.isChecked())
+            if panel.submit_fast_skip_ready_checkbox.isChecked():
+                missing += int(not control.submit_fast_skip_ack_checkbox.isChecked())
+            if missing:
+                text = (
+                    f"Thiếu {missing} xác nhận"
+                    if self.owner.live_config.language == "vi"
+                    else f"{missing} acknowledgement{'s' if missing != 1 else ''} missing"
+                )
+                self.cards["execute_safety"].set_summary(text, tone="warning")
+            else:
+                text = "Sẵn sàng" if self.owner.live_config.language == "vi" else "Ready"
+                self.cards["execute_safety"].set_summary(text, tone="success")
+            vi = self.owner.live_config.language == "vi"
+            for checkbox, label in self.ack_state_labels.items():
+                checked = checkbox.isChecked()
+                label.setText(
+                    ("Đã xác nhận" if checked else "Chưa xác nhận")
+                    if vi
+                    else ("Confirmed" if checked else "Not confirmed")
+                )
+                label.setProperty("state", "success" if checked else "warning")
+                label.style().unpolish(label)
+                label.style().polish(label)
+
+        def update_advanced_summaries(self) -> None:
+            panel = self.owner.live_config_panel
+            timing = (
+                f"Adaptive {panel.adaptive_fast_input.value()}/{panel.adaptive_slow_input.value()}"
+                if panel.adaptive_pacing_checkbox.isChecked()
+                else f"Open {panel.after_open_input.value()} ms"
+            )
+            self.cards["timing"].set_summary(timing)
+            self.cards["reset_validation"].set_summary(
+                f"{panel.reset_ratio_min_input.value():.2f}–{panel.reset_ratio_max_input.value():.2f}"
+            )
+            target = panel.favorite_row_input.value()
+            recovery = f"Row {panel.recovery_anchor_row_input.value()} → {target}"
+            self.cards["recovery"].set_summary(recovery)
+            if panel.submit_fast_path_checkbox.isChecked():
+                suffix = " · skip-ready" if panel.submit_fast_skip_ready_checkbox.isChecked() else ""
+                self.cards["submit_fast"].set_summary(
+                    f"{panel.submit_fast_wait_input.value()} ms{suffix}",
+                    tone="warning" if suffix else "running",
+                )
+            else:
+                self.cards["submit_fast"].set_summary("Off")
+
+        def update_logs_summary(self) -> None:
+            filename = self.owner.run_event_log_path.text().strip()
+            if filename in {"", "-"}:
+                text = "Chưa có log" if self.owner.live_config.language == "vi" else "No logs yet"
+            else:
+                text = filename
+            self.cards["logs_output"].set_summary(text)
+
+        def update_next_action(self) -> None:
+            owner = self.owner
+            vi = owner.live_config.language == "vi"
+            profile = owner.profile_state
+            if profile.last_inspect_time == "never":
+                text = "Tiếp theo: Kiểm tra profile" if vi else "Next: Inspect Profile"
+                tone = "warning"
+            elif not profile.is_validated:
+                text = "Profile chưa sẵn sàng cho mua thật" if vi else "Profile is not ready for Execute BUY"
+                tone = "warning"
+            elif owner._last_monitor_passed:
+                text = (
+                    "Monitor-Test đã ổn. Hãy kiểm tra lại trước khi mua thật."
+                    if vi
+                    else "Monitor-Test passed. Review settings before Execute BUY."
+                )
+                tone = "success"
+            else:
+                text = "Sẵn sàng chạy thử không submit." if vi else "Ready for a non-submit Monitor-Test."
+                tone = "running"
+            self.next_action_label.setText(text)
+            self.next_action_label.setToolTip(text)
+            self.next_action_label.setProperty("state", tone)
+            self.next_action_label.style().unpolish(self.next_action_label)
+            self.next_action_label.style().polish(self.next_action_label)
+            self.cards["quick_start"].set_summary(
+                "Next step" if not vi else "Bước tiếp theo",
+                tone=tone,
+            )
+
+        def show_execute_ack_attention(self, reason_code: str) -> None:
+            control = self.owner.live_control_panel
+            mapping = {
+                "EXECUTE_ACK_NOT_CHECKED": (control.execute_ack_checkbox, self.execute_ack_row),
+                "SUBMIT_FAST_ACK_NOT_CHECKED": (
+                    control.submit_fast_skip_ack_checkbox,
+                    self.submit_fast_ack_row,
+                ),
+            }
+            selected = mapping.get(reason_code)
+            for checkbox, row in (
+                (control.execute_ack_checkbox, self.execute_ack_row),
+                (control.submit_fast_skip_ack_checkbox, self.submit_fast_ack_row),
+            ):
+                attention = selected is not None and checkbox is selected[0]
+                row.setProperty("attention", attention)
+                row.style().unpolish(row)
+                row.style().polish(row)
+            if selected is None:
+                self.execute_inline_warning.hide()
+                return
+            text = (
+                "Vui lòng xác nhận mục này trước khi chạy mua thật."
+                if self.owner.live_config.language == "vi"
+                else "Confirm this acknowledgement before Execute BUY."
+            )
+            self.execute_inline_warning.setText(text)
+            self.execute_inline_warning.show()
+            selected[0].setFocus(Qt.FocusReason.OtherFocusReason)
+            self.update_execute_safety_summary()
 
         def collapse_all(self) -> None:
             for card in self.cards.values():
@@ -501,28 +772,34 @@ if PYSIDE_AVAILABLE:
                 other_columns = 1
                 stacked_forms = True
                 stacked_values = True
+                preset_columns = 1
             elif width < 520:
                 self._mode = "compact"
                 quick_columns = 2
                 other_columns = 1
                 stacked_forms = False
                 stacked_values = False
+                preset_columns = 2
             elif width < 760:
                 self._mode = "comfortable"
                 quick_columns = 3
                 other_columns = 2
                 stacked_forms = False
                 stacked_values = False
+                preset_columns = 3
             else:
                 self._mode = "wide"
                 quick_columns = 4
                 other_columns = 3
                 stacked_forms = False
                 stacked_values = False
+                preset_columns = 3
 
-            self.quick_grid.reflow(quick_columns)
-            for grid in (self.quick_window_grid, self.logs_grid):
-                grid.reflow(other_columns)
+            self.quick_environment_grid.reflow(min(3, quick_columns))
+            self.quick_run_grid.reflow(min(2, quick_columns))
+            self.quick_process_grid.reflow(min(2, quick_columns))
+            self.quick_window_grid.reflow(preset_columns)
+            self.logs_grid.reflow(other_columns)
             for form in self._responsive_forms:
                 form.reflow(stacked=stacked_forms, pairs_per_row=2 if width >= 760 else 1)
             for panel in self._key_value_panels:
@@ -569,6 +846,30 @@ if PYSIDE_AVAILABLE:
             for key, title in zip(RUN_CARD_ORDER, titles):
                 self.cards[key].set_title(title)
 
+            quick_groups = (
+                ("Môi trường", "Chạy", "Tiến trình")
+                if vietnamese
+                else ("Environment", "Run", "Process")
+            )
+            for label, text in zip(self.quick_group_labels, quick_groups):
+                label.setText(text)
+            for button in (
+                self.owner.run_normalize_button,
+                self.owner.run_inspect_button,
+                self.owner.run_focus_game_button,
+                self.owner.live_control_panel.monitor_button,
+                self.owner.live_control_panel.execute_button,
+                self.owner.live_control_panel.stop_live_button,
+                self.owner.live_control_panel.emergency_stop_live_button,
+            ):
+                button.setAccessibleName(button.text())
+            self.owner.live_control_panel.execute_ack_checkbox.setAccessibleName(
+                self.owner.live_control_panel.execute_ack_label.text()
+            )
+            self.owner.live_control_panel.submit_fast_skip_ack_checkbox.setAccessibleName(
+                self.owner.live_control_panel.submit_fast_skip_ack_label.text()
+            )
+
             self.collapse_all_action.setText("Thu gọn tất cả" if vietnamese else "Collapse all")
             self.basic_layout_action.setText("Mở chế độ cơ bản" if vietnamese else "Basic layout")
             self.expand_all_action.setText("Mở tất cả" if vietnamese else "Expand all")
@@ -581,31 +882,23 @@ if PYSIDE_AVAILABLE:
             environment_labels = (
                 (
                     "Admin",
-                    "Kích thước game",
                     "Profile",
-                    "Trạng thái",
-                    "Kiểu khớp",
+                    "Xác thực",
+                    "Khớp",
                     "Đo được",
-                    "Chuẩn",
-                    "Sai lệch",
-                    "Dung sai",
                     "OCR",
-                    "Độ tin cậy",
+                    "Ngưỡng",
                     "Hotkey",
                 )
                 if vietnamese
                 else (
                     "Admin",
-                    "Game geometry",
                     "Profile",
-                    "Status",
+                    "Validation",
                     "Match",
                     "Measured",
-                    "Canonical",
-                    "Delta",
-                    "Tolerance",
                     "OCR",
-                    "Confidence",
+                    "Threshold",
                     "Hotkey",
                 )
             )
@@ -613,43 +906,25 @@ if PYSIDE_AVAILABLE:
                 self.environment_panel.set_label(index, text)
             status_labels = (
                 (
+                    "Tiến trình",
                     "Workflow",
-                    "An toàn",
-                    "Profile",
-                    "Trạng thái profile",
-                    "Kích thước vật lý",
-                    "Nguồn OCR",
-                    "Ngưỡng OCR",
                     "Giá trước",
                     "Giá hiện tại",
-                    "Đã phát hiện reset",
-                    "Click giá tối đa",
-                    "Click xác nhận",
-                    "Kết quả xác minh",
-                    "Dòng lệnh mua",
-                    "Số lượng",
-                    "Lý do dừng",
+                    "Sự kiện mới nhất",
                     "Lỗi gần nhất",
+                    "Lý do dừng",
+                    "Kết quả cuối",
                 )
                 if vietnamese
                 else (
+                    "Process",
                     "Workflow",
-                    "Safety",
-                    "Profile",
-                    "Profile status",
-                    "Physical client",
-                    "OCR source",
-                    "OCR threshold",
                     "Last price",
                     "Current price",
-                    "Reset detected",
-                    "Max-price clicks",
-                    "Confirm clicks",
-                    "Verification",
-                    "Order row",
-                    "Order quantity",
-                    "Stop reason",
+                    "Latest event",
                     "Last error",
+                    "Stop reason",
+                    "Final result",
                 )
             )
             for index, text in enumerate(status_labels):
@@ -661,57 +936,151 @@ if PYSIDE_AVAILABLE:
             )
             for index, text in enumerate(output_labels):
                 self.output_paths.set_label(index, text)
+            if not self.owner.live_log_panel.current_command:
+                self.owner.command_summary_label.setText(
+                    "Chưa có lệnh được chuẩn bị."
+                    if vietnamese
+                    else "No command has been prepared."
+                )
+                self.owner.run_command_preview.setPlaceholderText(
+                    "Chưa có lệnh được chuẩn bị."
+                    if vietnamese
+                    else "No command has been prepared."
+                )
+                self.cards["command_details"].set_summary(
+                    "Chưa có lệnh" if vietnamese else "No command"
+                )
             self.owner.live_control_panel.emergency_stop_live_button.setToolTip(
                 "Alt+S hoạt động kể cả khi phần này đang thu gọn hoặc UI không được focus."
                 if vietnamese
                 else "Alt+S remains available even when this section is collapsed or the UI is not focused."
             )
+            self.refresh_summaries()
 
         def update_environment(self) -> None:
             owner = self.owner
             profile = owner.profile_state
-            unknown = "Chưa kiểm tra" if owner.live_config.language == "vi" else "Not inspected"
+            vi = owner.live_config.language == "vi"
+            unknown = "Chưa kiểm tra profile" if vi else "Profile not inspected"
             canonical = profile.canonical_physical_client
             measured = profile.physical_client
             short_profile = canonical if canonical != "unknown" else unknown
             if canonical == "1600x900":
-                short_profile = "1600x900 laptop"
+                short_profile = "1600×900 Laptop"
             elif canonical == "1920x1080":
-                short_profile = "1920x1080 external"
+                short_profile = "1920×1080 External"
             match = profile.geometry_match_status
             if match == "not inspected":
                 match = unknown
             values = self.environment_values
-            values["admin"].setText("OK" if owner.admin_enabled else "BLOCKED")
+            values["admin"].setText("OK" if owner.admin_enabled else ("Bị chặn" if vi else "Blocked"))
             values["geometry"].setText(measured if measured != "unknown" else unknown)
             values["profile"].setText(short_profile)
-            values["profile"].setToolTip(profile.profile_id)
-            values["status"].setText(profile.status if profile.status != "unknown" else unknown)
+            details = "\n".join(
+                value for value in (profile.profile_id, profile.fixed_profile_path) if value
+            )
+            values["profile"].setToolTip(details)
+            status_text = profile.status if profile.status != "unknown" else unknown
+            if profile.is_validated:
+                status_text = "Đã xác thực" if vi else "Validated"
+            values["status"].setText(status_text)
             values["match"].setText(match)
             values["measured"].setText(measured if measured != "unknown" else unknown)
             values["canonical"].setText(canonical if canonical != "unknown" else unknown)
             values["delta"].setText(profile.measured_delta if profile.measured_delta != "unknown" else "-")
             values["tolerance"].setText(profile.profile_match_tolerance_px if profile.profile_match_tolerance_px != "unknown" else "-")
-            values["ocr"].setText("digit-template")
+            values["ocr"].setText("Digit template")
             values["confidence"].setText(profile.ocr_threshold)
             values["hotkey"].setText(owner.live_config.emergency_stop_hotkey)
             summary = short_profile
             if profile.is_validated:
-                summary += " / validated"
-            self.cards["environment"].set_summary(summary)
+                summary += " · Validated"
+            self.cards["environment"].set_summary(
+                summary,
+                tone="success" if profile.is_validated else "warning",
+            )
 
         def update_live_status_summary(self) -> None:
             status = self.owner.live_status_panel
-            state = status.workflow_state_value.text() or "IDLE"
+            raw_state = status.workflow_state_value.text() or "IDLE"
+            vi = self.owner.live_config.language == "vi"
+            friendly = {
+                "IDLE": "Đang nghỉ" if vi else "Idle",
+                "PROCESS_STARTING": "Đang khởi động" if vi else "Starting",
+                "WAITING_FOR_GAME_FOREGROUND": "Đang chờ game" if vi else "Waiting for game",
+                "MONITORING_STARTED": "Đang theo dõi giá" if vi else "Monitoring price",
+                "MONITOR_ITERATION_STARTED": "Đang theo dõi giá" if vi else "Monitoring price",
+                "RESET_DETECTED": "Đã phát hiện reset" if vi else "Reset detected",
+                "BUY_CONFIRM_CLICKED": "Đã click xác nhận" if vi else "BUY confirm clicked",
+                "STOPPED": "Đã dừng" if vi else "Stopped",
+                "EMERGENCY_STOPPED": "Dừng khẩn cấp" if vi else "Emergency stopped",
+            }.get(raw_state, raw_state.replace("_", " ").title())
             current = status.current_max_price_value.text()
             error = status.last_error_value.text()
+            process = "Running" if self.owner.process_runner.is_running else "Idle"
+            if vi:
+                process = "Đang chạy" if self.owner.process_runner.is_running else "Đang nghỉ"
+            presentation = self.live_status_values
+            presentation["process"].setText(process)
+            presentation["workflow"].setText(friendly)
+            presentation["workflow"].setToolTip(raw_state)
+            presentation["last_price"].setText(status.last_max_price_value.text())
+            presentation["current_price"].setText(current)
+            presentation["latest_event"].setText(friendly)
+            presentation["latest_event"].setToolTip(raw_state)
+            presentation["last_error"].setText(error)
+            presentation["stop_reason"].setText(status.stop_reason_value.text())
+            presentation["final_result"].setText(status.verification_result_value.text())
             if error not in {"", "-"}:
-                summary = f"Error / {error}"
+                summary = f"Lỗi · {error}" if vi else f"Error · {error}"
+                tone = "danger"
             elif current not in {"", "-"}:
-                summary = f"{state} / {current}"
+                summary = f"{friendly} · {current}"
+                tone = "running" if self.owner.process_runner.is_running else "neutral"
             else:
-                summary = state.title() if state == "IDLE" else state
-            self.cards["live_status"].set_summary(summary)
+                summary = friendly
+                tone = "running" if self.owner.process_runner.is_running else "neutral"
+            self.cards["live_status"].set_summary(summary, tone=tone)
+
+        def update_workflow_steps(self) -> None:
+            owner = self.owner
+            vi = owner.live_config.language == "vi"
+            normalized = "pass" in owner.window_normalized_badge.text().lower()
+            inspected = owner.profile_state.last_inspect_time != "never"
+            configured = owner.live_config_panel.favorite_row_input.value() >= 1
+            monitor_passed = owner._last_monitor_passed
+            execute_started = owner.current_process_kind == "execute"
+            complete = (normalized, inspected, configured, monitor_passed, execute_started)
+            names = (
+                ("Chuẩn hóa", "Kiểm tra profile", "Thiết lập dòng/giờ", "Chạy thử", "Mua thật")
+                if vi
+                else ("Normalize", "Inspect Profile", "Set row/time", "Monitor-Test", "Execute BUY")
+            )
+            try:
+                recommended = complete.index(False)
+            except ValueError:
+                recommended = 4
+            for index, (label, name, done) in enumerate(
+                zip(owner.live_buy_step_labels, names, complete)
+            ):
+                if done:
+                    prefix = "Hoàn tất" if vi else "Complete"
+                    state = "complete"
+                elif index == recommended:
+                    prefix = "Tiếp theo" if vi else "Next"
+                    state = "recommended"
+                else:
+                    prefix = "Chờ" if vi else "Pending"
+                    state = "pending"
+                label.setText(f"{index + 1}. {name} — {prefix}")
+                label.setProperty("state", state)
+                label.style().unpolish(label)
+                label.style().polish(label)
+            count = sum(complete)
+            self.cards["workflow_steps"].set_summary(
+                f"{count}/5",
+                tone="success" if count == 5 else "running",
+            )
 
 
 else:

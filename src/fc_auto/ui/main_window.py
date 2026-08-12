@@ -39,10 +39,18 @@ from fc_auto.ui.log_panel import LiveBuyLogPanel, LogPanel
 from fc_auto.ui.plan_preview_panel import PlanPreviewPanel
 from fc_auto.ui.settings_store import SettingsStore
 from fc_auto.ui.status_panel import LiveBuyStatusPanel, StatusPanel
-from fc_auto.ui.theme import build_app_stylesheet
+from fc_auto.ui.theme import (
+    build_app_stylesheet,
+    build_theme_preview_stylesheet,
+    normalize_theme_id,
+    theme_display_ids,
+)
 from fc_auto.ui.views.run_tab import RunTabView
 from fc_auto.ui.window_focus_helper import FocusWindowResult, focus_window_by_title
+from fc_auto.ui.widgets.collapsible_card import CollapsibleCard
 from fc_auto.ui.widgets.collapsible_section import CollapsibleSection
+from fc_auto.ui.widgets.key_value_panel import KeyValuePanel
+from fc_auto.ui.widgets.responsive_layout import FormItem, ResponsiveForm, ResponsiveGrid
 from fc_auto.workflow.workflow_context import WorkflowContext
 from fc_auto.workflow.workflow_engine import WorkflowEngine, WorkflowEngineResult
 
@@ -447,60 +455,125 @@ if PYSIDE_AVAILABLE:
         def _build_diagnostics_tab(self) -> None:
             self.diagnostics_section = QWidget()
             layout = QVBoxLayout(self.diagnostics_section)
-            layout.setContentsMargins(10, 10, 10, 10)
-            actions = QGroupBox("Window and OCR Diagnostics")
-            button_layout = QGridLayout(actions)
+            layout.setContentsMargins(8, 8, 8, 8)
+            layout.setSpacing(8)
+
+            quick_content = QWidget()
+            quick_layout = QVBoxLayout(quick_content)
+            quick_layout.setContentsMargins(0, 0, 0, 0)
             self.normalize_window_button = QPushButton("Normalize Window")
             self.inspect_geometry_button = QPushButton("Inspect Geometry")
             self.focus_game_button = QPushButton("Focus Game Window")
             self.benchmark_1920_button = QPushButton("Benchmark OCR 1920")
             self.benchmark_1600_button = QPushButton("Benchmark OCR 1600 conf050")
-            button_layout.addWidget(self.normalize_window_button, 0, 0)
-            button_layout.addWidget(self.inspect_geometry_button, 0, 1)
-            button_layout.addWidget(self.focus_game_button, 1, 0, 1, 2)
-            button_layout.addWidget(self.benchmark_1920_button, 2, 0)
-            button_layout.addWidget(self.benchmark_1600_button, 2, 1)
-            layout.addWidget(actions)
+            self.diagnostics_quick_grid = ResponsiveGrid(
+                [
+                    self.normalize_window_button,
+                    self.inspect_geometry_button,
+                    self.focus_game_button,
+                    self.benchmark_1920_button,
+                    self.benchmark_1600_button,
+                ]
+            )
+            self.diagnostics_quick_grid.reflow(2)
+            quick_layout.addWidget(self.diagnostics_quick_grid)
+            self.diagnostics_quick_card = CollapsibleCard(
+                "Quick Check", quick_content, expanded=True, summary="5 actions"
+            )
+            layout.addWidget(self.diagnostics_quick_card)
+
+            result_content = QWidget()
+            result_layout = QVBoxLayout(result_content)
+            result_layout.setContentsMargins(0, 0, 0, 0)
+            self.diagnostics_state_label = QLabel("No profile inspection yet.")
+            self.diagnostics_state_label.setObjectName("diagnosticState")
+            self.diagnostics_state_label.setWordWrap(True)
+            self.diagnostics_recommendation_label = QLabel("Run Inspect Profile to begin.")
+            self.diagnostics_recommendation_label.setObjectName("secondaryText")
+            self.diagnostics_recommendation_label.setWordWrap(True)
+            result_layout.addWidget(self.diagnostics_state_label)
+            result_layout.addWidget(self.diagnostics_recommendation_label)
             self.allow_unvalidated_diagnostic_checkbox = QCheckBox(
                 "Allow unvalidated profile for monitor-test diagnostics only"
             )
-            layout.addWidget(self.allow_unvalidated_diagnostic_checkbox)
-            self.run_diagnostic_monitor_button = QPushButton("Run Monitor-Test")
-            layout.addWidget(self.run_diagnostic_monitor_button)
-            profile_group = QGroupBox("Latest Geometry / Profile")
-            profile_form = QFormLayout(profile_group)
+            self.allow_unvalidated_diagnostic_checkbox.setAccessibleDescription(
+                "Diagnostic Monitor-Test only. Execute remains blocked."
+            )
             self.profile_display_values: dict[str, QLabel] = {}
-            for key, label in (
-                ("physical_client", "Measured physical client"),
-                ("canonical_client", "Canonical profile"),
-                ("measured_delta", "Delta"),
-                ("tolerance", "Allowed tolerance"),
-                ("profile_id", "Profile ID"),
-                ("fixed_profile", "Fixed profile"),
-                ("digit_template_dir", "Digit-template directory"),
-                ("status", "Status"),
-                ("threshold", "OCR threshold"),
-                ("last_inspect", "Last inspect"),
-                ("match", "Geometry match"),
+            for key in (
+                "physical_client", "canonical_client", "measured_delta", "tolerance",
+                "profile_id", "fixed_profile", "digit_template_dir", "status",
+                "threshold", "last_inspect", "match",
             ):
                 value = QLabel("-")
                 value.setWordWrap(True)
+                value.setMinimumWidth(0)
                 self.profile_display_values[key] = value
-                profile_form.addRow(label, value)
-            layout.addWidget(profile_group)
-            benchmark_group = QGroupBox("Latest Benchmark")
-            benchmark_form = QFormLayout(benchmark_group)
+            self.diagnostics_match_summary_value = QLabel("-")
+            self.diagnostics_raw_reason_value = QLabel("PROFILE_NOT_INSPECTED")
+            self.diagnostics_result_panel = KeyValuePanel(
+                [
+                    ("Profile", self.profile_display_values["canonical_client"]),
+                    ("Status", self.profile_display_values["status"]),
+                    ("Match", self.diagnostics_match_summary_value),
+                    ("Measured", self.profile_display_values["physical_client"]),
+                    ("Canonical", self.profile_display_values["canonical_client"]),
+                    ("OCR", self.profile_display_values["threshold"]),
+                    ("Last inspect", self.profile_display_values["last_inspect"]),
+                ]
+            )
+            self.diagnostics_result_panel.reflow(stacked=False)
+            result_layout.addWidget(self.diagnostics_result_panel)
             self.benchmark_result_value = QLabel("Not run")
             self.benchmark_result_value.setWordWrap(True)
-            benchmark_form.addRow("Result", self.benchmark_result_value)
-            layout.addWidget(benchmark_group)
+            result_layout.addWidget(self.benchmark_result_value)
+            self.diagnostics_result_card = CollapsibleCard(
+                "Latest Result", result_content, expanded=True, summary="Not inspected"
+            )
+            layout.addWidget(self.diagnostics_result_card)
+
+            technical_content = QWidget()
+            self.diagnostics_technical_panel = KeyValuePanel(
+                [
+                    ("Profile ID", self.profile_display_values["profile_id"]),
+                    ("Fixed profile", self.profile_display_values["fixed_profile"]),
+                    ("OCR template directory", self.profile_display_values["digit_template_dir"]),
+                    ("Raw timestamp", self.profile_display_values["last_inspect"]),
+                    ("Geometry delta", self.profile_display_values["measured_delta"]),
+                    ("Allowed tolerance", self.profile_display_values["tolerance"]),
+                    ("Full match explanation", self.profile_display_values["match"]),
+                    ("Reason code", self.diagnostics_raw_reason_value),
+                ]
+            )
+            technical_layout = QVBoxLayout(technical_content)
+            technical_layout.setContentsMargins(0, 0, 0, 0)
+            technical_layout.addWidget(self.diagnostics_technical_panel)
+            self.diagnostics_technical_panel.reflow(stacked=False)
             self.open_diagnostics_button = QPushButton("Open Diagnostics Folder")
             self.diagnostics_open_logs_button = QPushButton("Open Logs Folder")
-            folders = QGridLayout()
-            folders.addWidget(self.diagnostics_open_logs_button, 0, 0)
-            folders.addWidget(self.open_diagnostics_button, 0, 1)
+            self.diagnostics_folder_grid = ResponsiveGrid(
+                [self.diagnostics_open_logs_button, self.open_diagnostics_button]
+            )
+            self.diagnostics_folder_grid.reflow(2)
+            technical_layout.addWidget(self.diagnostics_folder_grid)
+            self.diagnostics_technical_card = CollapsibleCard(
+                "Technical Details", technical_content, expanded=False, summary="Paths and IDs"
+            )
+            layout.addWidget(self.diagnostics_technical_card)
 
-            layout.addLayout(folders)
+            advanced_content = QWidget()
+            advanced_layout = QVBoxLayout(advanced_content)
+            advanced_layout.setContentsMargins(0, 0, 0, 0)
+            self.diagnostics_advanced_notice = QLabel(
+                "Monitor-Test diagnostics only. This never permits Execute."
+            )
+            self.diagnostics_advanced_notice.setWordWrap(True)
+            advanced_layout.addWidget(self.diagnostics_advanced_notice)
+            advanced_layout.addWidget(self.allow_unvalidated_diagnostic_checkbox)
+            self.diagnostics_advanced_card = CollapsibleCard(
+                "Advanced Diagnostics", advanced_content, expanded=False, summary="Diagnostic only"
+            )
+            layout.addWidget(self.diagnostics_advanced_card)
             layout.addStretch(1)
             self.diagnostics_tab = self._scrollable_tab(self.diagnostics_section)
             self.tabs.addTab(self.diagnostics_tab, "Diagnostics")
@@ -531,57 +604,150 @@ if PYSIDE_AVAILABLE:
         def _build_settings_tab(self) -> None:
             self.settings_section = QWidget()
             layout = QVBoxLayout(self.settings_section)
-            layout.setContentsMargins(10, 10, 10, 10)
-            general_group = QGroupBox("Interface and live-run preparation")
-            general_form = QFormLayout(general_group)
+            layout.setContentsMargins(8, 8, 8, 8)
+            layout.setSpacing(8)
+
+            appearance_content = QWidget()
             self.language_combo = QComboBox()
             self.language_combo.addItem("Tiếng Việt", "vi")
             self.language_combo.addItem("English", "en")
             language_index = self.language_combo.findData(self.live_config.language)
             self.language_combo.setCurrentIndex(max(0, language_index))
-            general_form.addRow("Language", self.language_combo)
             self.theme_combo = QComboBox()
-            self.theme_combo.addItem("System", "system")
-            self.theme_combo.addItem("Dark", "dark")
-            self.theme_combo.addItem("Light", "light")
+            for theme_id in theme_display_ids():
+                self.theme_combo.addItem(theme_id, theme_id)
+            self.live_config.theme = normalize_theme_id(self.live_config.theme)
             theme_index = self.theme_combo.findData(self.live_config.theme)
             self.theme_combo.setCurrentIndex(max(0, theme_index))
-            general_form.addRow("Appearance", self.theme_combo)
-            self.settings_admin_status_badge = QLabel()
-            general_form.addRow("Administrator", self.settings_admin_status_badge)
-            self.restart_admin_button = QPushButton("Restart as Administrator")
-            general_form.addRow(self.restart_admin_button)
+            self.settings_appearance_form = ResponsiveForm(
+                [
+                    FormItem(QLabel("Language"), self.language_combo),
+                    FormItem(QLabel("Appearance"), self.theme_combo),
+                ]
+            )
+            appearance_layout = QVBoxLayout(appearance_content)
+            appearance_layout.setContentsMargins(0, 0, 0, 0)
+            appearance_layout.addWidget(self.settings_appearance_form)
+            self.theme_preview_card = QWidget()
+            self.theme_preview_card.setObjectName("themePreviewCard")
+            preview_layout = QVBoxLayout(self.theme_preview_card)
+            preview_layout.setContentsMargins(8, 8, 8, 8)
+            preview_layout.setSpacing(6)
+            self.theme_preview_title = QLabel("Theme Preview")
+            self.theme_preview_title.setObjectName("themePreviewTitle")
+            self.theme_preview_caption = QLabel("")
+            self.theme_preview_caption.setObjectName("themePreviewCaption")
+            self.theme_preview_caption.setWordWrap(True)
+            swatch_row = QHBoxLayout()
+            swatch_row.setSpacing(5)
+            self.theme_preview_swatches: list[QLabel] = []
+            for name in (
+                "themeSwatchBg",
+                "themeSwatchSurface",
+                "themeSwatchAccent",
+                "themeSwatchSuccess",
+                "themeSwatchWarning",
+                "themeSwatchDanger",
+            ):
+                swatch = QLabel("")
+                swatch.setObjectName(name)
+                swatch.setFixedSize(22, 18)
+                swatch.setAccessibleName(name)
+                self.theme_preview_swatches.append(swatch)
+                swatch_row.addWidget(swatch)
+            swatch_row.addStretch(1)
+            preview_layout.addWidget(self.theme_preview_title)
+            preview_layout.addWidget(self.theme_preview_caption)
+            preview_layout.addLayout(swatch_row)
+            appearance_layout.addWidget(self.theme_preview_card)
+            self._update_theme_preview()
+            self.settings_appearance_form.reflow(stacked=False)
+            self.settings_appearance_card = CollapsibleCard(
+                "Appearance", appearance_content, expanded=True, summary=self.theme_combo.currentText()
+            )
+            layout.addWidget(self.settings_appearance_card)
+
+            live_content = QWidget()
+            live_layout = QVBoxLayout(live_content)
+            live_layout.setContentsMargins(0, 0, 0, 0)
+            self.settings_live_visibility_combo = QComboBox()
+            for index in range(self.live_visibility_combo.count()):
+                self.settings_live_visibility_combo.addItem(
+                    self.live_visibility_combo.itemText(index), self.live_visibility_combo.itemData(index)
+                )
+            self.settings_live_visibility_combo.setCurrentIndex(self.live_visibility_combo.currentIndex())
+            self.settings_focus_game_checkbox = QCheckBox("Focus FC Online before live run")
+            self.settings_focus_game_checkbox.setChecked(self.focus_game_checkbox.isChecked())
+            self.settings_countdown_checkbox = QCheckBox("Show countdown before live run")
+            self.settings_countdown_checkbox.setChecked(self.countdown_checkbox.isChecked())
+            self.settings_countdown_seconds_input = QLineEdit(self.countdown_seconds_input.text())
+            self.settings_restore_ui_checkbox = QCheckBox("Restore UI after live run")
+            self.settings_restore_ui_checkbox.setChecked(self.restore_ui_checkbox.isChecked())
+            self.settings_live_form = ResponsiveForm(
+                [
+                    FormItem(QLabel("Live-run UI visibility"), self.settings_live_visibility_combo),
+                    FormItem(QLabel("Countdown seconds"), self.settings_countdown_seconds_input),
+                ]
+            )
+            self.settings_live_form.reflow(stacked=False)
+            live_layout.addWidget(self.settings_live_form)
+            live_layout.addWidget(self.settings_focus_game_checkbox)
+            live_layout.addWidget(self.settings_countdown_checkbox)
+            live_layout.addWidget(self.settings_restore_ui_checkbox)
             self.settings_live_visibility_hint = QLabel(
-                "Live-run visibility controls are in the Run tab."
+                "These controls mirror the authoritative Run settings."
             )
             self.settings_live_visibility_hint.setWordWrap(True)
-            general_form.addRow("Live-run UI visibility", self.settings_live_visibility_hint)
+            live_layout.addWidget(self.settings_live_visibility_hint)
+            self.settings_live_card = CollapsibleCard(
+                "Live Run", live_content, expanded=True, summary=self.settings_live_visibility_combo.currentText()
+            )
+            layout.addWidget(self.settings_live_card)
+
+            safety_content = QWidget()
+            safety_layout = QFormLayout(safety_content)
+            self.settings_safety_form = safety_layout
+            self.settings_admin_status_badge = QLabel()
+            safety_layout.addRow("Administrator", self.settings_admin_status_badge)
+            self.restart_admin_button = QPushButton("Restart as Administrator")
+            safety_layout.addRow(self.restart_admin_button)
             self.compact_side_panel_button = QPushButton("Compact side panel")
-            general_form.addRow(self.compact_side_panel_button)
+            self.compact_side_panel_button.setProperty("class", "secondaryButton")
+            safety_layout.addRow(self.compact_side_panel_button)
             self.global_hotkey_checkbox = QCheckBox("Enable global emergency hotkey")
             self.global_hotkey_checkbox.setChecked(self.live_config.enable_global_emergency_hotkey)
             self.hotkey_value_label = QLabel("")
             self.hotkey_value_label.setWordWrap(True)
             self.change_hotkey_button = QPushButton("Change hotkey")
-            general_form.addRow(self.global_hotkey_checkbox)
-            general_form.addRow("Emergency Stop hotkey", self.hotkey_value_label)
-            general_form.addRow(self.change_hotkey_button)
-            layout.addWidget(general_group)
-            paths_group = QGroupBox("Paths")
-            form = QFormLayout(paths_group)
+            safety_layout.addRow(self.global_hotkey_checkbox)
+            safety_layout.addRow("Emergency Stop hotkey", self.hotkey_value_label)
+            safety_layout.addRow(self.change_hotkey_button)
+            self.settings_safety_card = CollapsibleCard(
+                "Safety", safety_content, expanded=True, summary=self.live_config.emergency_stop_hotkey
+            )
+            layout.addWidget(self.settings_safety_card)
+
+            advanced_content = QWidget()
+            form = QFormLayout(advanced_content)
+            self.settings_advanced_form = form
             self.registry_path_input = QLineEdit(self.live_config.profile_registry)
             self.log_directory_input = QLineEdit(self.live_config.log_directory)
             self.diagnostics_directory_input = QLineEdit(self.live_config.diagnostics_directory)
             form.addRow("Profile registry", self.registry_path_input)
             form.addRow("Log directory", self.log_directory_input)
             form.addRow("Diagnostics directory", self.diagnostics_directory_input)
-            layout.addWidget(paths_group)
             self.settings_note = QLabel(
-                "Arming phrases and submit tokens are never saved. Settings contain timing, paths, "
-                "favorite row, and reset-window defaults only."
+                "Security note"
+            )
+            self.settings_note.setToolTip(
+                "Arming phrases and submit tokens are never saved."
             )
             self.settings_note.setWordWrap(True)
-            layout.addWidget(self.settings_note)
+            form.addRow(self.settings_note)
+            self.settings_advanced_card = CollapsibleCard(
+                "Advanced", advanced_content, expanded=False, summary="Paths"
+            )
+            layout.addWidget(self.settings_advanced_card)
             buttons = QHBoxLayout()
             self.save_settings_button = QPushButton("Save Settings")
             self.load_settings_button = QPushButton("Reload Settings")
@@ -603,6 +769,7 @@ if PYSIDE_AVAILABLE:
 
             scroll_area = QScrollArea()
             scroll_area.setWidgetResizable(True)
+            scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
             scroll_area.setWidget(content)
             return scroll_area
 
@@ -620,7 +787,6 @@ if PYSIDE_AVAILABLE:
             self.live_control_panel.emergency_stop_live_button.clicked.connect(
                 self._on_emergency_stop_live
             )
-            self.run_diagnostic_monitor_button.clicked.connect(self._on_run_monitor)
             self.normalize_window_button.clicked.connect(self._on_normalize_window)
             self.inspect_geometry_button.clicked.connect(self._on_inspect_geometry)
             self.run_normalize_button.clicked.connect(self.normalize_window_button.click)
@@ -683,6 +849,25 @@ if PYSIDE_AVAILABLE:
             self.language_combo.currentIndexChanged.connect(self._on_language_changed)
             self.theme_combo.currentIndexChanged.connect(self._on_theme_changed)
             self.live_visibility_combo.currentIndexChanged.connect(self._on_visibility_mode_changed)
+            self.settings_live_visibility_combo.currentIndexChanged.connect(
+                lambda index: self.live_visibility_combo.setCurrentIndex(index)
+            )
+            self.live_visibility_combo.currentIndexChanged.connect(
+                lambda index: self.settings_live_visibility_combo.setCurrentIndex(index)
+            )
+            for settings_control, run_control in (
+                (self.settings_focus_game_checkbox, self.focus_game_checkbox),
+                (self.settings_countdown_checkbox, self.countdown_checkbox),
+                (self.settings_restore_ui_checkbox, self.restore_ui_checkbox),
+            ):
+                settings_control.toggled.connect(run_control.setChecked)
+                run_control.toggled.connect(settings_control.setChecked)
+            self.settings_countdown_seconds_input.textChanged.connect(
+                self.countdown_seconds_input.setText
+            )
+            self.countdown_seconds_input.textChanged.connect(
+                self.settings_countdown_seconds_input.setText
+            )
             self.live_control_panel.execute_ack_checkbox.toggled.connect(
                 lambda _checked: self._mark_execute_ack_attention("")
             )
@@ -724,6 +909,28 @@ if PYSIDE_AVAILABLE:
             self.setProperty("layoutMode", "compact" if compact else "comfortable" if comfortable else "dashboard")
             if hasattr(self, "run_sections"):
                 self._reflow_run_layout(self.width())
+            if hasattr(self, "diagnostics_quick_grid"):
+                columns = 1 if self.width() < 480 else 2 if self.width() < 760 else 3
+                self.diagnostics_quick_grid.reflow(columns)
+                self.diagnostics_folder_grid.reflow(1 if self.width() < 480 else 2)
+                stacked = self.width() < 520
+                self.diagnostics_result_panel.reflow(stacked=stacked)
+                self.diagnostics_technical_panel.reflow(stacked=stacked)
+            if hasattr(self, "calibration_panel"):
+                self.calibration_panel.reflow(self.width())
+            if hasattr(self, "settings_appearance_form"):
+                stacked = self.width() < 520
+                self.settings_appearance_form.reflow(stacked=stacked)
+                self.settings_live_form.reflow(stacked=stacked)
+                wrap_policy = (
+                    QFormLayout.RowWrapPolicy.WrapAllRows
+                    if stacked
+                    else QFormLayout.RowWrapPolicy.DontWrapRows
+                )
+                self.settings_safety_form.setRowWrapPolicy(wrap_policy)
+                self.settings_advanced_form.setRowWrapPolicy(wrap_policy)
+            if hasattr(self, "live_log_panel"):
+                self.live_log_panel.reflow(self.width())
             super().resizeEvent(event)
 
         def _reflow_run_layout(self, width: int) -> None:
@@ -735,6 +942,7 @@ if PYSIDE_AVAILABLE:
             if not hasattr(self, "tabs"):
                 return
             language = self.live_config.language
+            self._compact_tab_labels_active = width < 460
             if width < 460:
                 labels = (
                     ("Chạy", "Đo", "Hiệu", "Log", "Cài")
@@ -759,7 +967,7 @@ if PYSIDE_AVAILABLE:
         def _collect_live_config(self) -> LiveBuyUiConfig:
             config = self.live_config_panel.collect_live_config(self.live_config)
             config.language = str(self.language_combo.currentData() or "vi")
-            config.theme = str(self.theme_combo.currentData() or "system")
+            config.theme = normalize_theme_id(str(self.theme_combo.currentData() or "system"))
             config.profile_registry = self.registry_path_input.text().strip()
             config.log_directory = self.log_directory_input.text().strip()
             config.diagnostics_directory = self.diagnostics_directory_input.text().strip()
@@ -1259,8 +1467,11 @@ if PYSIDE_AVAILABLE:
             self.apply_language(str(self.language_combo.currentData() or "vi"))
 
         def _on_theme_changed(self, _index: int) -> None:
-            self.live_config.theme = str(self.theme_combo.currentData() or "system")
+            self.live_config.theme = normalize_theme_id(str(self.theme_combo.currentData() or "system"))
             self._apply_theme(self.live_config.theme)
+            self._update_theme_preview()
+            if hasattr(self, "settings_appearance_card"):
+                self.settings_appearance_card.set_summary(self.theme_combo.currentText())
 
         def _on_visibility_mode_changed(self, _index: int) -> None:
             self.live_config.live_run_ui_visibility_mode = str(
@@ -1271,13 +1482,28 @@ if PYSIDE_AVAILABLE:
             )
             if hasattr(self, "live_visibility_section"):
                 self.live_visibility_section.set_summary(self.live_visibility_combo.currentText())
+            if hasattr(self, "settings_live_card"):
+                self.settings_live_card.set_summary(self.live_visibility_combo.currentText())
             self.keep_visible_warning_label.setVisible(
                 self.live_config.live_run_ui_visibility_mode == "keep_visible"
             )
             self._render_safety_chips()
 
         def _apply_theme(self, theme: str) -> None:
-            self.setStyleSheet(build_app_stylesheet(theme))
+            normalized = normalize_theme_id(theme)
+            self.setStyleSheet(build_app_stylesheet(normalized))
+            if hasattr(self, "live_log_panel"):
+                self.live_log_panel.set_appearance(normalized)
+
+        def _update_theme_preview(self) -> None:
+            if not hasattr(self, "theme_preview_card"):
+                return
+            selected = normalize_theme_id(str(self.theme_combo.currentData() or "system"))
+            self.theme_preview_card.setStyleSheet(build_theme_preview_stylesheet(selected))
+            self.theme_preview_title.setText(translate("theme.preview", self.live_config.language))
+            self.theme_preview_caption.setText(
+                translate("theme.preview_caption", self.live_config.language)
+            )
 
         def apply_language(self, language: str) -> None:
             self.live_config.language = language if language in {"vi", "en"} else "en"
@@ -1318,8 +1544,10 @@ if PYSIDE_AVAILABLE:
                 button.setText(tr(key))
             for index, key in enumerate(("visibility.ask", "visibility.minimize", "visibility.keep")):
                 self.live_visibility_combo.setItemText(index, tr(key))
-            for index, key in enumerate(("theme.system", "theme.dark", "theme.light")):
+            for index, theme_id in enumerate(theme_display_ids()):
+                key = f"theme.{theme_id}"
                 self.theme_combo.setItemText(index, tr(key))
+            self._update_theme_preview()
             self.remember_visibility_checkbox.setText(tr("visibility.remember"))
             self.live_visibility_label.setText(tr("field.live_ui_compact"))
             self.minimize_ui_checkbox.setText(tr("live.minimize_checkbox"))
@@ -1334,34 +1562,19 @@ if PYSIDE_AVAILABLE:
             self.live_config_panel.retranslate_ui(tr)
             self.live_control_panel.retranslate_ui(tr)
             self.live_status_panel.retranslate_ui(tr)
-            self.run_diagnostic_monitor_button.setText(tr("button.monitor"))
-            self.calibration_panel.capture_favorite_button.setText(
-                "Chụp trang yêu thích" if self.live_config.language == "vi" else "Capture Favorite Page"
-            )
-            self.calibration_panel.capture_buy_button.setText(
-                "Chụp cửa sổ BUY" if self.live_config.language == "vi" else "Capture BUY Modal"
-            )
+            self.live_log_panel.retranslate_ui(self.live_config.language)
+            self._retranslate_operational_tabs()
+            if self.benchmark_result_value.text() in {
+                "Not run", "Chưa chạy benchmark OCR.", "OCR benchmark has not run."
+            }:
+                self.benchmark_result_value.setText(
+                    "Chưa chạy benchmark OCR."
+                    if self.live_config.language == "vi"
+                    else "OCR benchmark has not run."
+                )
             self.run_view.retranslate(self.live_config.language)
             self.live_visibility_section.set_summary(self.live_visibility_combo.currentText())
-            step_texts = (
-                (
-                    "1. Chuẩn hóa cửa sổ game",
-                    "2. Kiểm tra profile",
-                    "3. Nhập dòng cầu thủ và giờ reset",
-                    "4. Chạy thử không submit",
-                    "5. Chạy mua thật",
-                )
-                if self.live_config.language == "vi"
-                else (
-                    "1. Normalize game window",
-                    "2. Inspect profile",
-                    "3. Set row and reset window",
-                    "4. Monitor-Test without submit",
-                    "5. Execute BUY",
-                )
-            )
-            for label, text in zip(self.live_buy_step_labels, step_texts):
-                label.setText(text)
+            self.run_view.update_workflow_steps()
             admin_text = tr("admin.enabled" if self.admin_enabled else "admin.disabled")
             self.admin_status_badge.setText(admin_text)
             self.settings_admin_status_badge.setText(admin_text)
@@ -1373,9 +1586,205 @@ if PYSIDE_AVAILABLE:
                 self.admin_enabled or not self.live_config.require_admin_for_live_runs
 
             )
-            self._apply_tab_labels_for_width(self.width())
+            if getattr(self, "_compact_tab_labels_active", False):
+                self._apply_tab_labels_for_width(self.width())
             self._render_hotkey_state()
             self._render_safety_chips()
+
+        def _retranslate_operational_tabs(self) -> None:
+            vi = self.live_config.language == "vi"
+
+            self.diagnostics_quick_card.set_title("Kiểm tra nhanh" if vi else "Quick Check")
+            self.diagnostics_quick_card.set_summary("5 tác vụ" if vi else "5 actions")
+            self.diagnostics_result_card.set_title(
+                "Kết quả gần nhất" if vi else "Latest Result"
+            )
+            self.diagnostics_technical_card.set_title(
+                "Chi tiết kỹ thuật" if vi else "Technical Details"
+            )
+            self.diagnostics_technical_card.set_summary(
+                "Đường dẫn và mã" if vi else "Paths and IDs"
+            )
+            self.diagnostics_advanced_card.set_title(
+                "Chẩn đoán nâng cao" if vi else "Advanced Diagnostics"
+            )
+            self.diagnostics_advanced_card.set_summary(
+                "Chỉ diagnostic" if vi else "Diagnostic only"
+            )
+            self.allow_unvalidated_diagnostic_checkbox.setText(
+                "Cho phép profile chưa xác thực chỉ cho monitor-test diagnostic"
+                if vi
+                else "Allow unvalidated profile for monitor-test diagnostics only"
+            )
+            self.diagnostics_advanced_notice.setText(
+                "Chỉ dùng monitor-test diagnostic. Không cho phép Execute."
+                if vi
+                else "Monitor-Test diagnostics only. Execute is never permitted."
+            )
+            result_labels = (
+                ("Profile", "Trạng thái", "Khớp", "Đo được", "Chuẩn", "OCR", "Lần kiểm tra cuối")
+                if vi
+                else ("Profile", "Status", "Match", "Measured", "Canonical", "OCR", "Last inspect")
+            )
+            for index, label in enumerate(result_labels):
+                self.diagnostics_result_panel.set_label(index, label)
+            self.diagnostics_match_summary_value.setText(
+                ("Chưa kiểm tra" if vi else "Not checked")
+                if self.profile_state.last_inspect_time == "never"
+                else f"{'Dung sai' if vi else 'Tolerance'} {self.profile_state.measured_delta}"
+                if self.profile_state.geometry_match_status == "Tolerance / Dung sai"
+                else ("Chính xác" if vi else "Exact")
+            )
+            technical_labels = (
+                ("Mã profile", "File profile", "Thư mục OCR", "Thời gian thô", "Sai lệch", "Dung sai", "Giải thích đầy đủ", "Mã lý do")
+                if vi
+                else ("Profile ID", "Fixed profile", "OCR template directory", "Raw timestamp", "Geometry delta", "Allowed tolerance", "Full match explanation", "Reason code")
+            )
+            for index, label in enumerate(technical_labels):
+                self.diagnostics_technical_panel.set_label(index, label)
+
+            self.calibration_panel.retranslate_ui(self.live_config.language)
+
+            self.settings_appearance_card.set_title("Giao diện" if vi else "Appearance")
+            self.settings_live_card.set_title("Chạy live" if vi else "Live Run")
+            self.settings_safety_card.set_title("An toàn" if vi else "Safety")
+            self.settings_advanced_card.set_title("Nâng cao" if vi else "Advanced")
+            self.settings_appearance_card.set_summary(self.theme_combo.currentText())
+            self.settings_advanced_card.set_summary("Đường dẫn" if vi else "Paths")
+            self.settings_appearance_form.items[0].label.setText(
+                "Ngôn ngữ" if vi else "Language"
+            )
+            self.settings_appearance_form.items[1].label.setText(
+                "Giao diện" if vi else "Appearance"
+            )
+            self.settings_live_form.items[0].label.setText(
+                "Hiển thị UI khi chạy live" if vi else "Live-run UI visibility"
+            )
+            self.settings_live_form.items[1].label.setText(
+                "Số giây đếm ngược" if vi else "Countdown seconds"
+            )
+            for index, key in enumerate(("visibility.ask", "visibility.minimize", "visibility.keep")):
+                self.settings_live_visibility_combo.setItemText(
+                    index, translate(key, self.live_config.language)
+                )
+            self.settings_live_card.set_summary(self.settings_live_visibility_combo.currentText())
+            self.settings_focus_game_checkbox.setText(
+                "Đưa FC Online lên trước trước khi chạy" if vi else "Focus FC Online before live run"
+            )
+            self.settings_countdown_checkbox.setText(
+                "Đếm ngược trước khi chạy live" if vi else "Show countdown before live run"
+            )
+            self.settings_restore_ui_checkbox.setText(
+                "Mở lại UI sau khi chạy xong" if vi else "Restore UI after live run"
+            )
+            self.settings_live_visibility_hint.setText(
+                "Các điều khiển này đồng bộ với thiết lập trong tab Chạy."
+                if vi
+                else "These controls mirror the authoritative settings on the Run tab."
+            )
+            self.settings_note.setText("Thông tin bảo mật" if vi else "Security information")
+            self.settings_note.setToolTip(
+                "Cụm từ arming và token submit không bao giờ được lưu."
+                if vi
+                else "Arming phrases and submit tokens are never saved."
+            )
+            self.save_settings_button.setText("Lưu cài đặt" if vi else "Save Settings")
+            self.load_settings_button.setText("Tải lại cài đặt" if vi else "Reload Settings")
+            safety_form = self.settings_safety_card.content.layout()
+            for field, label in (
+                (self.settings_admin_status_badge, "Quyền Administrator" if vi else "Administrator"),
+                (self.hotkey_value_label, "Phím dừng khẩn cấp" if vi else "Emergency Stop hotkey"),
+            ):
+                label_widget = safety_form.labelForField(field)
+                if label_widget is not None:
+                    label_widget.setText(label)
+            advanced_form = self.settings_advanced_card.content.layout()
+            advanced_labels = (
+                ("Profile registry", "Thư mục log", "Thư mục chẩn đoán")
+                if vi
+                else ("Profile registry", "Log directory", "Diagnostics directory")
+            )
+            for field, label in zip(
+                (self.registry_path_input, self.log_directory_input, self.diagnostics_directory_input),
+                advanced_labels,
+            ):
+                label_widget = advanced_form.labelForField(field)
+                if label_widget is not None:
+                    label_widget.setText(label)
+            self._set_diagnostics_state(
+                "empty" if self.profile_state.last_inspect_time == "never" else None
+            )
+
+        def _set_diagnostics_state(self, state: str | None) -> None:
+            vi = self.live_config.language == "vi"
+            if state is None:
+                state = (
+                    "unvalidated"
+                    if not self.profile_state.is_validated
+                    else "warning"
+                    if self.profile_state.geometry_match_status == "Tolerance / Dung sai"
+                    else "success"
+                )
+            messages = {
+                "empty": (
+                    "Chưa kiểm tra profile." if vi else "No profile inspection yet.",
+                    "Hãy bấm Kiểm tra profile." if vi else "Run Inspect Profile to begin.",
+                    "Not inspected",
+                    "neutral",
+                ),
+                "running": (
+                    "Đang kiểm tra profile…" if vi else "Inspecting profile…",
+                    "Vui lòng chờ kết quả." if vi else "Please wait for the result.",
+                    "Running",
+                    "warning",
+                ),
+                "success": (
+                    "Profile hợp lệ." if vi else "Profile is valid.",
+                    "Có thể tiếp tục chạy thử." if vi else "You can continue to Monitor-Test.",
+                    "PASS",
+                    "success",
+                ),
+                "warning": (
+                    (
+                        f"Khớp bằng dung sai {self.profile_state.measured_delta}."
+                        if vi
+                        else f"Matched by tolerance {self.profile_state.measured_delta}."
+                    ),
+                    "Kiểm tra vị trí UI game trước khi chạy." if vi else "Verify game placement before running.",
+                    "WARN",
+                    "warning",
+                ),
+                "unvalidated": (
+                    "Profile chưa được xác thực." if vi else "Profile is not validated.",
+                    (
+                        "Chỉ dùng monitor-test diagnostic khi đã bật cho phép nâng cao."
+                        if vi
+                        else "Use only for diagnostic Monitor-Test with the advanced allowance."
+                    ),
+                    "WARN",
+                    "warning",
+                ),
+                "failure": (
+                    "Không tìm thấy profile phù hợp." if vi else "No matching profile found.",
+                    "Chuẩn hóa cửa sổ rồi kiểm tra lại." if vi else "Normalize the window, then inspect again.",
+                    "BLOCKED",
+                    "danger",
+                ),
+            }
+            message, recommendation, summary, tone = messages[state]
+            self.diagnostics_state_label.setText(message)
+            self.diagnostics_recommendation_label.setText(recommendation)
+            self.diagnostics_raw_reason_value.setText(
+                {
+                    "empty": "PROFILE_NOT_INSPECTED",
+                    "running": "PROFILE_INSPECT_RUNNING",
+                    "success": "PROFILE_MATCHED",
+                    "warning": "PROFILE_MATCH_TOLERANCE",
+                    "unvalidated": "PROFILE_UNVALIDATED",
+                    "failure": "PROFILE_NO_MATCH",
+                }[state]
+            )
+            self.diagnostics_result_card.set_summary(summary, tone=tone)
 
         def _start_non_armed_command(self, command: BuiltUiCommand, *, kind: str) -> None:
             self._show_command_preview(command)
@@ -1395,6 +1804,7 @@ if PYSIDE_AVAILABLE:
             self._start_non_armed_command(command, kind="normalize")
 
         def _on_inspect_geometry(self) -> None:
+            self._set_diagnostics_state("running")
             if not self.admin_enabled:
                 self.live_log_panel.append_stream(
                     "\n[UI] Warning: Inspect Geometry is running without Administrator privileges.\n",
@@ -1403,6 +1813,7 @@ if PYSIDE_AVAILABLE:
             try:
                 command = self.command_builder.inspect_geometry(self._collect_live_config())
             except ValueError as exc:
+                self._set_diagnostics_state("failure")
                 self._show_live_error(str(exc))
                 return
             self._start_non_armed_command(command, kind="inspect")
@@ -1476,6 +1887,7 @@ if PYSIDE_AVAILABLE:
                 self.run_result_json_path.setText(output_json.name if output_json else "-")
                 self.run_result_json_path.setToolTip(str(output_json) if output_json else "")
             self.command_preview_section.set_summary(command.description)
+            self.run_view.update_logs_summary()
 
         def _run_benchmark(self, geometry: str) -> None:
             command = self.command_builder.benchmark_ocr(geometry)
@@ -1520,13 +1932,13 @@ if PYSIDE_AVAILABLE:
                 self.run_focus_game_button,
                 self.benchmark_1920_button,
                 self.benchmark_1600_button,
-                self.run_diagnostic_monitor_button,
                 self.calibration_panel.capture_favorite_button,
                 self.calibration_panel.capture_buy_button,
             ):
                 button.setEnabled(not running)
             if running:
                 self.live_status_panel.set_process_running()
+            self.live_log_panel.set_running(running)
             self._render_safety_chips()
 
         def _on_process_stdout(self, text: str) -> None:
@@ -1692,13 +2104,22 @@ if PYSIDE_AVAILABLE:
             payload = extract_last_json_object(text)
             if exit_code == 0 and self._update_profile_state_from_inspect_payload(payload or {}):
                 self._record_geometry_state_updated()
+                self._set_diagnostics_state(
+                    "unvalidated"
+                    if not self.profile_state.is_validated
+                    else "warning"
+                    if self.profile_state.geometry_match_status == "Tolerance / Dung sai"
+                    else "success"
+                )
                 return True
             if exit_code == 0 and payload is None and self._profile_state_has_matched_inspection():
                 self._record_geometry_state_updated()
+                self._set_diagnostics_state("success")
                 return True
             self.profile_state = UiProfileState()
             self._render_profile_state()
             self.geometry_inspected_badge.setText("Geometry inspected: fail")
+            self._set_diagnostics_state("failure")
             self._append_ui_event(
                 "UI_GEOMETRY_STATE_NOT_UPDATED",
                 exit_code=exit_code,
@@ -1709,6 +2130,7 @@ if PYSIDE_AVAILABLE:
 
         def _on_live_process_finished(self, exit_code: int) -> None:
             self.live_log_panel.append_stream(f"\n[UI] Process exited with code {exit_code}.\n")
+            self.live_log_panel.finish_run(exit_code)
             if self.current_process_kind.startswith("benchmark:"):
                 self._render_benchmark_result(self.current_process_kind.split(":", 1)[1])
                 self.ocr_benchmark_badge.setText(
@@ -1735,19 +2157,24 @@ if PYSIDE_AVAILABLE:
                 self.activateWindow()
                 self._restore_after_live_process = False
             self.current_process_kind = ""
+            self._render_safety_chips()
 
         def _on_live_process_error(self, message: str) -> None:
             self.live_log_panel.append_stream(f"\n[UI] {message}\n", "stderr")
+            self.live_log_panel.set_error(message)
             self.live_status_panel.last_error_value.setText(message)
             if self._restore_after_live_process and not self.process_runner.is_running:
                 self.showNormal()
                 self.raise_()
                 self.activateWindow()
                 self._restore_after_live_process = False
+            self._render_safety_chips()
 
         def _on_live_emergency_stopped(self) -> None:
             self.live_status_panel.set_emergency_stopped()
             self.live_log_panel.append_stream("\n[UI] EMERGENCY STOPPED.\n", "stderr")
+            self.live_log_panel.set_error("EMERGENCY_STOPPED", aborted=True)
+            self._render_safety_chips()
 
         def _request_emergency_stop(self, *, source: str) -> None:
             self._append_ui_event("EMERGENCY_STOP_REQUESTED", source=source)
@@ -1819,21 +2246,47 @@ if PYSIDE_AVAILABLE:
         def _render_profile_state(self) -> None:
             profile = self.profile_state
             values = self.profile_display_values
-            values["physical_client"].setText(profile.physical_client)
-            values["canonical_client"].setText(profile.canonical_physical_client)
+            vi = self.live_config.language == "vi"
+            not_checked = "Chưa kiểm tra profile" if vi else "Profile not inspected"
+            not_measured = "Chưa đo" if vi else "Not measured"
+            values["physical_client"].setText(
+                not_measured if profile.physical_client == "unknown" else profile.physical_client
+            )
+            values["canonical_client"].setText(
+                not_checked
+                if profile.canonical_physical_client == "unknown"
+                else profile.canonical_physical_client
+            )
             values["measured_delta"].setText(profile.measured_delta)
             values["tolerance"].setText(profile.profile_match_tolerance_px)
             values["profile_id"].setText(profile.profile_id)
             values["fixed_profile"].setText(profile.fixed_profile_path or "-")
             values["digit_template_dir"].setText(profile.digit_template_dir or "-")
-            values["status"].setText(profile.status)
+            values["status"].setText(not_checked if profile.status == "unknown" else profile.status)
             values["threshold"].setText(profile.ocr_threshold)
             values["last_inspect"].setText(profile.last_inspect_time)
             match_text = profile.geometry_match_status
             if profile.profile_match_warning:
                 match_text = f"{match_text} - {profile.profile_match_warning}"
             values["match"].setText(match_text)
+            self.diagnostics_match_summary_value.setText(
+                ("Chưa kiểm tra" if vi else "Not checked")
+                if profile.last_inspect_time == "never"
+                else f"{'Dung sai' if vi else 'Tolerance'} {profile.measured_delta}"
+                if profile.geometry_match_status == "Tolerance / Dung sai"
+                else ("Chính xác" if vi else "Exact")
+            )
+            for key in ("profile_id", "fixed_profile", "digit_template_dir", "match"):
+                values[key].setToolTip(values[key].text())
+            status_tone = "success" if profile.is_validated else "warning"
+            self.diagnostics_result_card.set_summary(
+                profile.status if profile.status != "unknown" else "Not inspected",
+                tone=status_tone if profile.status != "unknown" else "neutral",
+            )
+            if profile.last_inspect_time != "never":
+                self._set_diagnostics_state(None)
             self.live_status_panel.set_profile(profile)
+            self.live_log_panel.set_profile(profile)
             self.profile_validated_badge.setText(
                 f"Profile validated: {'yes' if profile.is_validated else 'no/unknown'}"
             )
@@ -1901,7 +2354,8 @@ if PYSIDE_AVAILABLE:
             except ValueError as exc:
                 self.settings_status_label.setText(str(exc))
                 return
-            self.settings_status_label.setText(f"Saved: {path}")
+            prefix = "Đã lưu" if self.live_config.language == "vi" else "Saved"
+            self.settings_status_label.setText(f"{prefix}: {path}")
 
         def _reload_live_settings(self) -> None:
             try:
@@ -1936,7 +2390,11 @@ if PYSIDE_AVAILABLE:
             self._render_hotkey_state()
             self._configure_emergency_hotkey(show_warning=False)
             self.apply_language(self.live_config.language)
-            self.settings_status_label.setText("Settings reloaded.")
+            self.settings_status_label.setText(
+                "Đã tải lại cài đặt."
+                if self.live_config.language == "vi"
+                else "Settings reloaded."
+            )
 
         def _apply_advanced_section_state(self, config: LiveBuyUiConfig) -> None:
             state = config.run_section_states
@@ -1946,7 +2404,7 @@ if PYSIDE_AVAILABLE:
                 self.run_view.apply_state(state)
 
         def _open_label_path(self, label: QLabel) -> None:
-            value = label.text().strip()
+            value = str(label.property("fullPath") or label.text()).strip()
             self._open_path(None if value in {"", "-"} else self.project_root / value)
 
         def _open_path(self, path: Path | None) -> None:
@@ -2034,8 +2492,7 @@ if PYSIDE_AVAILABLE:
 
         def _render_safety_chips(self) -> None:
             if hasattr(self, "run_view"):
-                self.run_view.update_environment()
-                self.run_view.update_live_status_summary()
+                self.run_view.refresh_summaries()
 
         def _save_visible_live_log(self) -> None:
             default_path = self.project_root / self.live_config.log_directory / (
@@ -2054,6 +2511,7 @@ if PYSIDE_AVAILABLE:
             self.live_status_panel.last_error_value.setText(message)
             self.live_status_panel.safety_state_value.setText("BLOCKED")
             self.live_log_panel.append_stream(f"\n[UI] {message}\n", "stderr")
+            self.live_log_panel.set_error(message)
 
         def _show_user_warning(self, title: str, message: str) -> None:
             QMessageBox.warning(self, title, message)
@@ -2090,6 +2548,8 @@ if PYSIDE_AVAILABLE:
             if needs_execute_ack or needs_submit_fast_ack:
                 self.execute_safety_section.set_expanded(True)
                 self.run_tab.ensureWidgetVisible(self.execute_safety_section)
+            if hasattr(self, "run_view"):
+                self.run_view.show_execute_ack_attention(reason_code)
 
         def _on_arming_prompt_detected(self, phrase: str) -> None:
             if phrase == "ARM SINGLE BUY":

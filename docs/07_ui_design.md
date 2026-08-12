@@ -292,9 +292,9 @@ Live operations use `QProcess` with argument lists and never `shell=True`. The U
 ## 19. T-110F/T-110G Compact Operations UI
 
 - The visual system is implemented with PySide6 widgets and QSS only. The UI is not converted to React, Tailwind, HTML, or any web runtime.
-- The app supports System, Dark, and Light appearance modes. System is persisted as a setting and falls back to the readable light theme when OS theme detection is unavailable.
-- The light theme uses a near-white background, white cards, dark neutral text, subtle gray borders, green safe actions, amber warnings, red destructive actions, and visible focus states for daylight readability.
-- Dark mode remains available with increased text contrast and clearer disabled/input/chip states.
+- The app supports System, Soft Light, Graphite Dark, Midnight Blue, Warm Gray, and Forest Teal appearance modes. System is persisted as a setting and falls back to Soft Light when OS theme detection is unavailable.
+- Soft Light replaces the old high-brightness light presentation with anti-glare app background, card, and input layers. `light` remains a legacy settings alias for `soft_light`.
+- Graphite Dark replaces the old near-black dark presentation with neutral graphite surfaces and clearer disabled/input/chip states. `dark` remains a legacy settings alias for `graphite_dark`.
 - The main window supports a practical `300px` minimum width target. Tabs switch to short labels in compact widths, tabs that can overflow are scrollable, advanced sections start collapsed, and timing controls use a narrow one-column layout.
 - The Run tab keeps the redundant top safety chip strip hidden so the first visible controls are the compact section toolbar and Safety Controls.
 - Live Status, Live BUY Steps, and Safety Details are collapsible, with the safety chips always visible in compact mode.
@@ -320,6 +320,47 @@ Live operations use `QProcess` with argument lists and never `shell=True`. The U
 - Compact summaries remain in card headers. Long profile ids, paths, errors, and command text wrap or use tooltips and never establish the main-window minimum width.
 - Responsive modes use the actual Run viewport width: ultra compact below `360px`, compact from `360px`, comfortable from `520px`, and wide from `760px`. Grids and forms reflow instead of scaling text.
 - The practical minimum window size is `300x400`. Vertical overflow is handled by the Run scroll area, while narrow forms stack labels above bounded controls.
-- System, Light, and Dark themes share spacing and component tokens. English and Vietnamese titles are updated in place without rebuilding workflow state.
+- System, Soft Light, Graphite Dark, Midnight Blue, Warm Gray, and Forest Teal share spacing and component tokens. English and Vietnamese titles are updated in place without rebuilding workflow state.
 - The global `Alt+S` shortcut remains available when cards are collapsed. It controls only the managed subprocess and never calls game input APIs.
 - The V2 view consumes the existing controller widgets and state as adapters. Command building, preflight, arming, QProcess execution, workflow safety, and profile/OCR policies are unchanged.
+
+## 22. T-111A RUN UX and Design-System Foundation
+
+- Shared PySide6 metrics use the `4/8/12/16/24` spacing rhythm, `11/12/13/14/18` typography scale, `35px` normal controls, and `39px` card headers. Light, Dark, and System modes map semantic blue, green, amber, and red states without per-card color constants.
+- Quick Start separates Environment, Run, and Process actions. It includes a compact Next Action helper derived from state, never a new workflow gate.
+- BUY Setup uses content-sized spin/time controls, visible focus, compact reset-window status, and preset grids that reflow to three, two, or one column.
+- Every card supplies a short collapsed summary. Summary text elides according to available header width and exposes the complete value as a tooltip and accessible description.
+- Environment shows friendly Admin, Profile, Validation, Match, Measured, OCR, Threshold, and Hotkey rows. Full profile ids and paths stay in tooltips.
+- Live Status maps common raw events to friendly bilingual workflow descriptions while retaining the raw event in the tooltip. Logs remain unchanged.
+- Workflow Steps communicate Complete, Next, and Pending using both text and semantic color. They do not duplicate action buttons.
+- Card toggles and form controls have accessible names, a logical tab sequence, visible focus, and textual acknowledgement state. Missing Execute acknowledgement focuses the relevant unchecked control without auto-checking it.
+
+## 23. T-111B Operational Tabs UX
+
+- Diagnostics uses three levels of disclosure: Quick Check, Latest Result, and collapsed Technical/Advanced details. Empty, running, success, tolerance warning, unvalidated, and failure states include a short recommended action.
+- The normal Diagnostics surface no longer duplicates Monitor-Test from Run. The unvalidated-profile allowance remains inside collapsed Advanced Diagnostics and is explicitly diagnostic-only; it never permits Execute.
+- Calibration is titled Screen Region Calibration and prioritizes Favorite/BUY rows in its normal table. SELL and pending rows remain in the calibration model and can be displayed with Show all technical regions.
+- Calibration profile paths, template directories, registry entries, and readiness metadata remain available in collapsed Technical Details. Capture buttons still delegate to existing no-click diagnostic commands.
+- Settings is grouped into Appearance, Live Run, Safety, and collapsed Advanced paths. Live Run controls mirror the existing authoritative Run controls; storage and command behavior are unchanged.
+- Diagnostics button grids, Calibration actions, key/value summaries, and Settings forms reflow at `320`, `360`, `480`, `620`, and `760+` widths. Technical paths use wrapping/tooltips and do not set the window width.
+- Checkbox indicators rely on native Qt checked semantics so a visible checkmark, keyboard focus, and accessible checked state remain clear in Light, Dark, and System themes.
+
+## 24. T-111C Logs and UI-V2 Final Audit
+
+- Logs presents Latest Run Result, Events, Raw stdout/stderr, Command, and Files in that order. Raw output and Command are collapsed by default; raw event codes and output remain available without overwhelming normal operation.
+- Latest Run Result exposes mode, terminal result, profile, prices, submit state, last error, stop reason, and elapsed/timestamp data when those fields are available in parsed events.
+- Result states always include text (`EMPTY`, `RUNNING`, `SUCCESS`, `WARNING`, `FAILED`, `ABORTED`, or `SUBMITTED_NOT_VERIFIED`) plus a friendly bilingual description; state is never communicated by color alone.
+- Event filters remain All, Safety, OCR, Profile, Execute, and Errors. Filter buttons are checkable, keyboard-accessible, and reflow at narrow widths.
+- Raw stream severity is classified per line. Ordinary stdout uses normal text; informational, success, warning, and error lines use theme-aware semantic colors.
+- File rows show filenames while full paths remain in tooltips and an internal full-path property used by existing open handlers. Open Latest Log, Copy Last Error, and Open Logs Folder are primary; less common operations remain in a keyboard-accessible More menu.
+- The final responsive audit covers all five tabs at `300`, `320`, `360`, `480`, `620`, `760`, and `1000px`. Tables and raw technical content scroll internally without forcing MainWindow width.
+- The obsolete hidden Diagnostics Monitor-Test button was removed. Run remains the single user-facing Monitor-Test entry point; its command and safety behavior are unchanged.
+
+## 25. T-111D Multi-Theme Color System
+
+- UI colors are generated from shared PySide6 theme tokens rather than separate per-widget palettes. Tokens cover app background, surface, alternate/hover surface, borders, primary/secondary/muted text, accent, focus, input, disabled, selection, tooltip, and scrollbar colors.
+- Available theme ids are `system`, `soft_light`, `graphite_dark`, `midnight_blue`, `warm_gray`, and `forest_teal`. Legacy settings values migrate safely: `light -> soft_light`, `dark -> graphite_dark`, and invalid values fall back to `system`.
+- Settings keeps the existing Appearance selector and adds a compact Theme Preview showing background, card, accent, success, warning, and danger swatches. Theme switching applies immediately and preserves the current tab, section state, form values, managed process state, and emergency hotkey.
+- Semantic safety colors remain stable across palettes: success/validated uses green, warning uses amber, danger/error/Execute BUY/Emergency Stop uses red, running uses an explicit running color, and every status remains text-labelled rather than color-only.
+- Logs, cards, tabs, inputs, checkboxes, tables, menus, tooltips, dialogs, scrollbars, badges, empty states, and focus states are covered by the shared QSS generator. Ordinary stdout remains normal text; info, success, warning, and error lines use the active theme's semantic tokens.
+- The theme implementation is presentation-only. It does not change command building, execute preflight, arming, QProcess execution, OCR, profile matching, reset logic, click guards, submit gates, or workflow behavior.

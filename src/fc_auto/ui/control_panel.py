@@ -185,11 +185,11 @@ if PYSIDE_AVAILABLE:
             self.stop_live_button.setText(translator("button.stop"))
             self.emergency_stop_live_button.setText(translator("button.emergency_stop"))
             self.submit_token_status_label.setText(
-                "Token submit: Da cau hinh" if vietnamese else "Submit tokens: Configured"
+                "Token submit: Đã cấu hình" if vietnamese else "Submit tokens: Configured"
             )
             self.submit_token_policy_label.setText(
-                "Chinh sach token: CONFIRM_SINGLE_BUY | TRUST_BUY_MAX_PRICE_CLICK\n"
-                "Khong chinh token khi chay binh thuong."
+                "Chính sách token: CONFIRM_SINGLE_BUY | TRUST_BUY_MAX_PRICE_CLICK\n"
+                "Không chỉnh token khi chạy bình thường."
                 if vietnamese
                 else "Submit token policy: CONFIRM_SINGLE_BUY | TRUST_BUY_MAX_PRICE_CLICK\n"
                 "Do not change tokens during normal use."

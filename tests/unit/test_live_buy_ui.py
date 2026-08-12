@@ -21,6 +21,13 @@ from fc_auto.ui.live_buy_models import LiveBuyUiConfig, UiProfileState, validate
 from fc_auto.ui.live_buy_event_parser import ParsedLiveBuyEvent
 from fc_auto.ui.i18n import translate
 from fc_auto.ui.settings_store import SettingsStore
+from fc_auto.ui.theme import (
+    THEME_IDS,
+    build_app_stylesheet,
+    contrast_ratio,
+    normalize_theme_id,
+    theme_tokens,
+)
 from fc_auto.ui.window_focus_helper import FocusWindowResult
 
 
@@ -337,6 +344,149 @@ class LiveBuyMainWindowTests(unittest.TestCase):
             window._render_benchmark_result("1920x1080")
         self.assertIn("PASS", window.benchmark_result_value.text())
 
+    def test_diagnostics_uses_progressive_disclosure_and_no_duplicate_monitor_action(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+
+        self.assertTrue(window.diagnostics_quick_card.is_expanded)
+        self.assertTrue(window.diagnostics_result_card.is_expanded)
+        self.assertFalse(window.diagnostics_technical_card.is_expanded)
+        self.assertFalse(window.diagnostics_advanced_card.is_expanded)
+        self.assertFalse(hasattr(window, "run_diagnostic_monitor_button"))
+        self.assertIs(
+            window.allow_unvalidated_diagnostic_checkbox.parentWidget(),
+            window.diagnostics_advanced_card.content,
+        )
+
+    def test_diagnostics_states_are_friendly_and_recommend_a_next_action(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        window.apply_language("vi")
+
+        window._set_diagnostics_state("running")
+        self.assertIn("Đang kiểm tra", window.diagnostics_state_label.text())
+        window._set_diagnostics_state("failure")
+        self.assertIn("Không tìm thấy", window.diagnostics_state_label.text())
+        self.assertIn("Chuẩn hóa", window.diagnostics_recommendation_label.text())
+
+    def test_settings_are_grouped_translated_and_advanced_is_collapsed(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        window.apply_language("vi")
+
+        self.assertEqual(window.settings_appearance_card.toggle_button.text(), "Giao diện")
+        self.assertEqual(window.settings_live_card.toggle_button.text(), "Chạy live")
+        self.assertEqual(window.settings_safety_card.toggle_button.text(), "An toàn")
+        self.assertEqual(window.settings_advanced_card.toggle_button.text(), "Nâng cao")
+        self.assertFalse(window.settings_advanced_card.is_expanded)
+        self.assertEqual(window.save_settings_button.text(), "Lưu cài đặt")
+        self.assertEqual(window.load_settings_button.text(), "Tải lại cài đặt")
+
+    def test_settings_live_controls_mirror_authoritative_run_controls(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+
+        window.settings_focus_game_checkbox.setChecked(False)
+        self.assertFalse(window.focus_game_checkbox.isChecked())
+        window.focus_game_checkbox.setChecked(True)
+        self.assertTrue(window.settings_focus_game_checkbox.isChecked())
+        window.settings_live_visibility_combo.setCurrentIndex(2)
+        self.assertEqual(window.live_visibility_combo.currentData(), "keep_visible")
+
+    def test_operational_tabs_reflow_at_supported_widths(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        for width in (320, 360, 480, 620, 760):
+            window.resize(width, 600)
+            self._app.processEvents()
+            self.assertLessEqual(window.minimumWidth(), 300)
+            self.assertEqual(
+                window.diagnostics_tab.horizontalScrollBarPolicy(),
+                main_window_module.Qt.ScrollBarPolicy.ScrollBarAlwaysOff,
+            )
+            self.assertEqual(
+                window.settings_tab.horizontalScrollBarPolicy(),
+                main_window_module.Qt.ScrollBarPolicy.ScrollBarAlwaysOff,
+            )
+
+    def test_all_five_tabs_remain_responsive_at_final_audit_widths(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        for width in (300, 320, 360, 480, 620, 760, 1000):
+            window.resize(width, 560)
+            self._app.processEvents()
+            self.assertLessEqual(window.minimumWidth(), 300)
+            for tab in (
+                window.run_tab,
+                window.diagnostics_tab,
+                window.calibration_tab,
+                window.logs_tab,
+                window.settings_tab,
+            ):
+                self.assertTrue(tab.widgetResizable())
+                self.assertEqual(
+                    tab.horizontalScrollBarPolicy(),
+                    main_window_module.Qt.ScrollBarPolicy.ScrollBarAlwaysOff,
+                )
+
+    def test_log_file_open_uses_full_path_property_not_elided_filename(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        full_path = "exports/logs/live_events.jsonl"
+        window.live_log_panel.event_log_path_value.setText("live_events.jsonl")
+        window.live_log_panel.event_log_path_value.setProperty("fullPath", full_path)
+
+        with patch.object(window, "_open_path") as open_path:
+            window.live_log_panel.open_latest_log_button.click()
+
+        self.assertEqual(open_path.call_args.args[0], window.project_root / full_path)
+
+    def test_custom_operational_controls_have_accessible_descriptions(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+
+        self.assertTrue(window.calibration_panel.region_table.accessibleName())
+        self.assertTrue(window.calibration_panel.region_table.accessibleDescription())
+        self.assertTrue(window.live_log_panel.parsed_events.accessibleName())
+        self.assertTrue(window.live_log_panel.more_button.accessibleDescription())
+        self.assertEqual(
+            window.diagnostics_advanced_card.toggle_button.focusPolicy(),
+            main_window_module.Qt.FocusPolicy.StrongFocus,
+        )
+
+    def test_checkbox_theme_uses_native_visible_checkmark_semantics(self) -> None:
+        for theme in THEME_IDS + ("light", "dark"):
+            stylesheet = build_app_stylesheet(theme)
+            self.assertNotIn("QCheckBox::indicator:checked", stylesheet)
+
+    def test_theme_tokens_exist_for_all_supported_palettes(self) -> None:
+        self.assertEqual(
+            THEME_IDS,
+            (
+                "system",
+                "soft_light",
+                "graphite_dark",
+                "midnight_blue",
+                "warm_gray",
+                "forest_teal",
+            ),
+        )
+        for theme in THEME_IDS:
+            stylesheet = build_app_stylesheet(theme)
+            tokens = theme_tokens(theme)
+            self.assertIn(tokens.app_bg, stylesheet)
+            self.assertIn(tokens.accent, stylesheet)
+            self.assertIn(tokens.danger_bg, stylesheet)
+
+    def test_legacy_theme_aliases_and_invalid_theme_fallback(self) -> None:
+        self.assertEqual(normalize_theme_id("light"), "soft_light")
+        self.assertEqual(normalize_theme_id("dark"), "graphite_dark")
+        self.assertEqual(normalize_theme_id("not-a-theme"), "system")
+
+    def test_core_theme_contrast_pairs_are_readable(self) -> None:
+        for theme in THEME_IDS:
+            tokens = theme_tokens(theme)
+            with self.subTest(theme=theme):
+                self.assertGreaterEqual(contrast_ratio(tokens.text_primary, tokens.app_bg), 4.5)
+                self.assertGreaterEqual(contrast_ratio(tokens.text_primary, tokens.surface), 4.5)
+                self.assertGreaterEqual(contrast_ratio(tokens.text_secondary, tokens.surface), 3.0)
+                self.assertGreaterEqual(contrast_ratio(tokens.primary_text, tokens.accent), 3.0)
+                self.assertGreaterEqual(contrast_ratio(tokens.danger_text, tokens.danger), 3.0)
+                self.assertGreaterEqual(contrast_ratio(tokens.success, tokens.success_bg), 3.0)
+                self.assertGreaterEqual(contrast_ratio(tokens.warning, tokens.warning_bg), 3.0)
+
     def test_live_ui_sources_do_not_call_low_level_automation(self) -> None:
         paths = [
             Path("src/fc_auto/ui/live_buy_command_builder.py"),
@@ -358,7 +508,11 @@ class LiveBuyMainWindowTests(unittest.TestCase):
             self.assertNotIn(forbidden, text)
 
     def test_basic_layout_is_narrow_and_advanced_sections_start_collapsed(self) -> None:
-        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        with TemporaryDirectory() as tmp:
+            window = main_window_module.MainWindow(
+                settings_store=SettingsStore(Path(tmp) / "missing.json"),
+                admin_checker=lambda: True,
+            )
         window.resize(300, 640)
         self._app.processEvents()
         self.assertLessEqual(window.minimumWidth(), 300)
@@ -417,21 +571,26 @@ class LiveBuyMainWindowTests(unittest.TestCase):
         window._render_safety_chips()
 
         profile_value = window.run_view.environment_values["profile"]
-        self.assertIn("1600x900", profile_value.text())
+        self.assertIn("1600×900", profile_value.text())
         self.assertNotIn("fc_online_1600x900", profile_value.text())
         self.assertIn("fc_online_1600x900", profile_value.toolTip())
         self.assertIn("Dung sai", window.run_view.environment_values["match"].text())
 
     def test_execute_ack_block_expands_execute_safety_and_marks_missing_checkbox(self) -> None:
         window = main_window_module.MainWindow(admin_checker=lambda: True)
+        window.show()
+        self._app.processEvents()
         window.execute_safety_section.set_expanded(False)
 
         with patch.object(window, "_show_user_warning"):
             window._show_execute_blocked("EXECUTE_ACK_NOT_CHECKED", "Missing acknowledgement.")
+        self._app.processEvents()
 
         self.assertTrue(window.execute_safety_section.is_expanded)
         self.assertTrue(window.live_control_panel.execute_ack_checkbox.property("attention"))
         self.assertFalse(window.live_control_panel.submit_fast_skip_ack_checkbox.property("attention"))
+        self.assertFalse(window.run_view.execute_inline_warning.isHidden())
+        self.assertTrue(window.live_control_panel.execute_ack_checkbox.hasFocus())
 
     def test_submit_fast_ack_block_marks_only_submit_fast_checkbox(self) -> None:
         window = main_window_module.MainWindow(admin_checker=lambda: True)
@@ -471,19 +630,43 @@ class LiveBuyMainWindowTests(unittest.TestCase):
         self.assertEqual(window.live_config.live_run_ui_visibility_mode, "ask_each_time")
         self.assertEqual(window.live_visibility_combo.currentData(), "ask_each_time")
 
-    def test_theme_selector_supports_system_light_and_dark(self) -> None:
+    def test_theme_selector_supports_multi_theme_palette_and_preview(self) -> None:
         window = main_window_module.MainWindow(admin_checker=lambda: True)
 
         values = [window.theme_combo.itemData(index) for index in range(window.theme_combo.count())]
-        self.assertEqual(values, ["system", "dark", "light"])
-        window.theme_combo.setCurrentIndex(window.theme_combo.findData("light"))
+        self.assertEqual(values, list(THEME_IDS))
+        window.theme_combo.setCurrentIndex(window.theme_combo.findData("warm_gray"))
         self._app.processEvents()
 
-        self.assertEqual(window.live_config.theme, "light")
-        self.assertIn("#f4f7fb", window.styleSheet())
+        self.assertEqual(window.live_config.theme, "warm_gray")
+        self.assertIn("#F1EEE9", window.styleSheet())
+        self.assertIn("themeSwatchAccent", window.theme_preview_card.styleSheet())
+        self.assertEqual(window.settings_appearance_card.summary_label.toolTip(), "Xám ấm")
+
+    def test_theme_switching_preserves_tab_section_and_inputs(self) -> None:
+        with TemporaryDirectory() as tmp:
+            window = main_window_module.MainWindow(
+                settings_store=SettingsStore(Path(tmp) / "missing.json"),
+                admin_checker=lambda: True,
+            )
+        window.tabs.setCurrentIndex(2)
+        window.live_config_panel.favorite_row_input.setValue(9)
+        window.live_status_section.set_expanded(True)
+
+        window.theme_combo.setCurrentIndex(window.theme_combo.findData("forest_teal"))
+        self._app.processEvents()
+
+        self.assertEqual(window.tabs.currentIndex(), 2)
+        self.assertEqual(window.live_config_panel.favorite_row_input.value(), 9)
+        self.assertTrue(window.live_status_section.is_expanded)
+        self.assertEqual(window.live_config.theme, "forest_teal")
 
     def test_collapsible_live_sections_expand_and_collapse(self) -> None:
-        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        with TemporaryDirectory() as tmp:
+            window = main_window_module.MainWindow(
+                settings_store=SettingsStore(Path(tmp) / "missing.json"),
+                admin_checker=lambda: True,
+            )
 
         self.assertFalse(window.live_status_section.is_expanded)
         self.assertFalse(window.live_buy_steps_section.is_expanded)

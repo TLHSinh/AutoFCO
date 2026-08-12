@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Any, Iterable
 
+from fc_auto.ui.theme import UI_METRICS
+
 try:  # pragma: no cover - import availability is environment-dependent.
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QGridLayout, QLabel, QSizePolicy, QWidget
@@ -25,21 +27,24 @@ if PYSIDE_AVAILABLE:
             super().__init__()
             self.layout_grid = QGridLayout(self)
             self.layout_grid.setContentsMargins(0, 0, 0, 0)
-            self.layout_grid.setHorizontalSpacing(10)
-            self.layout_grid.setVerticalSpacing(4)
+            self.layout_grid.setHorizontalSpacing(UI_METRICS.space_md)
+            self.layout_grid.setVerticalSpacing(UI_METRICS.space_xs)
             self.rows: list[tuple[QLabel, QLabel]] = []
             for label_text, value in rows:
                 label = QLabel(label_text)
                 label.setObjectName("keyValueLabel")
+                label.setWordWrap(False)
                 value.setObjectName("keyValueValue")
                 value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
                 value.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
                 value.setMinimumWidth(0)
                 value.setWordWrap(True)
+                value.setAccessibleName(label_text)
                 self.rows.append((label, value))
 
         def set_label(self, index: int, text: str) -> None:
             self.rows[index][0].setText(text)
+            self.rows[index][1].setAccessibleName(text)
 
         def reflow(self, *, stacked: bool) -> None:
             for label, value in self.rows:
@@ -63,4 +68,3 @@ else:
     class KeyValuePanel:  # type: ignore[no-redef]
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             raise RuntimeError("PySide6 is required to create KeyValuePanel.") from _PYSIDE_IMPORT_ERROR
-

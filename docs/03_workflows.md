@@ -629,7 +629,7 @@ A validated profile selected through the registered size tolerance is a prefligh
 
 ### 13.4 T-110F compact UI polish and emergency hotkey
 
-The live BUY UI applies design-system guidance conceptually through PySide6 widgets and QSS only. The Run tab is a compact operations dashboard with System, Light, and Dark themes, clear primary and destructive actions, one-column scroll-safe layouts at narrow widths, and advanced command/log details collapsed by default. No React, Tailwind, HTML, web runtime, or direct workflow implementation is introduced.
+The live BUY UI applies design-system guidance conceptually through PySide6 widgets and QSS only. The Run tab is a compact operations dashboard with System, Soft Light, Graphite Dark, Midnight Blue, Warm Gray, and Forest Teal themes, clear primary and destructive actions, one-column scroll-safe layouts at narrow widths, and advanced command/log details collapsed by default. No React, Tailwind, HTML, web runtime, or direct workflow implementation is introduced.
 
 `T-110G` further reduces visual density for laptop use. Live Status, Live BUY Steps, and Safety Details are collapsible, while the compact safety header remains visible. Basic fields use shorter labels at narrow width, setup/run/stop controls use shorter button text, and command/log panels are kept collapsed or height-limited so the window can shrink to side-panel sizes.
 
@@ -652,3 +652,23 @@ Quick Start owns the visible Normalize, Inspect Profile, Focus Game, Monitor-Tes
 The Run tab reflows from one-column ultra-compact mode below `360px`, through compact and comfortable layouts, to the wider dashboard layout. The main window minimum is `300x400`; vertical overflow uses scrolling, labels wrap, and action grids stack rather than clipping. Section state, language, theme, geometry, and live-run visibility remain persisted without storing tokens or arming phrases.
 
 This is a presentation-only replacement. Execute preflight, static submit-token policy, prompt-matched arming, QProcess execution, foreground/profile/OCR/ratio/click guards, single-submit protection, and the global `Alt+S` emergency hotkey remain unchanged. `Alt+S` still stops only the UI-managed process even when all Run cards are collapsed or the UI is not focused and global registration is available.
+
+### 13.7 T-111A RUN UX polish
+
+Quick Start presents environment preparation, run actions, and process controls as separate visual groups. Monitor-Test is the normal primary action, Execute BUY and Emergency Stop retain destructive emphasis, and the Next Action text is derived from existing UI state for guidance only. It does not add a preflight condition or change any command.
+
+All 13 card headers expose short, elided summaries with full text in tooltips. BUY Setup reflows labels above fields below `360px`, keeps compact value rows at larger widths, and arranges its time presets as one, two, or three columns. Environment and Live Status display friendly bilingual values first while preserving profile ids and raw event codes in tooltips and logs. Workflow Steps show textual pending, next, and complete states without duplicating action buttons.
+
+Execute acknowledgement semantics are unchanged. When the existing preflight reports a missing acknowledgement, the UI expands Execute Safety, scrolls it into view, focuses the missing checkbox, and presents an inline message. It never checks a box automatically. Command flags, token policy, prompt-matched arming, process execution, OCR, profile selection, reset handling, and game actions remain untouched.
+
+### 13.8 T-111B operational-tab presentation
+
+Diagnostics, Calibration, and Settings reuse the UI-V2 card, spacing, responsive, and semantic-state components. Their underlying command handlers remain unchanged: normalization, geometry inspection, OCR benchmark, focus, and profile capture still run only through the existing safe QProcess command paths.
+
+Diagnostics shows friendly inspection states and keeps raw IDs, paths, timestamps, and match explanations in collapsed technical details. The unvalidated-profile option remains monitor-test diagnostic-only and cannot enable Execute. Calibration normally shows Favorite/BUY regions; SELL and pending region records are retained and appear only when the user explicitly requests all technical regions. Settings mirrors Run live-behavior controls without changing the authoritative configuration or command construction.
+
+### 13.9 T-111C Logs and accessibility finalization
+
+The Logs tab consumes the same parsed events and QProcess output as before, but presents a friendly latest-run summary before filtered events. Raw stdout/stderr and the exact command remain collapsed and available for debugging. Log severity coloring is presentation-only and does not alter event parsing, state transitions, stop behavior, or saved logs.
+
+Full log paths remain authoritative for open operations even though the visible UI shows compact filenames. Monitor-Test and Execute still originate from Run; removing the obsolete hidden Diagnostics Monitor-Test button does not remove or change either command path. Keyboard navigation, accessible descriptions, textual status, responsive reflow, and Light/Dark focus contrast are presentation concerns only.

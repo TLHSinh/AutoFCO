@@ -53,6 +53,17 @@ class UiV2Tests(unittest.TestCase):
         self.assertTrue(all(not card.is_expanded for card in window.run_sections.values()))
         self.assertTrue(all(card.content.isHidden() for card in window.run_sections.values()))
 
+    def test_every_run_card_has_a_collapsed_summary(self) -> None:
+        window = self.make_window()
+        window.run_view.refresh_summaries()
+
+        summaries = {
+            key: card.summary_label.toolTip() for key, card in window.run_sections.items()
+        }
+
+        self.assertEqual(set(summaries), set(RUN_CARD_ORDER))
+        self.assertTrue(all(value.strip() for value in summaries.values()))
+
     def test_run_has_no_permanent_content_strip_or_safety_card(self) -> None:
         window = self.make_window()
 
@@ -117,6 +128,18 @@ class UiV2Tests(unittest.TestCase):
             window._reflow_run_layout(width)
             self.assertEqual(window.run_view._mode, mode)
 
+    def test_buy_presets_reflow_three_two_one_across_breakpoints(self) -> None:
+        window = self.make_window()
+        grid = window.run_view.quick_window_grid.layout_grid
+        third = window.live_config_panel.current_minute_20_button
+
+        window.run_view.reflow(300)
+        self.assertIs(grid.itemAtPosition(2, 0).widget(), third)
+        window.run_view.reflow(420)
+        self.assertIs(grid.itemAtPosition(1, 0).widget(), third)
+        window.run_view.reflow(520)
+        self.assertIs(grid.itemAtPosition(0, 2).widget(), third)
+
     def test_minimum_geometry_supports_small_desktop_panel(self) -> None:
         window = self.make_window()
 
@@ -131,8 +154,86 @@ class UiV2Tests(unittest.TestCase):
         window._render_profile_state()
 
         label = window.run_view.environment_values["profile"]
-        self.assertEqual(label.text(), "1600x900 laptop")
+        self.assertEqual(label.text(), "1600×900 Laptop")
         self.assertEqual(label.toolTip(), window.profile_state.profile_id)
+
+    def test_uninspected_environment_uses_friendly_text(self) -> None:
+        window = self.make_window()
+        window.apply_language("vi")
+
+        window.run_view.update_environment()
+
+        self.assertEqual(
+            window.run_view.environment_values["profile"].text(),
+            "Chưa kiểm tra profile",
+        )
+        self.assertNotIn("unknown", window.run_sections["environment"].summary_label.toolTip())
+
+    def test_quick_start_has_environment_run_process_hierarchy(self) -> None:
+        window = self.make_window()
+        window.apply_language("en")
+
+        self.assertEqual(
+            [label.text() for label in window.run_view.quick_group_labels],
+            ["Environment", "Run", "Process"],
+        )
+        self.assertEqual(window.live_control_panel.monitor_button.objectName(), "primaryButton")
+        self.assertEqual(window.live_control_panel.execute_button.objectName(), "dangerButton")
+        self.assertEqual(
+            window.live_control_panel.emergency_stop_live_button.objectName(),
+            "emergencyButton",
+        )
+
+    def test_next_action_is_guidance_not_a_new_control(self) -> None:
+        window = self.make_window()
+        window.apply_language("vi")
+
+        self.assertIn("Kiểm tra profile", window.run_view.next_action_label.text())
+        self.assertFalse(window.run_view.next_action_label.focusPolicy())
+
+    def test_acknowledgements_include_explicit_text_state(self) -> None:
+        window = self.make_window()
+        checkbox = window.live_control_panel.execute_ack_checkbox
+        label = window.run_view.ack_state_labels[checkbox]
+
+        checkbox.setChecked(False)
+        self.assertIn("Chưa", label.text())
+        checkbox.setChecked(True)
+        self.assertIn("Đã", label.text())
+
+    def test_live_status_shows_friendly_state_and_keeps_raw_event_in_tooltip(self) -> None:
+        window = self.make_window()
+        window.apply_language("vi")
+        window.live_status_panel.workflow_state_value.setText("MONITORING_STARTED")
+
+        window.run_view.update_live_status_summary()
+
+        value = window.run_view.live_status_values["workflow"]
+        self.assertEqual(value.text(), "Đang theo dõi giá")
+        self.assertEqual(value.toolTip(), "MONITORING_STARTED")
+
+    def test_advanced_run_labels_translate_without_changing_values(self) -> None:
+        window = self.make_window()
+        value = window.live_config_panel.after_open_input.value()
+
+        window.apply_language("vi")
+        self.assertEqual(
+            window.live_config_panel.timing_labels["after_open_input"].text(),
+            "Chờ mở BUY",
+        )
+        self.assertEqual(window.live_config_panel.after_open_input.value(), value)
+        window.apply_language("en")
+        self.assertEqual(
+            window.live_config_panel.timing_labels["after_open_input"].text(),
+            "BUY open settle",
+        )
+
+    def test_card_headers_and_basic_fields_have_accessible_names(self) -> None:
+        window = self.make_window()
+
+        self.assertTrue(window.run_sections["quick_start"].toggle_button.accessibleName())
+        self.assertTrue(window.live_config_panel.favorite_row_input.accessibleName())
+        self.assertTrue(window.live_control_panel.execute_ack_checkbox.accessibleName())
 
     def test_command_preview_is_collapsed_and_does_not_force_width(self) -> None:
         window = self.make_window()

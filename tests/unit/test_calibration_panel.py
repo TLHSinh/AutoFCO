@@ -32,7 +32,7 @@ class CalibrationPanelTests(unittest.TestCase):
     def test_calibration_panel_can_be_instantiated(self) -> None:
         panel = self.make_panel()
 
-        self.assertEqual(panel.title(), "Mock Calibration Readiness")
+        self.assertEqual(panel.title(), "Screen Region Calibration")
 
     def test_default_mock_dry_run_indicator(self) -> None:
         panel = self.make_panel()
@@ -58,24 +58,32 @@ class CalibrationPanelTests(unittest.TestCase):
         for code in ("S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08"):
             self.assertIn(code, panel.region_codes())
 
-    def test_region_purpose_and_status_are_displayed(self) -> None:
+    def test_default_table_prioritizes_buy_regions(self) -> None:
         panel = self.make_panel()
 
         table_text = self._table_text(panel)
 
         self.assertIn("favorite_list_area", table_text)
         self.assertIn("max_price_region", table_text)
-        self.assertIn("table verification", table_text)
-        self.assertIn("configured", table_text)
+        self.assertIn("BUY pending-order table", table_text)
+        self.assertNotIn("sell_order_table", table_text)
+        self.assertNotIn("success_popup", table_text)
 
-    def test_pending_regions_are_displayed(self) -> None:
+    def test_all_technical_regions_are_opt_in(self) -> None:
         panel = self.make_panel()
+        panel.show_all_regions_checkbox.setChecked(True)
 
         table_text = self._table_text(panel)
 
+        self.assertIn("sell_order_table", table_text)
         self.assertIn("success_popup", table_text)
         self.assertIn("error_popup", table_text)
-        self.assertIn("pending", table_text)
+
+    def test_sell_rows_remain_in_backend_data_when_filtered(self) -> None:
+        panel = self.make_panel()
+
+        self.assertIn("S08", panel.region_codes())
+        self.assertNotIn("S08", [row.code for row in panel.visible_rows()])
 
     def test_summary_area_is_placeholder_preview(self) -> None:
         panel = self.make_panel()
@@ -95,6 +103,18 @@ class CalibrationPanelTests(unittest.TestCase):
 
         self.assertEqual(panel.region_codes(), before_codes)
         self.assertEqual(panel.region_table.rowCount(), before_row_count)
+
+    def test_technical_details_are_collapsed_by_default(self) -> None:
+        panel = self.make_panel()
+
+        self.assertFalse(panel.technical_card.is_expanded)
+
+    def test_vietnamese_calibration_labels_are_user_facing(self) -> None:
+        panel = self.make_panel()
+        panel.retranslate_ui("vi")
+
+        self.assertEqual(panel.title(), "Hiệu chỉnh vùng màn hình")
+        self.assertEqual(panel.capture_buy_button.text(), "Chụp cửa sổ BUY")
 
     def _table_text(self, panel: calibration_panel_module.CalibrationPanel) -> str:
         values: list[str] = []

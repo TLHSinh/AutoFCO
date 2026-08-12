@@ -389,6 +389,7 @@ if PYSIDE_AVAILABLE:
 
             reset_content = QWidget()
             reset_form = QFormLayout(reset_content)
+            self.reset_form = reset_form
             reset_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
             reset_form.addRow("Window title contains", self.title_input)
             self.reset_ratio_min_input = QDoubleSpinBox()
@@ -409,6 +410,8 @@ if PYSIDE_AVAILABLE:
 
             timing = QWidget()
             grid = QGridLayout(timing)
+            self.timing_grid = grid
+            self.timing_labels: dict[str, QLabel] = {}
             grid.setColumnStretch(1, 1)
             timing_fields = (
                 ("Row settle", "after_row_select_input", 0, 10000),
@@ -429,7 +432,9 @@ if PYSIDE_AVAILABLE:
                 widget = QSpinBox()
                 widget.setRange(minimum, maximum)
                 setattr(self, name, widget)
-                grid.addWidget(QLabel(label), index, 0)
+                label_widget = QLabel(label)
+                self.timing_labels[name] = label_widget
+                grid.addWidget(label_widget, index, 0)
                 grid.addWidget(widget, index, 1)
             adaptive_row = len(timing_fields)
             self.adaptive_pacing_checkbox = QCheckBox("Adaptive pacing")
@@ -437,11 +442,14 @@ if PYSIDE_AVAILABLE:
             self.adaptive_fast_input = self._spin(1, 10000)
             self.adaptive_slow_input = self._spin(1, 10000)
             self.adaptive_percent_input = self._spin(100, 1000)
-            grid.addWidget(QLabel("Fast iterations"), adaptive_row + 1, 0)
+            self.adaptive_fast_label = QLabel("Fast iterations")
+            grid.addWidget(self.adaptive_fast_label, adaptive_row + 1, 0)
             grid.addWidget(self.adaptive_fast_input, adaptive_row + 1, 1)
-            grid.addWidget(QLabel("Slow iterations"), adaptive_row + 2, 0)
+            self.adaptive_slow_label = QLabel("Slow iterations")
+            grid.addWidget(self.adaptive_slow_label, adaptive_row + 2, 0)
             grid.addWidget(self.adaptive_slow_input, adaptive_row + 2, 1)
-            grid.addWidget(QLabel("Slow multiplier %"), adaptive_row + 3, 0)
+            self.adaptive_percent_label = QLabel("Slow multiplier %")
+            grid.addWidget(self.adaptive_percent_label, adaptive_row + 3, 0)
             grid.addWidget(self.adaptive_percent_input, adaptive_row + 3, 1)
             preset_row = QVBoxLayout()
             self.safe_preset_button = QPushButton("Safe default")
@@ -458,6 +466,7 @@ if PYSIDE_AVAILABLE:
 
             recovery_content = QWidget()
             recovery_form = QFormLayout(recovery_content)
+            self.recovery_form = recovery_form
             recovery_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
             self.recovery_anchor_row_input = self._spin(1, 14)
             self.recovery_anchor_delay_input = self._spin(0, 10000)
@@ -484,6 +493,7 @@ if PYSIDE_AVAILABLE:
 
             submit_content = QWidget()
             submit_form = QFormLayout(submit_content)
+            self.submit_form = submit_form
             submit_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
             self.submit_fast_wait_input = self._spin(0, 10000)
             self.submit_fast_path_checkbox = QCheckBox("Enable submit-fast-path")
@@ -572,6 +582,123 @@ if PYSIDE_AVAILABLE:
             self.reset_validation_section.set_title(translator("advanced.reset"))
             self.timeout_recovery_section.set_title(translator("advanced.recovery"))
             self.submit_fast_section.set_title(translator("advanced.submit_fast"))
+            reset_labels = (
+                ("Tiêu đề cửa sổ chứa", "Tỷ lệ reset tối thiểu", "Tỷ lệ reset tối đa", "Số vòng theo dõi tối đa")
+                if vietnamese
+                else ("Window title contains", "Reset ratio min", "Reset ratio max", "Monitor max iterations")
+            )
+            for field, text in zip(
+                (
+                    self.title_input,
+                    self.reset_ratio_min_input,
+                    self.reset_ratio_max_input,
+                    self.monitor_iterations_input,
+                ),
+                reset_labels,
+            ):
+                label = self.reset_form.labelForField(field)
+                if label is not None:
+                    label.setText(text)
+
+            timing_vi = {
+                "after_row_select_input": "Chờ chọn dòng",
+                "after_open_input": "Chờ mở BUY",
+                "after_cancel_input": "Chờ sau hủy",
+                "after_max_price_input": "Chờ click giá tối đa",
+                "after_confirm_input": "Chờ xác nhận",
+                "post_submit_reopen_input": "Mở lại sau submit",
+                "post_submit_timeout_input": "Timeout kiểm tra sau submit",
+                "post_submit_poll_input": "Chu kỳ kiểm tra sau submit",
+                "order_row_retry_limit_input": "Số lần đọc lại dòng lệnh",
+                "order_row_retry_input": "Chờ đọc lại dòng lệnh",
+                "buy_window_timeout_input": "Timeout mở BUY",
+                "ocr_retry_input": "Chờ thử lại OCR",
+                "loop_delay_input": "Chờ mỗi vòng",
+            }
+            timing_en = {
+                "after_row_select_input": "Row settle",
+                "after_open_input": "BUY open settle",
+                "after_cancel_input": "Cancel settle",
+                "after_max_price_input": "Max-price click settle",
+                "after_confirm_input": "Confirm settle",
+                "post_submit_reopen_input": "Post-submit reopen",
+                "post_submit_timeout_input": "Post-submit timeout",
+                "post_submit_poll_input": "Post-submit poll",
+                "order_row_retry_limit_input": "Order-row retry limit",
+                "order_row_retry_input": "Order-row retry",
+                "buy_window_timeout_input": "BUY open timeout",
+                "ocr_retry_input": "OCR retry",
+                "loop_delay_input": "Loop delay",
+            }
+            for name, label in self.timing_labels.items():
+                label.setText((timing_vi if vietnamese else timing_en)[name])
+            self.adaptive_pacing_checkbox.setText("Nhịp thích ứng" if vietnamese else "Adaptive pacing")
+            self.adaptive_fast_label.setText("Số vòng nhanh" if vietnamese else "Fast iterations")
+            self.adaptive_slow_label.setText("Số vòng chậm" if vietnamese else "Slow iterations")
+            self.adaptive_percent_label.setText("Hệ số chậm %" if vietnamese else "Slow multiplier %")
+            self.safe_preset_button.setText("Mặc định an toàn" if vietnamese else "Safe default")
+            self.fast_preset_button.setText("Nhanh đã kiểm thử" if vietnamese else "Fast tested")
+            self.laptop_preset_button.setText("Laptop 1600×900 đã kiểm thử" if vietnamese else "Laptop 1600x900 tested")
+
+            recovery_labels = (
+                ("Dòng neo", "Chờ dòng neo (ms)", "Chờ dòng mục tiêu (ms)", "Số lần tối đa", "Timeout foreground (ms)", "Chu kỳ foreground (ms)", "Ổn định foreground (ms)")
+                if vietnamese
+                else ("Anchor row", "Anchor row delay ms", "Target row delay ms", "Maximum attempts", "Foreground timeout ms", "Foreground poll ms", "Foreground stable ms")
+            )
+            for field, text in zip(
+                (
+                    self.recovery_anchor_row_input,
+                    self.recovery_anchor_delay_input,
+                    self.recovery_target_delay_input,
+                    self.recovery_attempts_input,
+                    self.foreground_timeout_input,
+                    self.foreground_poll_input,
+                    self.foreground_stable_input,
+                ),
+                recovery_labels,
+            ):
+                label = self.recovery_form.labelForField(field)
+                if label is not None:
+                    label.setText(text)
+            self.reload_rejected_candidate_checkbox.setText(
+                "Tải lại dòng khi ứng viên reset bị loại"
+                if vietnamese
+                else "Reload row after rejected reset candidate"
+            )
+            submit_wait_label = self.submit_form.labelForField(self.submit_fast_wait_input)
+            if submit_wait_label is not None:
+                submit_wait_label.setText("Chờ submit nhanh (ms)" if vietnamese else "Submit-fast wait ms")
+            submit_labels = (
+                (
+                    "Bật submit nhanh",
+                    "Buộc nhịp nhanh sau reset",
+                    "Hoãn flush không quan trọng",
+                    "Tính trước kiểm tra tĩnh",
+                    "Bỏ kiểm tra nút xác nhận sẵn sàng",
+                    "Cho phép bỏ kiểm tra dưới 50 ms",
+                )
+                if vietnamese
+                else (
+                    "Enable submit-fast-path",
+                    "Force fast timing after reset",
+                    "Defer noncritical flushes",
+                    "Precompute static prechecks",
+                    "Skip confirm-button readiness check",
+                    "Allow readiness skip below 50 ms",
+                )
+            )
+            for checkbox, text in zip(
+                (
+                    self.submit_fast_path_checkbox,
+                    self.submit_fast_force_fast_checkbox,
+                    self.submit_fast_defer_flush_checkbox,
+                    self.submit_fast_precompute_checkbox,
+                    self.submit_fast_skip_ready_checkbox,
+                    self.submit_fast_under_50_ack_checkbox,
+                ),
+                submit_labels,
+            ):
+                checkbox.setText(text)
             self._update_window_warning()
 
         def apply_safe_preset(self) -> None:
@@ -617,24 +744,37 @@ if PYSIDE_AVAILABLE:
             end_time = self.reset_end_time.time()
             start = start_time.hour() * 3600 + start_time.minute() * 60 + start_time.second()
             end = end_time.hour() * 3600 + end_time.minute() * 60 + end_time.second()
-            active = start <= current < end if start < end else current >= start or current < end
+            valid = start != end
+            active = valid and (
+                start <= current < end if start < end else current >= start or current < end
+            )
             if self._language == "vi":
-                text = "Đang trong giờ reset." if active else "Đang ngoài giờ reset. CLI sẽ chờ hoặc tự dừng an toàn."
+                text = "Trong giờ" if active else "Ngoài giờ" if valid else "Không hợp lệ"
                 tooltip = (
                     "Thời gian hiện tại nằm trong cửa sổ reset đã nhập."
                     if active
-                    else "Thời gian hiện tại nằm ngoài cửa sổ reset; CLI sẽ chờ đến giờ bắt đầu hoặc dừng an toàn nếu cửa sổ đã qua."
+                    else (
+                        "Thời gian hiện tại nằm ngoài cửa sổ reset; CLI sẽ chờ đến giờ bắt đầu hoặc dừng an toàn nếu cửa sổ đã qua."
+                        if valid
+                        else "Giờ bắt đầu và kết thúc phải khác nhau."
+                    )
                 )
             else:
-                text = "Inside reset window." if active else "Outside reset window. CLI will wait or stop safely."
+                text = "Inside window" if active else "Outside window" if valid else "Invalid"
                 tooltip = (
                     "Current local time is inside the configured reset window."
                     if active
-                    else "Current local time is outside the reset window; the CLI will wait for start or stop safely if the window has passed."
+                    else (
+                        "Current local time is outside the reset window; the CLI will wait for start or stop safely if the window has passed."
+                        if valid
+                        else "Reset start and end must be different."
+                    )
                 )
             self.reset_window_warning_label.setText(text)
             self.reset_window_warning_label.setToolTip(tooltip)
-            self.reset_window_warning_label.setProperty("class", "chipSuccess" if active else "chipWarning")
+            self.reset_window_warning_label.setProperty(
+                "class", "chipSuccess" if active else "chipWarning" if valid else "chipDanger"
+            )
             self.reset_window_warning_label.style().unpolish(self.reset_window_warning_label)
             self.reset_window_warning_label.style().polish(self.reset_window_warning_label)
 
