@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from pathlib import Path
-import sys
 from typing import Any
 
+from fc_auto.ui.command_launch import build_process_invocation
 from fc_auto.ui.live_buy_event_parser import LiveBuyEventParser, ParsedLiveBuyEvent
 
 try:  # pragma: no cover - import availability is environment-dependent.
@@ -76,15 +76,20 @@ if PYSIDE_AVAILABLE:
             self._input_disabled = False
             self._stdout_line_buffer = ""
             self._stderr_line_buffer = ""
+            invocation = build_process_invocation(arguments, project_root=self.project_root)
             environment = QProcessEnvironment.systemEnvironment()
-            src_path = str(self.project_root / "src")
-            existing = environment.value("PYTHONPATH")
-            environment.insert("PYTHONPATH", src_path if not existing else f"{src_path};{existing}")
+            if invocation.add_source_pythonpath:
+                src_path = str(self.project_root / "src")
+                existing = environment.value("PYTHONPATH")
+                environment.insert(
+                    "PYTHONPATH",
+                    src_path if not existing else f"{src_path};{existing}",
+                )
             environment.insert("PYTHONUNBUFFERED", "1")
             self.process.setProcessEnvironment(environment)
-            self.process.setWorkingDirectory(str(self.project_root))
+            self.process.setWorkingDirectory(str(invocation.working_directory))
             self.process.setProcessChannelMode(QProcess.ProcessChannelMode.SeparateChannels)
-            self.process.start(sys.executable, arguments)
+            self.process.start(invocation.program, list(invocation.arguments))
 
         def stop(self, *, wait_ms: int = 1500) -> None:
             self._input_disabled = True

@@ -296,7 +296,7 @@ Every click revalidates the armed HWND, foreground state, visibility, minimized 
 
 ## Offline Digit Template OCR
 
-`T-105A` adds a deterministic, offline-only digit-template recognizer for the fixed-profile `buy.max_price` crop. It loads templates from `configs/ocr_digit_templates/fc_online_1920x1080_physical/v1/buy.max_price/`, segments full crop images left-to-right, matches only `0-9`, comma, and `B`, validates the B-suffix grammar, and normalizes the result to base value. It does not use Tesseract, PaddleOCR, screen capture, clicks, typing, or live workflow execution.
+`T-105A` adds a deterministic, offline-only digit-template recognizer for the fixed-profile `buy.max_price` crop. It segments full crop images left-to-right and normalizes recognized prices to exact integer base values. Following the FC Online currency-display refresh, it preserves grouped `B` text such as `1,870,000B` and also accepts compact decimal `B` (`1.22B`, `30.9B`) plus `M` (`168M`). `B` means `1,000,000,000` and `M` means `1,000,000`; profile libraries may add a calibrated `M` template without making it mandatory for older libraries. It does not use Tesseract, PaddleOCR, screen capture, clicks, typing, or live workflow execution.
 
 Single-image recognition:
 
@@ -317,3 +317,18 @@ Live shadow mode reuses the same template library but only as a comparator for `
 ## Safety
 
 Before any real automation is enabled, the project must pass mock BUY and SELL workflows, emergency stop checks, focus guard checks, region guard checks, and user-confirmed calibration.
+
+## Windows Desktop Release
+
+Build the portable PySide6 application as a one-folder bundle:
+
+```powershell
+python scripts/build_windows_app.py --clean --onedir
+python scripts/smoke_packaged_app.py --app-dir ".\dist\FC Auto Live BUY"
+```
+
+The release contains `FC Auto Live BUY.exe` plus a console CLI helper used for
+QProcess stdout/stderr and arming stdin. It includes fixed profiles, OCR digit
+templates, UI settings defaults, assets, and writable `exports` folders. See
+`docs/12_build_release.md` for build, ZIP, Drive transfer, and target-machine
+instructions.

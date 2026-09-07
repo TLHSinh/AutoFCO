@@ -19,6 +19,7 @@ from fc_auto.ocr.digit_template_recognizer import (
     DigitTemplateRecognizerError,
     load_digit_template_library,
     normalize_b_suffix_price,
+    normalize_compact_price,
     resolve_safe_output_path,
 )
 
@@ -35,6 +36,7 @@ FONT: dict[str, tuple[str, ...]] = {
     "8": ("111", "101", "111", "101", "111"),
     "9": ("111", "101", "111", "001", "111"),
     "B": ("110", "101", "110", "101", "110"),
+    "M": ("10001", "11011", "10101", "10001", "10001"),
     "comma": ("0", "0", "0", "1", "1"),
 }
 
@@ -61,7 +63,7 @@ def label_rows(label: str) -> tuple[str, ...]:
 
 
 def text_to_rows(text: str) -> tuple[str, ...]:
-    labels = ["comma" if char == "," else char for char in text]
+    labels = ["comma" if char in {",", "."} else char for char in text]
     height = max(len(label_rows(label)) for label in labels)
     rows: list[str] = []
     for y in range(height):
@@ -84,6 +86,12 @@ def write_template_tree(base_dir: Path, *, ambiguous: bool = False) -> None:
         if ambiguous and label == "9":
             rows = label_rows("5")
         write_binary_png(label_dir / f"{label}_001.png", rows)
+
+
+def write_optional_m_template(base_dir: Path) -> None:
+    label_dir = base_dir / "buy.max_price" / "M"
+    label_dir.mkdir(parents=True, exist_ok=True)
+    write_binary_png(label_dir / "M_001.png", label_rows("M"))
 
 
 class DigitTemplateRecognizerTests(unittest.TestCase):
@@ -111,15 +119,20 @@ class DigitTemplateRecognizerTests(unittest.TestCase):
     def test_comma_and_b_label_mapping(self) -> None:
         self.assertEqual(label_to_text("comma"), ",")
         self.assertEqual(label_to_text("B"), "B")
+        self.assertEqual(label_to_text("M"), "M")
 
     def test_valid_buy_max_price_grammar(self) -> None:
         self.assertRegex("1,300B", BUY_MAX_PRICE_RE)
         self.assertRegex("20,800B", BUY_MAX_PRICE_RE)
         self.assertRegex("1,042,000B", BUY_MAX_PRICE_RE)
+        self.assertRegex("1.22B", BUY_MAX_PRICE_RE)
+        self.assertRegex("30.9B", BUY_MAX_PRICE_RE)
+        self.assertRegex("168M", BUY_MAX_PRICE_RE)
 
     def test_invalid_grammar_rejection(self) -> None:
         self.assertIsNone(BUY_MAX_PRICE_RE.fullmatch("1300B"))
         self.assertIsNone(BUY_MAX_PRICE_RE.fullmatch("20,80B"))
+        self.assertIsNone(BUY_MAX_PRICE_RE.fullmatch("1.234B"))
         self.assertIsNone(BUY_MAX_PRICE_RE.fullmatch("1,042,0008"))
 
     def test_b_suffix_normalization_and_zero_rejection(self) -> None:
@@ -127,6 +140,53 @@ class DigitTemplateRecognizerTests(unittest.TestCase):
         self.assertEqual(normalize_b_suffix_price("20,800B"), 20_800_000_000_000)
         with self.assertRaisesRegex(DigitTemplateRecognizerError, "positive"):
             normalize_b_suffix_price("0B")
+
+    def test_compact_b_and_m_normalization(self) -> None:
+        self.assertEqual(normalize_compact_price("1.22B"), 1_220_000_000)
+        self.assertEqual(normalize_compact_price("30.9B"), 30_900_000_000)
+        self.assertEqual(normalize_compact_price("168M"), 168_000_000)
+
+    def test_optional_m_template_is_loaded_without_becoming_required(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            write_template_tree(base)
+            without_m = load_digit_template_library(template_dir=base, target_id="buy.max_price")
+            write_optional_m_template(base)
+            with_m = load_digit_template_library(template_dir=base, target_id="buy.max_price")
+
+        self.assertNotIn("M", without_m.labels)
+        self.assertIn("M", with_m.labels)
+
+    def test_recognizes_new_decimal_b_and_m_formats(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir) / "templates"
+            write_template_tree(base)
+            write_optional_m_template(base)
+            decimal_image = Path(tmp_dir) / "1.22B.png"
+            million_image = Path(tmp_dir) / "168M.png"
+            write_binary_png(decimal_image, text_to_rows("1.22B"))
+            write_binary_png(million_image, text_to_rows("168M"))
+            recognizer = DigitTemplateRecognizer(
+                template_dir=base,
+                target_id="buy.max_price",
+                thresholds=DigitTemplateThresholds(
+                    min_score=0.5,
+                    min_margin=0.0,
+                    strict_min_score=0.5,
+                    strict_min_margin=0.0,
+                ),
+            )
+
+            decimal_result = recognizer.recognize_image(decimal_image)
+            million_result = recognizer.recognize_image(million_image)
+
+        self.assertTrue(decimal_result.valid)
+        self.assertEqual(decimal_result.recognized_text, "1.22B")
+        self.assertEqual(decimal_result.normalized_base_value, 1_220_000_000)
+        self.assertEqual(decimal_result.metadata["raw_recognized_text"], "1,22B")
+        self.assertTrue(million_result.valid)
+        self.assertEqual(million_result.recognized_text, "168M")
+        self.assertEqual(million_result.normalized_base_value, 168_000_000)
 
     def test_segmentation_left_to_right_and_json_serialization(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:

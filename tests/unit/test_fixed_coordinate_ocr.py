@@ -515,13 +515,23 @@ class FixedCoordinateOcrTests(unittest.TestCase):
         self.assertFalse(parse_direct_order_row("buy.order_table_last_row", "10 18,000B").valid)
         self.assertFalse(parse_direct_order_row("sell.order_table_first_row", "18,000B 10").valid)
 
+    def test_parse_buy_direct_row_with_new_compact_currency_units(self) -> None:
+        decimal_b = parse_direct_order_row("buy.order_table_last_row", "1.22B 2")
+        million = parse_direct_order_row("buy.order_table_last_row", "680M 3")
+
+        self.assertTrue(decimal_b.valid)
+        self.assertEqual(decimal_b.order_price_base_value, 1_220_000_000)
+        self.assertTrue(million.valid)
+        self.assertEqual(million.order_price_base_value, 680_000_000)
+        self.assertTrue(prices_equivalent("1.22B", "1,220M"))
+
     def test_tesseract_config_generation_for_expected_types(self) -> None:
         price_b = tesseract_candidate_configs_for_expected_type("price_b_suffix")[0]
         full_numeric = tesseract_candidate_configs_for_expected_type("price_full_numeric")[0]
         quantity = tesseract_candidate_configs_for_expected_type("quantity")[0]
 
         self.assertIn("--psm 7", price_b.tesseract_config)
-        self.assertIn("0123456789,B", price_b.tesseract_config)
+        self.assertIn("0123456789,.BM", price_b.tesseract_config)
         self.assertIn("0123456789,", full_numeric.tesseract_config)
         self.assertIn("0123456789", quantity.tesseract_config)
         self.assertNotIn(",B", quantity.tesseract_config)

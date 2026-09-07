@@ -381,3 +381,10 @@ Live operations use `QProcess` with argument lists and never `shell=True`. The U
 - The elapsed timer is a Qt UI timer only. It starts when Smart Execute setup or Monitor-Test begins and stops when the UI-managed process or setup sequence finishes, fails, is cancelled, or is stopped.
 - Execute BUY remains danger-red while idle, switches to amber while Smart Execute is preparing Normalize/Inspect/preflight/live handoff, and switches to green only after the actual execute subprocess starts. The green state means active execute is running and the button is locked against duplicates, not final success.
 - Monitor-Test gets a blue running state while its subprocess is active. Its command remains non-submit and still omits submit tokens.
+
+## 28. T-113 Packaged Desktop Runtime
+
+- The portable Windows release uses a windowed `FC Auto Live BUY.exe` for the PySide6 UI and a console `FC Auto Live BUY CLI.exe` helper for managed subprocesses.
+- Source mode continues to launch Python scripts. Frozen mode maps the same command argument lists to internal CLI dispatcher commands; workflow flags, arming, preflight, and submit policy are unchanged.
+- The application root is the source repository in development and the executable folder when frozen. Portable configs, settings, assets, logs, diagnostics, and captures resolve relative to that root.
+- The executable and taskbar use `assets/icons/icon_auto_full.ico`. The release does not require Python on the target machine.

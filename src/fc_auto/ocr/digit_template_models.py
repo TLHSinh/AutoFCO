@@ -19,6 +19,10 @@ REQUIRED_DIGIT_TEMPLATE_LABELS: tuple[str, ...] = (
     "comma",
     "B",
 )
+OPTIONAL_DIGIT_TEMPLATE_LABELS: tuple[str, ...] = ("M",)
+SUPPORTED_DIGIT_TEMPLATE_LABELS: tuple[str, ...] = (
+    REQUIRED_DIGIT_TEMPLATE_LABELS + OPTIONAL_DIGIT_TEMPLATE_LABELS
+)
 
 
 class DigitTemplateRecognizerError(ValueError):
@@ -44,7 +48,7 @@ class DigitTemplateThresholds:
         if not self.strict_labels:
             raise DigitTemplateRecognizerError("strict_labels must contain at least one label.")
         for label in self.strict_labels:
-            if label not in REQUIRED_DIGIT_TEMPLATE_LABELS:
+            if label not in SUPPORTED_DIGIT_TEMPLATE_LABELS:
                 raise DigitTemplateRecognizerError(f"Unsupported strict label: {label}.")
 
     def limits_for(self, label: str) -> tuple[float, float]:
@@ -62,7 +66,7 @@ class DigitTemplateImage:
     source_path: str
 
     def __post_init__(self) -> None:
-        if self.label not in REQUIRED_DIGIT_TEMPLATE_LABELS:
+        if self.label not in SUPPORTED_DIGIT_TEMPLATE_LABELS:
             raise DigitTemplateRecognizerError(f"Unsupported template label: {self.label}.")
         _validate_binary_pixels(self.pixels)
         if self.width != len(self.pixels[0]) or self.height != len(self.pixels):
@@ -96,6 +100,12 @@ class DigitTemplateLibrary:
 
     def templates_for_label(self, label: str) -> tuple[DigitTemplateImage, ...]:
         return tuple(template for template in self.templates if template.label == label)
+
+    @property
+    def labels(self) -> tuple[str, ...]:
+        return tuple(
+            label for label in SUPPORTED_DIGIT_TEMPLATE_LABELS if self.templates_for_label(label)
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -188,7 +198,7 @@ class DigitTemplateRecognitionResult:
 def label_to_text(label: str) -> str:
     if label == "comma":
         return ","
-    if label in REQUIRED_DIGIT_TEMPLATE_LABELS:
+    if label in SUPPORTED_DIGIT_TEMPLATE_LABELS:
         return label
     raise DigitTemplateRecognizerError(f"Unsupported recognized label: {label}.")
 
@@ -198,8 +208,10 @@ def text_to_labels(text: str) -> tuple[str, ...]:
     for char in text:
         if char == ",":
             labels.append("comma")
-        elif char in "0123456789B":
+        elif char in "0123456789BM":
             labels.append(char)
+        elif char == ".":
+            labels.append("comma")
         else:
             labels.append("<invalid>")
     return tuple(labels)

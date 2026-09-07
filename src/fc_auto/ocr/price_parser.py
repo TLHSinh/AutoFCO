@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+from decimal import Decimal, InvalidOperation
 import re
 
 from fc_auto.domain.errors import PriceParseError
 
 
 class PriceParser:
-    _COMMA_PRICE_RE = re.compile(r"(?<![\d,])\d{1,3}(?:,\d{3})+(?![\d,])(?:\s*(?:BP|B))?", re.IGNORECASE)
-    _PLAIN_PRICE_RE = re.compile(r"(?<![\d,])\d+(?![\d,])(?:\s*(?:BP|B))?", re.IGNORECASE)
-    _MALFORMED_SUFFIX_RE = re.compile(r"\d[\d,]*\s*[A-Za-z]+\s*(?:BP|B)?", re.IGNORECASE)
+    _PRICE_RE = re.compile(
+        r"(?<![\d,.])(?:\d{1,3}(?:,\d{3})+|\d+(?:\.\d{1,2})?)(?![\d,.])"
+        r"(?:\s*(?:BP|B|M))?",
+        re.IGNORECASE,
+    )
+    _MALFORMED_SUFFIX_RE = re.compile(r"\d[\d,.]*\s*[A-Za-z]+\s*(?:BP|B|M)?", re.IGNORECASE)
 
     def parse(self, raw_text: str) -> int:
         normalized = self.normalize_price_text(raw_text)
@@ -33,34 +37,20 @@ class PriceParser:
         return str(candidates[0].value)
 
     def _extract_candidates(self, text: str) -> list["_PriceCandidate"]:
-        candidates: list[_PriceCandidate] = []
-        consumed_ranges: list[range] = []
-
-        for match in self._COMMA_PRICE_RE.finditer(text):
-            candidates.append(_PriceCandidate.from_text(match.group(0)))
-            consumed_ranges.append(range(match.start(), match.end()))
-
-        for match in self._PLAIN_PRICE_RE.finditer(text):
-            if self._overlaps(match.start(), match.end(), consumed_ranges):
-                continue
-            candidates.append(_PriceCandidate.from_text(match.group(0)))
-
-        return candidates
+        return [_PriceCandidate.from_text(match.group(0)) for match in self._PRICE_RE.finditer(text)]
 
     def _raise_for_malformed_or_missing(self, text: str) -> None:
         compact = text.replace(" ", "")
-        if compact.upper() in {"B", "BP"}:
+        if compact.upper() in {"B", "BP", "M"}:
             raise PriceParseError("Price text contains only a suffix and no numeric value.")
         if self._MALFORMED_SUFFIX_RE.search(text):
             raise PriceParseError("Price text contains malformed numeric price text.")
         raise PriceParseError("Price text does not contain a numeric price.")
 
-    def _overlaps(self, start: int, end: int, consumed_ranges: list[range]) -> bool:
-        return any(start in consumed_range or (end - 1) in consumed_range for consumed_range in consumed_ranges)
-
 
 class _PriceCandidate:
     _BILLION_MULTIPLIER = 1_000_000_000
+    _MILLION_MULTIPLIER = 1_000_000
 
     def __init__(self, value: int) -> None:
         self.value = value
@@ -69,19 +59,27 @@ class _PriceCandidate:
     def from_text(cls, text: str) -> "_PriceCandidate":
         without_suffix, multiplier = cls._strip_suffix(text)
         normalized = without_suffix.replace(",", "").replace(" ", "")
-        if not normalized.isdigit():
+        try:
+            value = Decimal(normalized) * multiplier
+        except InvalidOperation as exc:
+            raise PriceParseError("Price candidate is not numeric.") from exc
+        if not value.is_finite() or value != value.to_integral_value():
             raise PriceParseError("Price candidate is not numeric.")
-        return cls(int(normalized) * multiplier)
+        return cls(int(value))
 
     @classmethod
     def _strip_suffix(cls, text: str) -> tuple[str, int]:
         cleaned = text.strip()
-        suffix_match = re.search(r"\s*(BP|B)\s*$", cleaned, flags=re.IGNORECASE)
+        suffix_match = re.search(r"\s*(BP|B|M)\s*$", cleaned, flags=re.IGNORECASE)
         if suffix_match is None:
             return cleaned, 1
 
         suffix = suffix_match.group(1).upper()
-        multiplier = cls._BILLION_MULTIPLIER if suffix == "B" else 1
+        multiplier = {
+            "B": cls._BILLION_MULTIPLIER,
+            "M": cls._MILLION_MULTIPLIER,
+            "BP": 1,
+        }[suffix]
         return cleaned[: suffix_match.start()].strip(), multiplier
 
 

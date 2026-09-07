@@ -25,6 +25,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=8.2",
+    "pyinstaller>=6.10",
     "ruff>=0.5",
     "black>=24.4",
     "isort>=5.13",

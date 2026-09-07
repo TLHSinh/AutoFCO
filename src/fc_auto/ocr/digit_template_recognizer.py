@@ -9,6 +9,7 @@ import re
 from time import perf_counter
 from typing import Any, Sequence
 
+from fc_auto.domain.errors import PriceParseError
 from fc_auto.ocr.digit_template_models import (
     BinaryPixels,
     DigitBoundingBox,
@@ -18,13 +19,17 @@ from fc_auto.ocr.digit_template_models import (
     DigitTemplateRecognitionResult,
     DigitTemplateRecognizerError,
     DigitTemplateThresholds,
+    OPTIONAL_DIGIT_TEMPLATE_LABELS,
     REQUIRED_DIGIT_TEMPLATE_LABELS,
     label_to_text,
     text_to_labels,
 )
+from fc_auto.ocr.price_parser import PriceParser
 
 
-BUY_MAX_PRICE_RE = re.compile(r"^\d{1,3}(?:,\d{3})*B$")
+BUY_MAX_PRICE_RE = re.compile(
+    r"^(?:\d{1,3}(?:,\d{3})+|\d{1,3}(?:\.\d{1,2})?)[BM]$"
+)
 _PROTECTED_OUTPUT_PARTS = {"assets", "configs", "src", "tests", "templates"}
 
 
@@ -207,7 +212,11 @@ class DigitTemplateRecognizer:
             for index, segment in enumerate(segments, start=1)
         )
         labels = tuple(diagnostic.best_label for diagnostic in diagnostics)
-        recognized_text = "".join(label_to_text(label) for label in labels)
+        raw_recognized_text = "".join(label_to_text(label) for label in labels)
+        recognized_text = _canonicalize_compact_price_separator(raw_recognized_text)
+        if raw_recognized_text != recognized_text:
+            metadata["raw_recognized_text"] = raw_recognized_text
+            metadata["separator_normalization"] = "decimal_comma_glyph_to_period"
         accepted = all(diagnostic.accepted for diagnostic in diagnostics)
         confidence = min((diagnostic.best_score for diagnostic in diagnostics), default=0.0)
 
@@ -220,7 +229,7 @@ class DigitTemplateRecognizer:
             failure_reason = "invalid_format"
         else:
             try:
-                normalized_base_value = normalize_b_suffix_price(recognized_text)
+                normalized_base_value = normalize_compact_price(recognized_text)
                 valid = True
             except DigitTemplateRecognizerError:
                 failure_reason = "parse_failure"
@@ -307,7 +316,7 @@ class DigitTemplateRecognizer:
 
     def _match_segment(self, index: int, segment: PreprocessedGlyph) -> DigitCharacterDiagnostic:
         scores: list[tuple[str, float]] = []
-        for label in REQUIRED_DIGIT_TEMPLATE_LABELS:
+        for label in self.library.labels:
             label_scores = [
                 _binary_mask_similarity(segment.pixels, template.pixels)
                 for template in self.library.templates_for_label(label)
@@ -374,14 +383,16 @@ def load_digit_template_library(
     templates: list[DigitTemplateImage] = []
     missing_folders: list[str] = []
     missing_images: list[str] = []
-    for label in REQUIRED_DIGIT_TEMPLATE_LABELS:
+    for label in REQUIRED_DIGIT_TEMPLATE_LABELS + OPTIONAL_DIGIT_TEMPLATE_LABELS:
         label_dir = target_dir / label
         if not label_dir.exists() or not label_dir.is_dir():
-            missing_folders.append(label)
+            if label in REQUIRED_DIGIT_TEMPLATE_LABELS:
+                missing_folders.append(label)
             continue
         image_paths = tuple(sorted(label_dir.glob("*.png")))
         if not image_paths:
-            missing_images.append(label)
+            if label in REQUIRED_DIGIT_TEMPLATE_LABELS:
+                missing_images.append(label)
             continue
         for image_path in image_paths:
             glyph = _preprocess_glyph_image(image_path, normalized_height=normalized_height)
@@ -410,13 +421,28 @@ def load_digit_template_library(
     )
 
 
-def normalize_b_suffix_price(text: str) -> int:
+def normalize_compact_price(text: str) -> int:
     if not BUY_MAX_PRICE_RE.fullmatch(text):
         raise DigitTemplateRecognizerError(f"Invalid buy.max_price text format: {text!r}.")
-    b_value = int(text[:-1].replace(",", ""))
-    if b_value <= 0:
-        raise DigitTemplateRecognizerError("B-suffix price must be positive.")
-    return b_value * 1_000_000_000
+    if not any(char in "123456789" for char in text[:-1]):
+        raise DigitTemplateRecognizerError("Compact price must be positive.")
+    try:
+        value = PriceParser().parse(text)
+    except PriceParseError as exc:
+        raise DigitTemplateRecognizerError(f"Could not normalize buy.max_price: {text!r}.") from exc
+    return value
+
+
+def normalize_b_suffix_price(text: str) -> int:
+    """Backward-compatible name for callers that predate compact M/B prices."""
+    return normalize_compact_price(text)
+
+
+def _canonicalize_compact_price_separator(text: str) -> str:
+    match = re.fullmatch(r"(?P<whole>\d{1,3}),(?P<fraction>\d{1,2})(?P<unit>[BM])", text)
+    if match is None:
+        return text
+    return f"{match.group('whole')}.{match.group('fraction')}{match.group('unit')}"
 
 
 def load_benchmark_labels(labels_csv: Path | str, *, target_id: str) -> tuple[BenchmarkLabel, ...]:

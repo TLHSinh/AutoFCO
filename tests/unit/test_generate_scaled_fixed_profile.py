@@ -50,14 +50,14 @@ class GenerateScaledFixedProfileTests(unittest.TestCase):
         self.assertEqual(data["click_targets"]["favorite.buy_open_button"]["click_x"], 1100)
         self.assertEqual(data["regions"]["buy.max_price"], {
             "x": 1125,
-            "y": 363,
+            "y": 360,
             "width": 167,
-            "height": 25,
+            "height": 30,
             "preprocess_hint": "grayscale_scale_2x",
         })
         self.assertEqual(data["click_targets"]["buy.max_price_click"], {"click_x": 1250, "click_y": 375})
         self.assertEqual(data["regions"]["buy.order_table_last_row"]["y"], 442)
-        self.assertEqual(data["regions"]["buy.order_table_last_row"]["height"], 17)
+        self.assertEqual(data["regions"]["buy.order_table_last_row"]["height"], 25)
 
     def test_generated_click_targets_stay_inside_declared_bboxes(self) -> None:
         profile = FixedCoordinateProfile.load_from_path(DERIVED_PROFILE)

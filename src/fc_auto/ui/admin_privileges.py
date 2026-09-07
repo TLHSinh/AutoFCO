@@ -40,7 +40,10 @@ def relaunch_as_admin(script_path: Path, args: list[str], cwd: Path) -> bool:
     if os.name != "nt":
         return False
     safe_args = build_safe_relaunch_args(args)
-    parameters = subprocess.list2cmdline([str(script_path.resolve()), *safe_args])
+    frozen = bool(getattr(sys, "frozen", False))
+    parameters = subprocess.list2cmdline(
+        safe_args if frozen else [str(script_path.resolve()), *safe_args]
+    )
     try:
         result = ctypes.windll.shell32.ShellExecuteW(
             None,

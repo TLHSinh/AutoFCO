@@ -223,13 +223,20 @@ Examples:
 
 140,000B
 114,000B
+1.22B
+168M
 1,200,000,000 BP
 
 The app must normalize these into integer values:
 
-140000
-114000
+140000000000000
+114000000000000
+1220000000
+168000000
 1200000000
+
+`B` is a billion multiplier and `M` is a million multiplier. Compact decimal values must be
+normalized with exact decimal arithmetic. Legacy grouped `B` displays remain supported.
 
 OCR result must include:
 

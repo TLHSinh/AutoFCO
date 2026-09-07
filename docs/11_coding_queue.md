@@ -115,6 +115,7 @@ This milestone adds the first explicitly authorized real-click workflow for BUY 
 | T-109A Multi-Geometry Fixed Profiles       | DONE    | Profile registry, offline-derived 1600x900 physical profile, geometry inspection, and `--fixed-profile auto` selection added. 1600x900 remains unvalidated and blocked from execute until manual capture/OCR/monitor evidence exists. |
 | T-109B Registry-Aware Profile Guard        | DONE    | Downstream live BUY/OCR validation now uses the selected registry-approved physical client size, allowing 1600x900 monitor diagnostics while execute still rejects unvalidated geometry. |
 | T-109C Profile OCR Confidence Thresholds   | DONE    | Registry-selected digit-template confidence thresholds now support the laptop 1600x900 `buy.max_price` dataset at 0.50 without lowering global 1920x1080 defaults; benchmark threshold sweep diagnostics added. |
+| Currency display OCR refresh               | DONE    | BUY max-price digit templates and direct order-row parsing accept decimal `B` and integer `M` displays while preserving legacy grouped `B`; exact Decimal-based normalization uses billion/million multipliers and no source-OCR fallback. |
 | T-109D Fixed Profile Size Tolerance        | DONE    | Auto profile selection prefers exact physical geometry, then accepts one registered canonical profile within the bounded 6px client-size tolerance without runtime coordinate scaling. |
 | T-110 Live BUY PySide6 Control UI          | DONE    | Five-tab BUY-only dashboard delegates normalization, geometry inspection, OCR benchmarks, monitor-test, execute, captures, logs, arming, and stop controls to guarded CLI subprocesses; no low-level automation is implemented in UI code. |
 | T-110B Responsive Live BUY UI              | DONE    | Compact Basic/Advanced layout, Vietnamese/English labels, Administrator gating/relaunch, no-click game focus, countdown/minimize/restore preparation, and persisted non-secret UI preferences added without changing CLI BUY safety. |
@@ -1037,6 +1038,14 @@ Do not begin popup detection or later vision/automation work without a dedicated
 - Check script output includes readiness status and missing required files.
 - Docs clarify identical-looking buttons with different semantic roles.
 - Source-safety tests verify no real automation, OCR, capture, template matching, popup, or anti-cheat dependency is introduced.
+
+`T-113` tests:
+
+- Source and frozen path resolution use the repository or executable folder without developer absolute paths.
+- Frozen UI commands map to the packaged CLI helper with list-based QProcess arguments and preserved stdin/stdout/stderr behavior.
+- The internal dispatcher routes live workflow dry-run info and diagnostic help to existing script `main()` functions.
+- The build script includes fixed profiles, digit templates, UI settings, assets, writable export folders, and `README_RUN.txt`.
+- The packaged smoke test verifies resources and safe dry-run/help commands without live clicks or submit.
 
 ## 7. Commands To Run After Each Ticket
 

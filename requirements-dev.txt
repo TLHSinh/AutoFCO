@@ -3,3 +3,4 @@ pytest>=8.2
 ruff>=0.5
 black>=24.4
 isort>=5.13
+pyinstaller>=6.10

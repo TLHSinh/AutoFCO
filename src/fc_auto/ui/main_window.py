@@ -3,14 +3,18 @@ from __future__ import annotations
 
 from datetime import datetime
 import json
+import os
 from pathlib import Path
+from tempfile import gettempdir
 from typing import Any, Callable
+from uuid import uuid4
 
 from fc_auto.automation.safety_controller import SafetyController
 from fc_auto.domain.enums import ActionType
 from fc_auto.domain.errors import ActionPlanBuildError, RegionConfigError
 from fc_auto.safety.action_plan_builder import SemanticActionPlanBuilder
 from fc_auto.safety.region_config_loader import RegionConfigLoader
+from fc_auto.runtime_paths import app_root as runtime_app_root, ensure_portable_runtime_dirs
 from fc_auto.ui.calibration_panel import CalibrationPanel
 from fc_auto.ui.admin_privileges import (
     build_safe_relaunch_args,
@@ -20,6 +24,7 @@ from fc_auto.ui.admin_privileges import (
 from fc_auto.ui.config_panel import ConfigPanel, ConfigPanelValues, LiveBuyConfigPanel
 from fc_auto.ui.control_panel import ControlPanel, LiveBuyControlPanel
 from fc_auto.ui.live_buy_command_builder import BuiltUiCommand, LiveBuyCommandBuilder
+from fc_auto.ui.command_launch import preview_command
 from fc_auto.ui.live_buy_event_parser import ParsedLiveBuyEvent
 from fc_auto.ui.live_buy_models import LiveBuyUiConfig, UiProfileState
 from fc_auto.ui.execute_preflight import (
@@ -204,10 +209,18 @@ if PYSIDE_AVAILABLE:
             self.region_loader = RegionConfigLoader()
             self.region_config_path = Path("configs/regions/fc_online_regions.example.yaml")
             self.last_result: WorkflowEngineResult | None = None
-            self.project_root = Path(__file__).resolve().parents[3]
-            self.settings_store = settings_store or SettingsStore(
-                self.project_root / "configs/ui/live_buy_ui_settings.json"
-            )
+            self.project_root = runtime_app_root()
+            ensure_portable_runtime_dirs(self.project_root)
+            if settings_store is not None:
+                self.settings_store = settings_store
+            elif os.environ.get("QT_QPA_PLATFORM", "").lower() == "offscreen":
+                self.settings_store = SettingsStore(
+                    Path(gettempdir()) / f"fc_auto_ui_test_settings_{uuid4().hex}.json"
+                )
+            else:
+                self.settings_store = SettingsStore(
+                    self.project_root / "configs/ui/live_buy_ui_settings.json"
+                )
 
             try:
                 self.live_config = self.settings_store.load()
@@ -2313,7 +2326,7 @@ if PYSIDE_AVAILABLE:
             return True
 
         def _show_command_preview(self, command: BuiltUiCommand) -> None:
-            preview = command.preview()
+            preview = preview_command(command.as_list(), project_root=self.project_root)
             self.run_command_preview.setPlainText(preview)
             if "NON-SUBMIT" in command.safety_label:
                 safety_text = translate("monitor.safety", self.live_config.language)

@@ -33,6 +33,19 @@ class PriceParserTests(unittest.TestCase):
         self.assertEqual(self.parser.parse("140,000 BP"), 140000)
         self.assertEqual(self.parser.parse("140,000B"), 140000000000000)
 
+    def test_compact_decimal_b_suffix_uses_exact_billion_multiplier(self) -> None:
+        self.assertEqual(self.parser.parse("1.22B"), 1_220_000_000)
+        self.assertEqual(self.parser.parse("30.9 B"), 30_900_000_000)
+
+    def test_m_suffix_uses_million_multiplier(self) -> None:
+        self.assertEqual(self.parser.parse("168M"), 168_000_000)
+        self.assertEqual(self.parser.parse("680 M"), 680_000_000)
+
+    def test_malformed_decimal_or_decimal_comma_is_rejected(self) -> None:
+        for raw_text in ("1.234B", "1,22B", ".22B", "1.B"):
+            with self.subTest(raw_text=raw_text), self.assertRaises(PriceParseError):
+                self.parser.parse(raw_text)
+
     def test_empty_string_raises(self) -> None:
         with self.assertRaises(PriceParseError):
             self.parser.parse("")
@@ -48,6 +61,10 @@ class PriceParserTests(unittest.TestCase):
     def test_suffix_only_bp_raises(self) -> None:
         with self.assertRaises(PriceParseError):
             self.parser.parse("BP")
+
+    def test_suffix_only_m_raises(self) -> None:
+        with self.assertRaises(PriceParseError):
+            self.parser.parse("M")
 
     def test_malformed_price_text_raises(self) -> None:
         with self.assertRaises(PriceParseError):

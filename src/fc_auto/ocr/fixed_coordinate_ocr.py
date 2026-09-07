@@ -61,15 +61,20 @@ SUPPORTED_EXPECTED_OCR_TYPES = (
     "raw_text",
 )
 DEFAULT_TESSERACT_CONFIG_ID = "default"
-_B_SUFFIX_PRICE_RE = re.compile(r"^(?P<number>\d{1,3}(?:,\d{3})*|\d{1,3})B$", re.IGNORECASE)
+_COMPACT_SUFFIX_PRICE_RE = re.compile(
+    r"^(?P<number>\d{1,3}(?:,\d{3})+|\d{1,3}(?:\.\d{1,2})?)(?P<unit>[BM])$",
+    re.IGNORECASE,
+)
 _FULL_NUMERIC_PRICE_RE = re.compile(r"^\d{1,3}(?:,\d{3})+$")
 _QUANTITY_RE = re.compile(r"^[1-9]\d*$")
 _BUY_ORDER_ROW_RE = re.compile(
-    r"^(?P<price>\d{1,3}(?:,\d{3})*B)\s+(?P<quantity>[1-9]\d*)$",
+    r"^(?P<price>(?:\d{1,3}(?:,\d{3})+|\d{1,3}(?:\.\d{1,2})?)[BM])"
+    r"\s+(?P<quantity>[1-9]\d*)$",
     re.IGNORECASE,
 )
 _SELL_ORDER_ROW_RE = re.compile(
-    r"^(?P<quantity>[1-9]\d*)\s+(?P<price>\d{1,3}(?:,\d{3})*B)$",
+    r"^(?P<quantity>[1-9]\d*)\s+"
+    r"(?P<price>(?:\d{1,3}(?:,\d{3})+|\d{1,3}(?:\.\d{1,2})?)[BM])$",
     re.IGNORECASE,
 )
 _PLACEHOLDERS = {"", "-", "\u2013"}
@@ -169,6 +174,7 @@ class ParsedCalibrationPrice:
     price_type: str
     base_value: int
     b_value: int | None = None
+    unit: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -176,6 +182,7 @@ class ParsedCalibrationPrice:
             "cleaned_text": self.cleaned_text,
             "price_type": self.price_type,
             "b_value": self.b_value,
+            "unit": self.unit,
             "base_value": self.base_value,
         }
 
@@ -1435,8 +1442,8 @@ def clean_ocr_text_with_warnings(raw_text: str, *, target_id: str = "") -> tuple
     if normalized_dash != cleaned:
         cleaned = normalized_dash
         warnings.append("Normalized dash variants.")
-    compact_numbers = re.sub(r"(?<=[\d,])\s+(?=[\d,B])", "", cleaned)
-    compact_numbers = re.sub(r"(?<=[\d,])\s+(?=B\b)", "", compact_numbers, flags=re.IGNORECASE)
+    compact_numbers = re.sub(r"(?<=[\d,.])\s+(?=[\d,.BM])", "", cleaned, flags=re.IGNORECASE)
+    compact_numbers = re.sub(r"(?<=[\d,.])\s+(?=[BM]\b)", "", compact_numbers, flags=re.IGNORECASE)
     if compact_numbers != cleaned:
         candidate_status, _candidate_type, _values, _price, _message = _parse_target_values(target_id, compact_numbers)
         if candidate_status == "parsed" or target_id.endswith(".price") or target_id.endswith(".quantity"):
@@ -1488,11 +1495,11 @@ def tesseract_candidate_configs_for_expected_type(
     if expanded:
         psm_values = (7, 6, 8, 13)
     whitelist_by_type = {
-        "price_b_suffix": "0123456789,B",
+        "price_b_suffix": "0123456789,.BM",
         "price_full_numeric": "0123456789,",
         "quantity": "0123456789",
-        "buy_direct_order_row": "0123456789,B",
-        "sell_direct_order_row": "0123456789,B",
+        "buy_direct_order_row": "0123456789,.BM",
+        "sell_direct_order_row": "0123456789,.BM",
         "raw_text": "",
     }
     if expected not in whitelist_by_type:
@@ -1551,7 +1558,12 @@ def score_ocr_candidate(candidate: OcrCandidateResult) -> OcrCandidateResult:
     score = 0
     if candidate.parsed:
         score += 10_000
-    if candidate.parsed and (candidate.parsed_type in accepted or parsed_type in accepted):
+    compact_suffix_accepted = (
+        parsed_type in {"b_suffix", "m_suffix"} and "price_b_suffix" in accepted
+    )
+    if candidate.parsed and (
+        candidate.parsed_type in accepted or parsed_type in accepted or compact_suffix_accepted
+    ):
         score += 5_000
     elif candidate.parsed:
         score += 2_000
@@ -1581,15 +1593,18 @@ def parse_calibration_price(raw_text: str) -> ParsedCalibrationPrice:
     cleaned = clean_ocr_text(raw_text)
     if cleaned in _PLACEHOLDERS:
         raise PriceParseError("Price text is a placeholder.")
-    b_match = _B_SUFFIX_PRICE_RE.fullmatch(cleaned)
-    if b_match is not None:
-        b_value = int(b_match.group("number").replace(",", ""))
+    compact_match = _COMPACT_SUFFIX_PRICE_RE.fullmatch(cleaned)
+    if compact_match is not None:
+        number = compact_match.group("number")
+        unit = compact_match.group("unit").upper()
+        b_value = int(number.replace(",", "")) if unit == "B" and "." not in number else None
         return ParsedCalibrationPrice(
             raw_text=raw_text,
             cleaned_text=cleaned,
-            price_type="b_suffix",
+            price_type=f"{unit.lower()}_suffix",
             b_value=b_value,
             base_value=PriceParser().parse(cleaned),
+            unit=unit,
         )
     if _FULL_NUMERIC_PRICE_RE.fullmatch(cleaned) is not None:
         return ParsedCalibrationPrice(
@@ -1598,6 +1613,7 @@ def parse_calibration_price(raw_text: str) -> ParsedCalibrationPrice:
             price_type="full_numeric",
             b_value=None,
             base_value=int(cleaned.replace(",", "")),
+            unit=None,
         )
     raise PriceParseError("Price text does not match a supported calibration format.")
 
@@ -1674,6 +1690,7 @@ def _parse_target_values(
         values = {
             "price_raw": price.cleaned_text,
             "price_b_value": price.b_value,
+            "price_unit": price.unit,
             "price_base_value": price.base_value,
         }
         return ("parsed", f"price_{price.price_type}", values, price.base_value, "OCR price parsed.")
@@ -1685,6 +1702,7 @@ def _parse_target_values(
         values = {
             "price_raw": price.cleaned_text,
             "price_b_value": price.b_value,
+            "price_unit": price.unit,
             "price_base_value": price.base_value,
         }
         return ("parsed", f"price_{price.price_type}", values, price.base_value, "OCR split price parsed.")

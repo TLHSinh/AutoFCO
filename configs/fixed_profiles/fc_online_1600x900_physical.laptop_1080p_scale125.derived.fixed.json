@@ -52,9 +52,9 @@
     },
     "buy.max_price": {
       "x": 1125,
-      "y": 363,
+      "y": 360,
       "width": 167,
-      "height": 25,
+      "height": 30,
       "preprocess_hint": "grayscale_scale_2x"
     },
     "buy.price_input": {
@@ -74,7 +74,7 @@
       "x": 633,
       "y": 442,
       "width": 258,
-      "height": 17,
+      "height": 25,
       "preprocess_hint": "grayscale_scale_3x"
     },
     "sell.min_price": {

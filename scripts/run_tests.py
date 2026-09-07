@@ -7,7 +7,10 @@ from pathlib import Path
 
 def main() -> int:
     project_root = Path(__file__).resolve().parents[1]
+    project_path = str(project_root)
     src_path = str(project_root / "src")
+    if project_path not in sys.path:
+        sys.path.insert(0, project_path)
     if src_path not in sys.path:
         sys.path.insert(0, src_path)
 

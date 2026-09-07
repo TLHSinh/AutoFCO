@@ -31,6 +31,7 @@ class LiveBuyCommandBuilderTests(unittest.TestCase):
         self.assertIn("fc_online_1920x1080_physical/v1", " ".join(external))
         self.assertNotIn("--min-confidence", external)
         self.assertIn("fc_online_1600x900_physical/v1", " ".join(laptop))
+        self.assertTrue(any(value.endswith("labels.csv") for value in laptop))
         self.assertEqual(laptop[laptop.index("--min-confidence") + 1], "0.50")
 
     def test_monitor_is_non_submit_and_diagnostic_flag_is_explicit(self) -> None:
