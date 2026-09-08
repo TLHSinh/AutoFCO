@@ -9,11 +9,6 @@ from tempfile import gettempdir
 from typing import Any, Callable
 from uuid import uuid4
 
-from fc_auto.automation.safety_controller import SafetyController
-from fc_auto.domain.enums import ActionType
-from fc_auto.domain.errors import ActionPlanBuildError, RegionConfigError
-from fc_auto.safety.action_plan_builder import SemanticActionPlanBuilder
-from fc_auto.safety.region_config_loader import RegionConfigLoader
 from fc_auto.runtime_paths import app_root as runtime_app_root, ensure_portable_runtime_dirs
 from fc_auto.ui.calibration_panel import CalibrationPanel
 from fc_auto.ui.admin_privileges import (
@@ -21,8 +16,8 @@ from fc_auto.ui.admin_privileges import (
     is_running_as_admin,
     relaunch_as_admin,
 )
-from fc_auto.ui.config_panel import ConfigPanel, ConfigPanelValues, LiveBuyConfigPanel
-from fc_auto.ui.control_panel import ControlPanel, LiveBuyControlPanel
+from fc_auto.ui.config_panel import LiveBuyConfigPanel
+from fc_auto.ui.control_panel import LiveBuyControlPanel
 from fc_auto.ui.live_buy_command_builder import BuiltUiCommand, LiveBuyCommandBuilder
 from fc_auto.ui.command_launch import preview_command
 from fc_auto.ui.live_buy_event_parser import ParsedLiveBuyEvent
@@ -40,10 +35,9 @@ from fc_auto.ui.execute_preflight import (
 from fc_auto.ui.emergency_hotkey import EmergencyHotkeyManager, parse_hotkey
 from fc_auto.ui.live_buy_process_runner import LiveBuyProcessRunner
 from fc_auto.ui.i18n import translate
-from fc_auto.ui.log_panel import LiveBuyLogPanel, LogPanel
-from fc_auto.ui.plan_preview_panel import PlanPreviewPanel
+from fc_auto.ui.log_panel import LiveBuyLogPanel
 from fc_auto.ui.settings_store import SettingsStore
-from fc_auto.ui.status_panel import LiveBuyStatusPanel, StatusPanel
+from fc_auto.ui.status_panel import LiveBuyStatusPanel
 from fc_auto.ui.theme import (
     build_app_stylesheet,
     build_theme_preview_stylesheet,
@@ -53,11 +47,9 @@ from fc_auto.ui.theme import (
 from fc_auto.ui.views.run_tab import RunTabView
 from fc_auto.ui.window_focus_helper import FocusWindowResult, focus_window_by_title
 from fc_auto.ui.widgets.collapsible_card import CollapsibleCard
-from fc_auto.ui.widgets.collapsible_section import CollapsibleSection
+from fc_auto.ui.widgets.app_header import AppHeader
 from fc_auto.ui.widgets.key_value_panel import KeyValuePanel
 from fc_auto.ui.widgets.responsive_layout import FormItem, ResponsiveForm, ResponsiveGrid
-from fc_auto.workflow.workflow_context import WorkflowContext
-from fc_auto.workflow.workflow_engine import WorkflowEngine, WorkflowEngineResult
 
 
 def extract_last_json_object(text: str) -> dict[str, Any] | None:
@@ -147,54 +139,14 @@ except ModuleNotFoundError as exc:  # pragma: no cover - environment dependent.
     _PYSIDE_IMPORT_ERROR = exc
 
 
-class MockPriceSource:
-    def __init__(self, *, action_type: ActionType) -> None:
-        if action_type == ActionType.BUY:
-            self._base_price = 140000
-            self._current_prices = [140000, 150000]
-        else:
-            self._base_price = 114000
-            self._current_prices = [114000, 110000]
-
-    def read_base_max_price(self, context: WorkflowContext) -> int:
-        return self._base_price
-
-    def read_current_max_price(self, context: WorkflowContext) -> int:
-        return self._next_price()
-
-    def read_base_min_price(self, context: WorkflowContext) -> int:
-        return self._base_price
-
-    def read_current_min_price(self, context: WorkflowContext) -> int:
-        return self._next_price()
-
-    def _next_price(self) -> int:
-        if not self._current_prices:
-            return self._base_price
-        return self._current_prices.pop(0)
-
-
-class MockSubmitter:
-    def __init__(self) -> None:
-        self.submitted_prices: list[int] = []
-
-    def submit_buy_order(self, context: WorkflowContext, price: int) -> bool:
-        self.submitted_prices.append(price)
-        return True
-
-    def submit_sell_order(self, context: WorkflowContext, price: int) -> bool:
-        self.submitted_prices.append(price)
-        return True
-
-
 if PYSIDE_AVAILABLE:
 
     class MainWindow(QMainWindow):  # type: ignore[misc]
         def __init__(
             self,
             *,
-            workflow_engine: WorkflowEngine | None = None,
-            safety_controller: SafetyController | None = None,
+            workflow_engine: Any | None = None,
+            safety_controller: Any | None = None,
             process_runner: LiveBuyProcessRunner | None = None,
             command_builder: LiveBuyCommandBuilder | None = None,
             settings_store: SettingsStore | None = None,
@@ -203,12 +155,9 @@ if PYSIDE_AVAILABLE:
             game_focus_helper: Callable[[str], FocusWindowResult] | None = None,
         ) -> None:
             super().__init__()
-            self.workflow_engine = workflow_engine or WorkflowEngine()
-            self.safety_controller = safety_controller or SafetyController()
-            self.plan_builder = SemanticActionPlanBuilder()
-            self.region_loader = RegionConfigLoader()
-            self.region_config_path = Path("configs/regions/fc_online_regions.example.yaml")
-            self.last_result: WorkflowEngineResult | None = None
+            # Retain ignored constructor parameters for source compatibility with
+            # older launch helpers; the rebuilt UI has no mock-workflow surface.
+            _ = workflow_engine, safety_controller
             self.project_root = runtime_app_root()
             ensure_portable_runtime_dirs(self.project_root)
             if settings_store is not None:
@@ -254,7 +203,7 @@ if PYSIDE_AVAILABLE:
             self._runtime_timer.setInterval(500)
             self._runtime_timer.timeout.connect(self._tick_runtime_timer)
 
-            self.setWindowTitle("FC Auto Desktop Automation")
+            self.setWindowTitle("FC Auto Live BUY")
             self.setFont(QFont("Segoe UI", 9))
             self.setMinimumSize(300, 400)
             self._apply_initial_geometry()
@@ -291,24 +240,6 @@ if PYSIDE_AVAILABLE:
                 min(max(y, available.top()), max_y),
             )
 
-        def selected_action_type(self) -> ActionType:
-            return self.config_panel.selected_action_type()
-
-        def player_row(self) -> int:
-            return self.config_panel.player_row()
-
-        def max_retry(self) -> int:
-            return self.config_panel.max_retry()
-
-        def reset_start_expression(self) -> str:
-            return self.config_panel.reset_start_expression()
-
-        def reset_end_expression(self) -> str:
-            return self.config_panel.reset_end_expression()
-
-        def validate_inputs(self) -> ConfigPanelValues:
-            return self.config_panel.collect_config()
-
         def _build_ui(self) -> None:
             central_widget = QWidget()
             root_layout = QVBoxLayout(central_widget)
@@ -321,38 +252,7 @@ if PYSIDE_AVAILABLE:
             self.tabs.tabBar().setExpanding(False)
             self.tabs.tabBar().setElideMode(Qt.TextElideMode.ElideRight)
 
-            self.config_panel = ConfigPanel()
-            self.mode_label = self.config_panel.mode_label
-            self.workflow_type_combo = self.config_panel.workflow_type_combo
-            self.row_input = self.config_panel.row_input
-            self.quantity_input = self.config_panel.quantity_input
-            self.reset_start_input = self.config_panel.reset_start_input
-            self.reset_end_input = self.config_panel.reset_end_input
-            self.retry_interval_input = self.config_panel.retry_interval_input
-            self.max_retry_input = self.config_panel.max_retry_input
-            self.speed_mode_combo = self.config_panel.speed_mode_combo
-
-            self.control_panel = ControlPanel()
-            self.start_button = self.control_panel.start_button
-            self.pause_button = self.control_panel.pause_button
-            self.resume_button = self.control_panel.resume_button
-            self.stop_button = self.control_panel.stop_button
-            self.emergency_stop_button = self.control_panel.emergency_stop_button
-            self.reset_button = self.control_panel.reset_button
-
-
-            self.status_panel = StatusPanel()
-            self.status_label = self.status_panel.status_label
-
             self.calibration_panel = CalibrationPanel()
-
-            self.log_panel = LogPanel()
-            self.result_summary = self.log_panel.result_summary
-            self.history_list = self.log_panel.history_list
-            self.event_log = self.log_panel.event_log
-
-            self.plan_preview_panel = PlanPreviewPanel()
-            self.plan_preview_button = self.plan_preview_panel.preview_button
 
             self.live_config_panel = LiveBuyConfigPanel(self.live_config)
             self.live_control_panel = LiveBuyControlPanel()
@@ -366,6 +266,8 @@ if PYSIDE_AVAILABLE:
             self._build_logs_tab()
             self._build_settings_tab()
 
+            self.app_header = AppHeader()
+            root_layout.addWidget(self.app_header)
             root_layout.addWidget(self.tabs)
 
             self.setCentralWidget(central_widget)
@@ -398,22 +300,6 @@ if PYSIDE_AVAILABLE:
             ):
                 checkbox.setChecked(checked)
 
-        def _add_run_section(
-            self,
-            key: str,
-            title: str,
-            content: QWidget,
-            *,
-            expanded: bool,
-        ) -> CollapsibleSection:
-            section = CollapsibleSection(title, content, expanded=expanded)
-            self.run_sections[key] = section
-            section.toggle_button.toggled.connect(
-                lambda _checked, _key=key: self._remember_run_section_state(_key)
-            )
-            self.run_layout.addWidget(section)
-            return section
-
         def _remember_run_section_state(self, _key: str) -> None:
             if hasattr(self, "run_sections"):
                 self.live_config.run_section_states = self._section_state_for_save()
@@ -425,13 +311,6 @@ if PYSIDE_AVAILABLE:
             if hasattr(self, "run_view"):
                 return self.run_view.state()
             return {}
-
-        def _set_grid_widgets(self, layout: QGridLayout, widgets: list[QWidget], *, columns: int) -> None:
-            for widget in widgets:
-                layout.removeWidget(widget)
-            for index, widget in enumerate(widgets):
-                row, column = divmod(index, max(1, columns))
-                layout.addWidget(widget, row, column)
 
         def _collapse_all_run_sections(self) -> None:
             self.run_view.collapse_all()
@@ -467,16 +346,6 @@ if PYSIDE_AVAILABLE:
                 self.expand_all_button,
             ):
                 button.hide()
-
-        def _build_plan_preview_tab(self) -> None:
-            self.plan_preview_section = QWidget()
-            plan_layout = QVBoxLayout(self.plan_preview_section)
-            plan_layout.setContentsMargins(10, 10, 10, 10)
-            plan_layout.setSpacing(10)
-            plan_layout.addWidget(self.plan_preview_panel)
-
-            self.plan_preview_tab = self._scrollable_tab(self.plan_preview_section)
-            self.tabs.addTab(self.plan_preview_tab, "Plan Preview")
 
         def _build_diagnostics_tab(self) -> None:
             self.diagnostics_section = QWidget()
@@ -620,8 +489,6 @@ if PYSIDE_AVAILABLE:
             logs_layout = QVBoxLayout(self.logs_section)
             logs_layout.setContentsMargins(10, 10, 10, 10)
             logs_layout.setSpacing(10)
-            logs_layout.addWidget(self.log_panel)
-            self.log_panel.hide()
             logs_layout.addWidget(self.live_log_panel)
 
             self.logs_tab = self._scrollable_tab(self.logs_section)
@@ -782,11 +649,6 @@ if PYSIDE_AVAILABLE:
             layout.addLayout(buttons)
             self.settings_status_label = QLabel("")
             layout.addWidget(self.settings_status_label)
-            self.plan_preview_section = QWidget()
-            hidden_plan_layout = QVBoxLayout(self.plan_preview_section)
-            hidden_plan_layout.addWidget(self.plan_preview_panel)
-            self.plan_preview_section.hide()
-            layout.addWidget(self.plan_preview_section)
             layout.addStretch(1)
             self.settings_tab = self._scrollable_tab(self.settings_section)
             self.tabs.addTab(self.settings_tab, "Settings")
@@ -800,13 +662,6 @@ if PYSIDE_AVAILABLE:
             return scroll_area
 
         def _connect_signals(self) -> None:
-            self.start_button.clicked.connect(self._on_start_mock)
-            self.pause_button.clicked.connect(self._on_pause_mock)
-            self.resume_button.clicked.connect(self._on_resume_mock)
-            self.stop_button.clicked.connect(self._on_stop_mock)
-            self.emergency_stop_button.clicked.connect(self._on_emergency_stop_mock)
-            self.reset_button.clicked.connect(self._on_reset_mock)
-            self.plan_preview_button.clicked.connect(self._on_preview_plan)
             self.live_control_panel.monitor_button.clicked.connect(self._on_run_monitor)
             self.live_control_panel.execute_button.clicked.connect(self._on_execute_buy)
             self.live_control_panel.stop_live_button.clicked.connect(self._on_stop_live)
@@ -934,6 +789,8 @@ if PYSIDE_AVAILABLE:
             compact = self.width() < 420
             comfortable = 420 <= self.width() < 650
             self.setProperty("layoutMode", "compact" if compact else "comfortable" if comfortable else "dashboard")
+            if hasattr(self, "app_header"):
+                self.app_header.reflow(self.width())
             if hasattr(self, "run_sections"):
                 self._reflow_run_layout(self.width())
             if hasattr(self, "diagnostics_quick_grid"):
@@ -1972,6 +1829,12 @@ if PYSIDE_AVAILABLE:
                 self.language_combo.setCurrentIndex(language_index)
                 self.language_combo.blockSignals(False)
             tr = lambda key: translate(key, self.live_config.language)
+            self.app_header.title_label.setText("FC Auto Live BUY")
+            self.app_header.subtitle_label.setText(
+                "Điều khiển BUY · An toàn do CLI quyết định"
+                if self.live_config.language == "vi"
+                else "BUY-only control · CLI safety authoritative"
+            )
             for index, key in enumerate(
                 ("tab.run", "tab.diagnostics", "tab.calibration", "tab.logs", "tab.settings")
             ):
@@ -2426,11 +2289,13 @@ if PYSIDE_AVAILABLE:
             if self.current_process_kind in {"inspect", "smart_inspect"}:
                 self._inspect_output_chunks.append(text)
             self.live_log_panel.append_stream(text, "stdout")
+            self.run_view.append_stream(text, "stdout")
 
         def _on_process_stderr(self, text: str) -> None:
             if self.current_process_kind in {"inspect", "smart_inspect"}:
                 self._inspect_output_chunks.append(text)
             self.live_log_panel.append_stream(text, "stderr")
+            self.run_view.append_stream(text, "stderr")
 
         def _on_live_event(self, event: ParsedLiveBuyEvent) -> None:
             self.live_log_panel.append_event(event)
@@ -3150,9 +3015,9 @@ if PYSIDE_AVAILABLE:
 
         def _append_ui_event(self, event_name: str, **metadata: Any) -> None:
             payload = {"event_type": event_name, **metadata}
-            self.live_log_panel.append_stream(
-                f"\n[UI_EVENT] {json.dumps(payload, ensure_ascii=False, sort_keys=True)}\n"
-            )
+            line = f"\n[UI_EVENT] {json.dumps(payload, ensure_ascii=False, sort_keys=True)}\n"
+            self.live_log_panel.append_stream(line)
+            self.run_view.append_stream(line)
 
         def _show_execute_blocked(self, reason_code: str, message: str) -> None:
             self._append_ui_event(
@@ -3194,146 +3059,15 @@ if PYSIDE_AVAILABLE:
                 self._append_ui_event("EXECUTE_ARMING_SENT")
             elif self.current_process_kind == "monitor":
                 self._append_ui_event("MONITOR_TEST_ARMING_SENT")
-            self.live_log_panel.append_stream("\n[UI] Arming phrase sent for this run.\n")
-
-        def _on_start_mock(self) -> None:
-            try:
-                user_input = self.validate_inputs()
-            except ValueError as exc:
-                self._show_validation_error(str(exc))
-                return
-
-            self.safety_controller.mark_running(metadata={"mode": "mock"})
-            self.status_panel.set_running(
-                workflow_type=user_input.action_type.value,
-                max_retry=user_input.max_retry,
-                safety_state=self.safety_controller.state,
-            )
-            self.control_panel.set_running()
-            self.log_panel.clear_logs()
-            self.log_panel.append_event(f"Mock {user_input.action_type.value} workflow started.")
-
-            context = WorkflowContext(
-                action_type=user_input.action_type,
-                player_row=user_input.player_row,
-                quantity=user_input.quantity,
-                reset_start_expression=user_input.reset_start_expression,
-                reset_end_expression=user_input.reset_end_expression,
-                retry_interval_ms=user_input.retry_interval_ms,
-                max_retry=user_input.max_retry,
-                speed_mode=user_input.speed_mode,
-                metadata={"mode": "mock", "mock_mode": user_input.mock_mode},
-            )
-            result = self.workflow_engine.run(
-                context,
-                price_source=MockPriceSource(action_type=user_input.action_type),
-                submitter=MockSubmitter(),
-                metadata={"mode": "mock_ui", "config": user_input.to_dict()},
-            )
-            self._display_result(result)
-
-        def _on_pause_mock(self) -> None:
-            self.safety_controller.pause(metadata={"source": "main_window"})
-            self.status_panel.set_paused(safety_state=self.safety_controller.state)
-            self.log_panel.append_event("Mock workflow paused.")
-            self.control_panel.set_paused()
-
-        def _on_resume_mock(self) -> None:
-            self.safety_controller.resume(metadata={"source": "main_window"})
-            self.status_panel.set_resumed(safety_state=self.safety_controller.state)
-            self.log_panel.append_event("Mock workflow resumed.")
-            self.control_panel.set_running()
-
-        def _on_stop_mock(self) -> None:
-            self.safety_controller.stop(metadata={"source": "main_window"})
-            self.status_panel.set_stopped(
-                stop_reason=self.safety_controller.stop_reason,
-                safety_state=self.safety_controller.state,
-            )
-
-            self.log_panel.append_event("Mock workflow stopped by user.")
-            self.control_panel.set_stopped()
-
-        def _on_emergency_stop_mock(self) -> None:
-            self.safety_controller.emergency_stop(metadata={"source": "main_window"})
-            self.status_panel.set_emergency_stopped(safety_state=self.safety_controller.state)
-            self.log_panel.append_event("Emergency stopped in mock mode.")
-            self.control_panel.set_emergency_stopped()
-
-        def _on_preview_plan(self) -> None:
-            try:
-                user_input = self.validate_inputs()
-                regions = self.region_loader.load_from_path(self.region_config_path)
-                reset_window_expression = (
-                    f"{user_input.reset_start_expression} -> {user_input.reset_end_expression}"
-                )
-                if user_input.action_type == ActionType.BUY:
-                    plan = self.plan_builder.build_buy_plan(
-                        regions,
-                        favorite_row=user_input.player_row,
-                        reset_window_expression=reset_window_expression,
-                        metadata={"source": "main_window", "config": user_input.to_dict()},
-                    )
-                else:
-                    plan = self.plan_builder.build_sell_plan(
-                        regions,
-                        favorite_row=user_input.player_row,
-                        reset_window_expression=reset_window_expression,
-                        metadata={"source": "main_window", "config": user_input.to_dict()},
-                    )
-            except (ValueError, ActionPlanBuildError, RegionConfigError) as exc:
-                self.plan_preview_panel.display_error(str(exc))
-                self.log_panel.append_event(f"Plan preview error: {exc}")
-                self.status_panel.summary_value.setText("Plan preview failed.")
-                return
-
-            self.plan_preview_panel.display_plan(plan)
-            self.log_panel.append_event(
-                f"Dry-run {plan.workflow_type} plan preview generated with {len(plan.steps)} steps."
-            )
-            self.status_panel.summary_value.setText("Dry-run plan preview generated.")
-
-        def _on_reset_mock(self) -> None:
-            self.safety_controller.reset(metadata={"source": "main_window"})
-            self.last_result = None
-            self.status_panel.set_idle()
-            self.log_panel.set_idle()
-            self.plan_preview_panel.clear_preview()
-            self.control_panel.set_idle()
-
-        def _display_result(self, result: WorkflowEngineResult) -> None:
-            self.last_result = result
-            self.safety_controller.reset(metadata={"last_status": result.status.value})
-            self.status_panel.display_result(
-                result,
-                max_retry=self.max_retry(),
-                safety_state=self.safety_controller.state,
-            )
-            self.control_panel.set_stopped()
-            self.log_panel.display_result(result)
+            line = "\n[UI] Arming phrase sent for this run.\n"
+            self.live_log_panel.append_stream(line)
+            self.run_view.append_stream(line)
 
         def _set_idle_state(self) -> None:
-            self.status_panel.set_idle()
-            self.control_panel.set_idle()
-            self.log_panel.set_idle()
             self.live_status_panel.set_idle()
             self.live_control_panel.set_live_running(False)
             self._set_runtime_stage("IDLE")
             self._render_profile_state()
-
-        def _show_validation_error(self, message: str) -> None:
-            self.status_panel.summary_value.setText(message)
-            self.status_panel.last_error_value.setText(message)
-            self.status_panel.workflow_state_value.setText("VALIDATION_ERROR")
-            self.log_panel.append_event(f"Validation error: {message}")
-            self.control_panel.set_idle()
-
-        def _value_to_text(self, value: Any) -> str:
-            if value is None:
-                return "-"
-            if hasattr(value, "value"):
-                return str(value.value)
-            return str(value)
 
 else:
 
@@ -3344,7 +3078,7 @@ else:
 
 def create_main_window(
     *,
-    workflow_engine: WorkflowEngine | None = None,
-    safety_controller: SafetyController | None = None,
+    workflow_engine: Any | None = None,
+    safety_controller: Any | None = None,
 ) -> MainWindow:
     return MainWindow(workflow_engine=workflow_engine, safety_controller=safety_controller)

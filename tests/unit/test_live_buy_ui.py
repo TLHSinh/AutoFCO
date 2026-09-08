@@ -696,13 +696,12 @@ class LiveBuyMainWindowTests(unittest.TestCase):
         self.assertTrue(window.quick_controls_section.is_expanded)
         self.assertTrue(window.basic_buy_setup_section.is_expanded)
         self.assertFalse(window.live_visibility_section.is_expanded)
-        self.assertFalse(window.live_config_panel.timing_section.is_expanded)
-        self.assertFalse(window.live_status_section.is_expanded)
+        self.assertTrue(window.live_status_section.is_expanded)
         self.assertFalse(window.live_buy_steps_section.is_expanded)
         self.assertFalse(window.command_preview_section.is_expanded)
-        window.live_config_panel.timing_section.set_expanded(True)
+        window.live_visibility_section.set_expanded(True)
         self.assertFalse(window.live_config_panel.after_open_input.isHidden())
-        self.assertEqual(len(window.run_sections), 13)
+        self.assertEqual(len(window.run_sections), 8)
 
     def test_redundant_run_safety_header_is_hidden_at_compact_width(self) -> None:
         window = main_window_module.MainWindow(admin_checker=lambda: True)
@@ -714,7 +713,7 @@ class LiveBuyMainWindowTests(unittest.TestCase):
         self.assertFalse(hasattr(window, "critical_safety_strip"))
         self.assertFalse(hasattr(window, "live_safety_section"))
         self.assertNotIn("live_safety", window.run_sections)
-        self.assertIn("environment", window.run_sections)
+        self.assertIn("live_status", window.run_sections)
         self.assertLessEqual(window.minimumWidth(), 300)
         self.assertEqual([window.tabs.tabText(index) for index in range(window.tabs.count())],
                          ["Chạy", "Đo", "Hiệu", "Log", "Cài"])
@@ -728,7 +727,7 @@ class LiveBuyMainWindowTests(unittest.TestCase):
         window._expand_basic_run_sections()
         self.assertTrue(window.quick_controls_section.is_expanded)
         self.assertTrue(window.basic_buy_setup_section.is_expanded)
-        self.assertFalse(window.run_sections["environment"].is_expanded)
+        self.assertTrue(window.run_sections["live_status"].is_expanded)
         self.assertFalse(window.command_preview_section.is_expanded)
 
     def test_environment_profile_uses_compact_text_and_full_tooltip(self) -> None:
@@ -782,11 +781,11 @@ class LiveBuyMainWindowTests(unittest.TestCase):
 
         window.apply_language("vi")
         self.assertEqual(window.live_config_panel.next_10_minutes_button.text(), "Từ giờ +10p")
-        self.assertIn("Bắt đầu", window.quick_controls_section.toggle_button.text())
+        self.assertIn("Điều khiển", window.quick_controls_section.toggle_button.text())
         window.apply_language("en")
 
         self.assertEqual(window.live_config_panel.next_10_minutes_button.text(), "Now +10m")
-        self.assertIn("Quick Start", window.quick_controls_section.toggle_button.text())
+        self.assertIn("Run Control", window.quick_controls_section.toggle_button.text())
 
     def test_compact_side_panel_action_resizes_window(self) -> None:
         window = main_window_module.MainWindow(admin_checker=lambda: True)
@@ -844,7 +843,7 @@ class LiveBuyMainWindowTests(unittest.TestCase):
                 admin_checker=lambda: True,
             )
 
-        self.assertFalse(window.live_status_section.is_expanded)
+        self.assertTrue(window.live_status_section.is_expanded)
         self.assertFalse(window.live_buy_steps_section.is_expanded)
         window.live_status_section.set_expanded(True)
         window.live_buy_steps_section.set_expanded(True)
@@ -945,7 +944,7 @@ class LiveBuyMainWindowTests(unittest.TestCase):
     def test_admin_badge_warning_and_live_buttons_when_not_elevated(self) -> None:
         window = main_window_module.MainWindow(admin_checker=lambda: False)
         window.apply_language("vi")
-        self.assertIn("Chưa bật", window.admin_status_badge.text())
+        self.assertIn("Bị chặn", window.admin_status_badge.text())
         self.assertFalse(window.admin_banner.isHidden())
         self.assertFalse(window.live_control_panel.monitor_button.isEnabled())
         self.assertTrue(window.live_control_panel.execute_button.isEnabled())

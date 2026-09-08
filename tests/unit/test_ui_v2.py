@@ -38,13 +38,12 @@ class UiV2Tests(unittest.TestCase):
             admin_checker=lambda: True,
         )
 
-    def test_run_has_exactly_thirteen_v2_cards_in_required_order(self) -> None:
+    def test_run_has_new_workspace_cards_in_required_order(self) -> None:
         window = self.make_window()
 
         self.assertEqual(tuple(window.run_sections), RUN_CARD_ORDER)
-        self.assertEqual(len(window.run_sections), 13)
-        self.assertEqual(RUN_CARD_ORDER[:3], ("quick_start", "execute_safety", "buy_setup"))
-        self.assertEqual(list(window.run_sections)[1], "execute_safety")
+        self.assertEqual(len(window.run_sections), 8)
+        self.assertEqual(RUN_CARD_ORDER[:3], ("buy_setup", "quick_start", "execute_safety"))
 
     def test_every_run_card_can_be_collapsed(self) -> None:
         window = self.make_window()
@@ -81,7 +80,10 @@ class UiV2Tests(unittest.TestCase):
         window.run_view.basic_layout()
 
         expanded = {key for key, card in window.run_sections.items() if card.is_expanded}
-        self.assertEqual(expanded, {"quick_start", "execute_safety", "buy_setup"})
+        self.assertEqual(
+            expanded,
+            {"buy_setup", "quick_start", "execute_safety", "live_status", "logs_output"},
+        )
 
     def test_reset_layout_restores_recommended_defaults(self) -> None:
         window = self.make_window()
@@ -93,12 +95,12 @@ class UiV2Tests(unittest.TestCase):
 
     def test_saved_v2_section_state_is_restored(self) -> None:
         config = LiveBuyUiConfig(
-            run_section_states={key: key == "environment" for key in RUN_CARD_ORDER}
+            run_section_states={key: key == "live_status" for key in RUN_CARD_ORDER}
         )
         window = self.make_window(config=config)
 
         expanded = {key for key, card in window.run_sections.items() if card.is_expanded}
-        self.assertEqual(expanded, {"environment"})
+        self.assertEqual(expanded, {"live_status"})
 
     def test_old_section_state_keys_migrate_to_v2(self) -> None:
         config = LiveBuyUiConfig.from_dict(
@@ -169,7 +171,7 @@ class UiV2Tests(unittest.TestCase):
             window.run_view.environment_values["profile"].text(),
             "Chưa kiểm tra profile",
         )
-        self.assertNotIn("unknown", window.run_sections["environment"].summary_label.toolTip())
+        self.assertNotIn("unknown", window.run_view.environment_values["profile"].text())
 
     def test_quick_start_has_environment_run_process_hierarchy(self) -> None:
         window = self.make_window()
@@ -190,10 +192,11 @@ class UiV2Tests(unittest.TestCase):
         window = self.make_window()
         window.apply_language("en")
 
-        top_row = window.run_view.layout_root.itemAt(0).layout()
+        header = window.run_view.layout_root.itemAt(0).widget()
+        top_row = header.layout().itemAt(0).layout()
 
         self.assertIs(top_row.itemAt(0).widget(), window.run_view.layout_menu_button)
-        self.assertIs(top_row.itemAt(2).widget(), window.run_view.runtime_indicator_label)
+        self.assertIs(top_row.itemAt(3).widget(), window.run_view.runtime_indicator_label)
         self.assertEqual(window.run_view.layout_menu_button.text(), "Layout ▾")
         self.assertNotEqual(window.run_view.layout_menu_button.text(), "...")
         self.assertEqual(window.run_view.runtime_indicator_label.text(), "Idle")

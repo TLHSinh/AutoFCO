@@ -362,6 +362,76 @@ def _build_stylesheet(t: ThemeTokens) -> str:
         color: __TEXT_PRIMARY__;
     }
 
+    QWidget#appHeader {
+        background: __SURFACE__;
+        border: 1px solid __BORDER__;
+        border-radius: 8px;
+    }
+
+    QLabel#appTitle, QLabel#pageTitle {
+        color: __TEXT_PRIMARY__;
+        font-size: __PAGE_FONT__px;
+        font-weight: 800;
+    }
+
+    QLabel#appSubtitle, QLabel#pageSubtitle {
+        color: __TEXT_MUTED__;
+        font-size: __CAPTION_FONT__px;
+    }
+
+    QLabel#headerChip, QLabel#workspaceChip {
+        background: __SURFACE_ALT__;
+        border: 1px solid __BORDER__;
+        border-radius: 6px;
+        color: __TEXT_SECONDARY__;
+        font-size: __CAPTION_FONT__px;
+        font-weight: 700;
+        padding: 3px 7px;
+        min-height: 20px;
+    }
+
+    QLabel#headerChip[tone="success"], QLabel#workspaceChip[tone="success"] {
+        background: __SUCCESS_BG__;
+        border-color: __SUCCESS_BORDER__;
+        color: __SUCCESS__;
+    }
+
+    QLabel#headerChip[tone="warning"], QLabel#workspaceChip[tone="warning"],
+    QLabel#workspaceChip[tone="preparing"], QLabel#workspaceChip[tone="stopping"] {
+        background: __WARNING_BG__;
+        border-color: __WARNING_BORDER__;
+        color: __WARNING__;
+    }
+
+    QLabel#headerChip[tone="danger"], QLabel#workspaceChip[tone="danger"],
+    QLabel#workspaceChip[tone="error"] {
+        background: __DANGER_BG__;
+        border-color: __DANGER_BORDER__;
+        color: __DANGER__;
+    }
+
+    QLabel#workspaceChip[tone="executing"], QLabel#workspaceChip[tone="monitor"] {
+        background: __RUNNING_BG__;
+        border-color: __FOCUS__;
+        color: __RUNNING__;
+    }
+
+    QWidget#runWorkspace, QWidget#runHeader {
+        min-width: 0;
+    }
+
+    QTextEdit#runLogConsole {
+        background: __INPUT_BG__;
+        border: 1px solid __INPUT_BORDER__;
+        border-radius: 6px;
+        color: __TEXT_PRIMARY__;
+        font-family: "Cascadia Mono", "Consolas";
+        font-size: __CAPTION_FONT__px;
+        padding: 6px;
+        selection-background-color: __SELECTION_BG__;
+        selection-color: __SELECTION_TEXT__;
+    }
+
     QWidget#runV2Page {
         min-width: 0;
     }
@@ -894,6 +964,7 @@ def _build_stylesheet(t: ThemeTokens) -> str:
         "__BODY_FONT__": str(UI_METRICS.font_body),
         "__SECONDARY_FONT__": str(UI_METRICS.font_secondary),
         "__CAPTION_FONT__": str(UI_METRICS.font_caption),
+        "__PAGE_FONT__": str(UI_METRICS.font_page),
         "__SECTION_FONT__": str(UI_METRICS.font_section),
         "__CONTROL_HEIGHT__": str(UI_METRICS.control_height),
         "__CARD_HEADER_HEIGHT__": str(UI_METRICS.card_header_height),
