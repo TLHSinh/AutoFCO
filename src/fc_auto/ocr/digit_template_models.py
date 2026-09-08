@@ -19,7 +19,7 @@ REQUIRED_DIGIT_TEMPLATE_LABELS: tuple[str, ...] = (
     "comma",
     "B",
 )
-OPTIONAL_DIGIT_TEMPLATE_LABELS: tuple[str, ...] = ("M",)
+OPTIONAL_DIGIT_TEMPLATE_LABELS: tuple[str, ...] = ("M", "dot")
 SUPPORTED_DIGIT_TEMPLATE_LABELS: tuple[str, ...] = (
     REQUIRED_DIGIT_TEMPLATE_LABELS + OPTIONAL_DIGIT_TEMPLATE_LABELS
 )
@@ -198,6 +198,8 @@ class DigitTemplateRecognitionResult:
 def label_to_text(label: str) -> str:
     if label == "comma":
         return ","
+    if label == "dot":
+        return "."
     if label in SUPPORTED_DIGIT_TEMPLATE_LABELS:
         return label
     raise DigitTemplateRecognizerError(f"Unsupported recognized label: {label}.")
@@ -211,7 +213,7 @@ def text_to_labels(text: str) -> tuple[str, ...]:
         elif char in "0123456789BM":
             labels.append(char)
         elif char == ".":
-            labels.append("comma")
+            labels.append("dot")
         else:
             labels.append("<invalid>")
     return tuple(labels)

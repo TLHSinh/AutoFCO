@@ -296,7 +296,7 @@ Every click revalidates the armed HWND, foreground state, visibility, minimized 
 
 ## Offline Digit Template OCR
 
-`T-105A` adds a deterministic, offline-only digit-template recognizer for the fixed-profile `buy.max_price` crop. It segments full crop images left-to-right and normalizes recognized prices to exact integer base values. Following the FC Online currency-display refresh, it preserves grouped `B` text such as `1,870,000B` and also accepts compact decimal `B` (`1.22B`, `30.9B`) plus `M` (`168M`). `B` means `1,000,000,000` and `M` means `1,000,000`; profile libraries may add a calibrated `M` template without making it mandatory for older libraries. It does not use Tesseract, PaddleOCR, screen capture, clicks, typing, or live workflow execution.
+`T-105A` adds a deterministic, offline-only digit-template recognizer for the fixed-profile `buy.max_price` crop. It segments full crop images left-to-right and normalizes recognized prices to exact integer base values. Following the FC Online currency-display refresh, it preserves grouped `B` text such as `1,870,000B` and also accepts compact decimal `B` (`1.22B`, `30.9B`) plus `M` (`168M`). `B` means `1,000,000,000` and `M` means `1,000,000`; profile libraries may add calibrated `M` and `dot` templates without making them mandatory for older libraries. It does not use Tesseract, PaddleOCR, screen capture, clicks, typing, or live workflow execution.
 
 Single-image recognition:
 

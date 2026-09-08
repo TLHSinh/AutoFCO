@@ -38,6 +38,7 @@ FONT: dict[str, tuple[str, ...]] = {
     "B": ("110", "101", "110", "101", "110"),
     "M": ("10001", "11011", "10101", "10001", "10001"),
     "comma": ("0", "0", "0", "1", "1"),
+    "dot": ("0", "0", "0", "1", "0"),
 }
 
 
@@ -62,8 +63,8 @@ def label_rows(label: str) -> tuple[str, ...]:
     return FONT[label]
 
 
-def text_to_rows(text: str) -> tuple[str, ...]:
-    labels = ["comma" if char in {",", "."} else char for char in text]
+def text_to_rows(text: str, *, decimal_label: str = "comma") -> tuple[str, ...]:
+    labels = [decimal_label if char == "." else "comma" if char == "," else char for char in text]
     height = max(len(label_rows(label)) for label in labels)
     rows: list[str] = []
     for y in range(height):
@@ -94,6 +95,12 @@ def write_optional_m_template(base_dir: Path) -> None:
     write_binary_png(label_dir / "M_001.png", label_rows("M"))
 
 
+def write_optional_dot_template(base_dir: Path) -> None:
+    label_dir = base_dir / "buy.max_price" / "dot"
+    label_dir.mkdir(parents=True, exist_ok=True)
+    write_binary_png(label_dir / "dot_001.png", label_rows("dot"))
+
+
 class DigitTemplateRecognizerTests(unittest.TestCase):
     def test_template_directory_loading(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -118,6 +125,7 @@ class DigitTemplateRecognizerTests(unittest.TestCase):
 
     def test_comma_and_b_label_mapping(self) -> None:
         self.assertEqual(label_to_text("comma"), ",")
+        self.assertEqual(label_to_text("dot"), ".")
         self.assertEqual(label_to_text("B"), "B")
         self.assertEqual(label_to_text("M"), "M")
 
@@ -157,6 +165,17 @@ class DigitTemplateRecognizerTests(unittest.TestCase):
         self.assertNotIn("M", without_m.labels)
         self.assertIn("M", with_m.labels)
 
+    def test_optional_dot_template_is_loaded_without_becoming_required(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            write_template_tree(base)
+            without_dot = load_digit_template_library(template_dir=base, target_id="buy.max_price")
+            write_optional_dot_template(base)
+            with_dot = load_digit_template_library(template_dir=base, target_id="buy.max_price")
+
+        self.assertNotIn("dot", without_dot.labels)
+        self.assertIn("dot", with_dot.labels)
+
     def test_recognizes_new_decimal_b_and_m_formats(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
             base = Path(tmp_dir) / "templates"
@@ -187,6 +206,33 @@ class DigitTemplateRecognizerTests(unittest.TestCase):
         self.assertTrue(million_result.valid)
         self.assertEqual(million_result.recognized_text, "168M")
         self.assertEqual(million_result.normalized_base_value, 168_000_000)
+
+    def test_recognizes_decimal_b_with_explicit_dot_template(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir) / "templates"
+            write_template_tree(base)
+            write_optional_dot_template(base)
+            decimal_image = Path(tmp_dir) / "3.21B.png"
+            write_binary_png(decimal_image, text_to_rows("3.21B", decimal_label="dot"))
+            recognizer = DigitTemplateRecognizer(
+                template_dir=base,
+                target_id="buy.max_price",
+                thresholds=DigitTemplateThresholds(
+                    min_score=0.5,
+                    min_margin=0.0,
+                    strict_min_score=0.5,
+                    strict_min_margin=0.0,
+                ),
+            )
+
+            result = recognizer.recognize_image(decimal_image)
+
+        self.assertTrue(result.valid)
+        self.assertEqual(result.recognized_text, "3.21B")
+        self.assertEqual(result.normalized_base_value, 3_210_000_000)
+        loaded_labels = {template["label"] for template in result.metadata["template_library"]["templates"]}
+        self.assertIn("dot", loaded_labels)
+        self.assertEqual(result.per_character[1].best_label, "dot")
 
     def test_segmentation_left_to_right_and_json_serialization(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
