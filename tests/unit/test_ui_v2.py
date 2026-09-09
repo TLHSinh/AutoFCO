@@ -240,13 +240,13 @@ class UiV2Tests(unittest.TestCase):
         window.apply_language("vi")
         self.assertEqual(
             window.live_config_panel.timing_labels["after_open_input"].text(),
-            "Chờ mở BUY",
+            "Độ trễ sau khi mở BUY  ⓘ",
         )
         self.assertEqual(window.live_config_panel.after_open_input.value(), value)
         window.apply_language("en")
         self.assertEqual(
             window.live_config_panel.timing_labels["after_open_input"].text(),
-            "BUY open settle",
+            "Delay After Opening BUY  ⓘ",
         )
 
     def test_card_headers_and_basic_fields_have_accessible_names(self) -> None:

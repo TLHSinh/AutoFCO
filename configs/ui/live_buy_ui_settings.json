@@ -31,7 +31,7 @@
   "enable_real_actions_execute": true,
   "enable_real_actions_monitor": true,
   "favorite_page_ready_policy": "delay-only",
-  "favorite_row_index": 3,
+  "favorite_row_index": 2,
   "fixed_profile": "auto",
   "focus_game_before_live_run": true,
   "foreground_acquire_timeout_ms": 10000,

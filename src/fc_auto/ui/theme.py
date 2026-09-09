@@ -4,19 +4,19 @@ from dataclasses import dataclass
 
 
 THEME_IDS: tuple[str, ...] = (
-    "system",
     "soft_light",
     "graphite_dark",
-    "midnight_blue",
-    "warm_gray",
-    "forest_teal",
 )
 THEME_CHOICES = set(THEME_IDS)
 THEME_ALIASES = {
+    "system": "soft_light",
     "light": "soft_light",
     "dark": "graphite_dark",
+    "warm_gray": "soft_light",
+    "midnight_blue": "graphite_dark",
+    "forest_teal": "graphite_dark",
 }
-DARK_THEME_IDS = {"graphite_dark", "midnight_blue", "forest_teal"}
+DARK_THEME_IDS = {"graphite_dark"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,112 +179,17 @@ THEME_TOKENS: dict[str, ThemeTokens] = {
         tooltip_text="#14181E",
         **_DARK_SEMANTICS,
     ),
-    "midnight_blue": _tokens(
-        app_bg="#0F1724",
-        surface="#162235",
-        surface_alt="#1C2B42",
-        surface_hover="#243651",
-        border="#304661",
-        border_strong="#405B78",
-        text_primary="#EEF5FC",
-        text_secondary="#B8C7D9",
-        text_muted="#8194AA",
-        accent="#4C8DFF",
-        accent_hover="#6AA0FF",
-        accent_pressed="#356FD6",
-        focus="#7CB0FF",
-        input_bg="#111D2D",
-        input_border="#334B68",
-        disabled_bg="#1A2638",
-        disabled_text="#7D8EA3",
-        selection_bg="#234D82",
-        selection_text="#F4F8FC",
-        button_bg="#1C2B42",
-        button_hover="#243651",
-        button_pressed="#122038",
-        primary_text="#FFFFFF",
-        scrollbar_bg="#0F1724",
-        scrollbar_handle="#405B78",
-        tooltip_bg="#EEF5FC",
-        tooltip_text="#0F1724",
-        **_DARK_SEMANTICS,
-    ),
-    "warm_gray": _tokens(
-        app_bg="#F1EEE9",
-        surface="#FAF8F5",
-        surface_alt="#F4F0EB",
-        surface_hover="#EBE5DE",
-        border="#D6CEC5",
-        border_strong="#BFB5AA",
-        text_primary="#292622",
-        text_secondary="#57514B",
-        text_muted="#7B736B",
-        accent="#526D9C",
-        accent_hover="#425D8B",
-        accent_pressed="#344B72",
-        focus="#6582B3",
-        input_bg="#FFFCF8",
-        input_border="#CBC2B8",
-        disabled_bg="#E9E3DC",
-        disabled_text="#827A72",
-        selection_bg="#DCE4F2",
-        selection_text="#242424",
-        button_bg="#FAF8F5",
-        button_hover="#EBE5DE",
-        button_pressed="#DDD5CC",
-        primary_text="#FFFFFF",
-        scrollbar_bg="#E7E0D8",
-        scrollbar_handle="#B7ACA0",
-        tooltip_bg="#292622",
-        tooltip_text="#FAF8F5",
-        **_LIGHT_SEMANTICS,
-    ),
-    "forest_teal": _tokens(
-        app_bg="#10201F",
-        surface="#172B2A",
-        surface_alt="#1E3533",
-        surface_hover="#29413F",
-        border="#35504D",
-        border_strong="#47635F",
-        text_primary="#EDF5F3",
-        text_secondary="#B7CAC6",
-        text_muted="#839A95",
-        accent="#46A6A0",
-        accent_hover="#5BB8B1",
-        accent_pressed="#328781",
-        focus="#70C5BF",
-        input_bg="#132523",
-        input_border="#395752",
-        disabled_bg="#1C302E",
-        disabled_text="#7D928E",
-        selection_bg="#235B57",
-        selection_text="#F1FAF8",
-        button_bg="#1E3533",
-        button_hover="#29413F",
-        button_pressed="#142927",
-        primary_text="#062523",
-        scrollbar_bg="#10201F",
-        scrollbar_handle="#47635F",
-        tooltip_bg="#EDF5F3",
-        tooltip_text="#10201F",
-        **_DARK_SEMANTICS,
-    ),
 }
 
 
 def normalize_theme_id(theme: str) -> str:
-    selected = (theme or "system").strip().lower()
+    selected = (theme or "soft_light").strip().lower()
     selected = THEME_ALIASES.get(selected, selected)
-    return selected if selected in THEME_CHOICES else "system"
+    return selected if selected in THEME_CHOICES else "soft_light"
 
 
 def resolve_theme(theme: str) -> str:
-    selected = normalize_theme_id(theme)
-    if selected == "system":
-        # Qt platform theme detection is intentionally conservative here; the
-        # safe fallback is the anti-glare light palette.
-        return "soft_light"
-    return selected
+    return normalize_theme_id(theme)
 
 
 def is_dark_theme(theme: str) -> bool:
@@ -774,6 +679,22 @@ def _build_stylesheet(t: ThemeTokens) -> str:
         selection-color: __SELECTION_TEXT__;
     }
 
+    QLineEdit:hover, QSpinBox:hover, QDoubleSpinBox:hover, QTimeEdit:hover, QComboBox:hover {
+        border-color: __BORDER_STRONG__;
+    }
+
+    QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled,
+    QTimeEdit:disabled, QComboBox:disabled {
+        background: __DISABLED_BG__;
+        border-color: __BORDER__;
+        color: __DISABLED_TEXT__;
+    }
+
+    QLineEdit[validationState="error"], QSpinBox[validationState="error"],
+    QDoubleSpinBox[validationState="error"], QTimeEdit[validationState="error"] {
+        border: 2px solid __DANGER_BORDER__;
+    }
+
     QTextEdit, QListWidget, QPlainTextEdit {
         font-family: Consolas, "Cascadia Mono", monospace;
         font-size: __CAPTION_FONT__px;
@@ -830,6 +751,20 @@ def _build_stylesheet(t: ThemeTokens) -> str:
     QCheckBox {
         spacing: 5px;
         color: __TEXT_PRIMARY__;
+    }
+
+    QCheckBox::indicator {
+        width: 18px;
+        height: 18px;
+    }
+
+    QCheckBox:checked {
+        color: __TEXT_PRIMARY__;
+        font-weight: 600;
+    }
+
+    QCheckBox:disabled {
+        color: __DISABLED_TEXT__;
     }
 
     QCheckBox[attention="true"] {
@@ -912,7 +847,50 @@ def _build_stylesheet(t: ThemeTokens) -> str:
     QSpinBox::up-button, QSpinBox::down-button,
     QDoubleSpinBox::up-button, QDoubleSpinBox::down-button,
     QTimeEdit::up-button, QTimeEdit::down-button {
-        width: 14px;
+        background: __SURFACE_ALT__;
+        border-left: 1px solid __INPUT_BORDER__;
+        width: 24px;
+    }
+
+    QSpinBox::up-button, QDoubleSpinBox::up-button, QTimeEdit::up-button {
+        border-top-right-radius: 5px;
+        border-bottom: 1px solid __INPUT_BORDER__;
+    }
+
+    QSpinBox::down-button, QDoubleSpinBox::down-button, QTimeEdit::down-button {
+        border-bottom-right-radius: 5px;
+    }
+
+    QSpinBox::up-button:hover, QSpinBox::down-button:hover,
+    QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover,
+    QTimeEdit::up-button:hover, QTimeEdit::down-button:hover {
+        background: __SURFACE_HOVER__;
+    }
+
+    QSpinBox::up-button:pressed, QSpinBox::down-button:pressed,
+    QDoubleSpinBox::up-button:pressed, QDoubleSpinBox::down-button:pressed,
+    QTimeEdit::up-button:pressed, QTimeEdit::down-button:pressed {
+        background: __BUTTON_PRESSED__;
+    }
+
+    QLabel#settingInfoLabel {
+        color: __TEXT_SECONDARY__;
+    }
+
+    QLabel#advancedGroupTitle {
+        color: __TEXT_PRIMARY__;
+        font-weight: 800;
+        padding-top: 7px;
+        padding-bottom: 2px;
+        border-bottom: 1px solid __BORDER__;
+    }
+
+    QLabel#advancedWarning {
+        background: __WARNING_BG__;
+        border: 1px solid __WARNING_BORDER__;
+        border-radius: 6px;
+        color: __WARNING__;
+        padding: 6px;
     }
 
     QTextEdit, QListWidget, QTableWidget, QTableView {

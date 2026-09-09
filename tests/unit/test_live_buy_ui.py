@@ -631,12 +631,8 @@ class LiveBuyMainWindowTests(unittest.TestCase):
         self.assertEqual(
             THEME_IDS,
             (
-                "system",
                 "soft_light",
                 "graphite_dark",
-                "midnight_blue",
-                "warm_gray",
-                "forest_teal",
             ),
         )
         for theme in THEME_IDS:
@@ -649,7 +645,10 @@ class LiveBuyMainWindowTests(unittest.TestCase):
     def test_legacy_theme_aliases_and_invalid_theme_fallback(self) -> None:
         self.assertEqual(normalize_theme_id("light"), "soft_light")
         self.assertEqual(normalize_theme_id("dark"), "graphite_dark")
-        self.assertEqual(normalize_theme_id("not-a-theme"), "system")
+        self.assertEqual(normalize_theme_id("system"), "soft_light")
+        self.assertEqual(normalize_theme_id("warm_gray"), "soft_light")
+        self.assertEqual(normalize_theme_id("forest_teal"), "graphite_dark")
+        self.assertEqual(normalize_theme_id("not-a-theme"), "soft_light")
 
     def test_core_theme_contrast_pairs_are_readable(self) -> None:
         for theme in THEME_IDS:
@@ -763,17 +762,20 @@ class LiveBuyMainWindowTests(unittest.TestCase):
 
         self.assertTrue(window.execute_safety_section.is_expanded)
         self.assertTrue(window.live_control_panel.execute_ack_checkbox.property("attention"))
-        self.assertFalse(window.live_control_panel.submit_fast_skip_ack_checkbox.property("attention"))
+        self.assertIs(
+            window.live_control_panel.execute_ack_checkbox,
+            window.live_control_panel.submit_fast_skip_ack_checkbox,
+        )
         self.assertFalse(window.run_view.execute_inline_warning.isHidden())
         self.assertTrue(window.live_control_panel.execute_ack_checkbox.hasFocus())
 
-    def test_submit_fast_ack_block_marks_only_submit_fast_checkbox(self) -> None:
+    def test_submit_fast_ack_block_marks_combined_execute_checkbox(self) -> None:
         window = main_window_module.MainWindow(admin_checker=lambda: True)
 
         with patch.object(window, "_show_user_warning"):
             window._show_execute_blocked("SUBMIT_FAST_ACK_NOT_CHECKED", "Missing acknowledgement.")
 
-        self.assertFalse(window.live_control_panel.execute_ack_checkbox.property("attention"))
+        self.assertTrue(window.live_control_panel.execute_ack_checkbox.property("attention"))
         self.assertTrue(window.live_control_panel.submit_fast_skip_ack_checkbox.property("attention"))
 
     def test_compact_quick_window_controls_translate_to_vietnamese_and_english(self) -> None:
@@ -805,18 +807,18 @@ class LiveBuyMainWindowTests(unittest.TestCase):
         self.assertEqual(window.live_config.live_run_ui_visibility_mode, "ask_each_time")
         self.assertEqual(window.live_visibility_combo.currentData(), "ask_each_time")
 
-    def test_theme_selector_supports_multi_theme_palette_and_preview(self) -> None:
+    def test_theme_selector_supports_light_dark_palette_and_preview(self) -> None:
         window = main_window_module.MainWindow(admin_checker=lambda: True)
 
         values = [window.theme_combo.itemData(index) for index in range(window.theme_combo.count())]
         self.assertEqual(values, list(THEME_IDS))
-        window.theme_combo.setCurrentIndex(window.theme_combo.findData("warm_gray"))
+        window.theme_combo.setCurrentIndex(window.theme_combo.findData("graphite_dark"))
         self._app.processEvents()
 
-        self.assertEqual(window.live_config.theme, "warm_gray")
-        self.assertIn("#F1EEE9", window.styleSheet())
+        self.assertEqual(window.live_config.theme, "graphite_dark")
+        self.assertIn("#14181E", window.styleSheet())
         self.assertIn("themeSwatchAccent", window.theme_preview_card.styleSheet())
-        self.assertEqual(window.settings_appearance_card.summary_label.toolTip(), "Xám ấm")
+        self.assertEqual(window.settings_appearance_card.summary_label.toolTip(), "Tối Graphite")
 
     def test_theme_switching_preserves_tab_section_and_inputs(self) -> None:
         with TemporaryDirectory() as tmp:
@@ -828,13 +830,13 @@ class LiveBuyMainWindowTests(unittest.TestCase):
         window.live_config_panel.favorite_row_input.setValue(9)
         window.live_status_section.set_expanded(True)
 
-        window.theme_combo.setCurrentIndex(window.theme_combo.findData("forest_teal"))
+        window.theme_combo.setCurrentIndex(window.theme_combo.findData("graphite_dark"))
         self._app.processEvents()
 
         self.assertEqual(window.tabs.currentIndex(), 2)
         self.assertEqual(window.live_config_panel.favorite_row_input.value(), 9)
         self.assertTrue(window.live_status_section.is_expanded)
-        self.assertEqual(window.live_config.theme, "forest_teal")
+        self.assertEqual(window.live_config.theme, "graphite_dark")
 
     def test_collapsible_live_sections_expand_and_collapse(self) -> None:
         with TemporaryDirectory() as tmp:
@@ -924,7 +926,7 @@ class LiveBuyMainWindowTests(unittest.TestCase):
         window.apply_language("en")
 
         self.assertIn("Emergency Stop hotkey", window.hotkey_value_label.text())
-        self.assertIn("Alt+S", window.hotkey_value_label.text())
+        self.assertIn("Alt + S", window.hotkey_value_label.text())
 
     def test_language_defaults_to_vietnamese_and_switches_to_english(self) -> None:
         with TemporaryDirectory() as tmp:

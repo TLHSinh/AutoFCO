@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from fc_auto.domain.enums import ActionType, SpeedMode
+from fc_auto.ui.advanced_settings_metadata import group_label, setting_metadata
 
 try:  # pragma: no cover - exercised in environments with PySide6 installed.
     from PySide6.QtCore import QTime, Qt
@@ -208,11 +209,19 @@ else:
 if PYSIDE_AVAILABLE:
     from fc_auto.ui.live_buy_models import LiveBuyUiConfig
     from fc_auto.ui.widgets.collapsible_section import CollapsibleSection
+    from fc_auto.ui.widgets.safe_numeric_input import (
+        SafeDoubleSpinBox,
+        SafeSpinBox,
+        SafeTimeEdit,
+    )
 
     class LiveBuyConfigPanel(QGroupBox):  # type: ignore[misc]
         def __init__(self, config: LiveBuyUiConfig | None = None) -> None:
             super().__init__("BUY Configuration")
             self._language = "vi"
+            self.advanced_setting_labels: dict[str, QLabel] = {}
+            self.advanced_setting_widgets: dict[str, QWidget] = {}
+            self.advanced_group_labels: dict[str, QLabel] = {}
             self._build_live_ui()
             self.apply_live_config(config or LiveBuyUiConfig())
 
@@ -266,6 +275,7 @@ if PYSIDE_AVAILABLE:
             config.allow_submit_fast_readiness_skip_under_50ms = (
                 self.submit_fast_under_50_ack_checkbox.isChecked()
             )
+            self._validate_visible_inputs(config)
             return config
 
         def apply_live_config(self, config: LiveBuyUiConfig) -> None:
@@ -337,22 +347,22 @@ if PYSIDE_AVAILABLE:
             form = QFormLayout(core)
             form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
             self.title_input = QLineEdit()
-            self.favorite_row_input = QSpinBox()
+            self.favorite_row_input = SafeSpinBox()
             self.favorite_row_input.setRange(1, 14)
             self.favorite_row_input.setMaximumWidth(86)
             self.favorite_row_label = QLabel("Favorite row")
             form.addRow(self.favorite_row_label, self.favorite_row_input)
-            self.reset_start_time = QTimeEdit()
+            self.reset_start_time = SafeTimeEdit()
             self.reset_start_time.setDisplayFormat("HH:mm:ss")
             self.reset_start_time.setMaximumWidth(112)
             self.reset_start_label = QLabel("Reset window start")
             form.addRow(self.reset_start_label, self.reset_start_time)
-            self.reset_end_time = QTimeEdit()
+            self.reset_end_time = SafeTimeEdit()
             self.reset_end_time.setDisplayFormat("HH:mm:ss")
             self.reset_end_time.setMaximumWidth(112)
             self.reset_end_label = QLabel("Reset window end")
             form.addRow(self.reset_end_label, self.reset_end_time)
-            self.success_quantity_input = QSpinBox()
+            self.success_quantity_input = SafeSpinBox()
             self.success_quantity_input.setRange(1, 999)
             self.success_quantity_input.setMaximumWidth(86)
             self.success_quantity_label = QLabel("Success quantity less than")
@@ -391,18 +401,28 @@ if PYSIDE_AVAILABLE:
             reset_form = QFormLayout(reset_content)
             self.reset_form = reset_form
             reset_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
-            reset_form.addRow("Window title contains", self.title_input)
-            self.reset_ratio_min_input = QDoubleSpinBox()
+            reset_form.addRow(self._group_heading("reset"))
+            reset_form.addRow(self._setting_label("title_contains", self.title_input), self.title_input)
+            self.reset_ratio_min_input = SafeDoubleSpinBox()
             self.reset_ratio_min_input.setRange(0.01, 100.0)
             self.reset_ratio_min_input.setDecimals(2)
-            reset_form.addRow("Reset ratio min", self.reset_ratio_min_input)
-            self.reset_ratio_max_input = QDoubleSpinBox()
+            reset_form.addRow(
+                self._setting_label("reset_ratio_min", self.reset_ratio_min_input),
+                self.reset_ratio_min_input,
+            )
+            self.reset_ratio_max_input = SafeDoubleSpinBox()
             self.reset_ratio_max_input.setRange(0.01, 100.0)
             self.reset_ratio_max_input.setDecimals(2)
-            reset_form.addRow("Reset ratio max", self.reset_ratio_max_input)
-            self.monitor_iterations_input = QSpinBox()
+            reset_form.addRow(
+                self._setting_label("reset_ratio_max", self.reset_ratio_max_input),
+                self.reset_ratio_max_input,
+            )
+            self.monitor_iterations_input = SafeSpinBox()
             self.monitor_iterations_input.setRange(1, 1_000_000)
-            reset_form.addRow("Monitor max iterations", self.monitor_iterations_input)
+            reset_form.addRow(
+                self._setting_label("max_iterations_monitor", self.monitor_iterations_input),
+                self.monitor_iterations_input,
+            )
             self.reset_validation_section = CollapsibleSection(
                 "Advanced: Reset Validation", reset_content
             )
@@ -413,42 +433,60 @@ if PYSIDE_AVAILABLE:
             self.timing_grid = grid
             self.timing_labels: dict[str, QLabel] = {}
             grid.setColumnStretch(1, 1)
-            timing_fields = (
-                ("Row settle", "after_row_select_input", 0, 10000),
-                ("BUY open settle", "after_open_input", 0, 10000),
-                ("Cancel settle", "after_cancel_input", 0, 10000),
-                ("Max-price click settle", "after_max_price_input", 0, 10000),
-                ("Confirm settle", "after_confirm_input", 0, 10000),
-                ("Post-submit reopen", "post_submit_reopen_input", 0, 10000),
-                ("Post-submit timeout", "post_submit_timeout_input", 100, 60000),
-                ("Post-submit poll", "post_submit_poll_input", 20, 10000),
-                ("Order-row retry limit", "order_row_retry_limit_input", 1, 100),
-                ("Order-row retry", "order_row_retry_input", 0, 10000),
-                ("BUY open timeout", "buy_window_timeout_input", 100, 60000),
-                ("OCR retry", "ocr_retry_input", 0, 10000),
-                ("Loop delay", "loop_delay_input", 0, 10000),
+            timing_groups = (
+                ("action_timing", (
+                    ("after_row_select_ms", "after_row_select_input", 0, 10000),
+                    ("after_open_click_ms", "after_open_input", 0, 10000),
+                    ("after_cancel_click_ms", "after_cancel_input", 0, 10000),
+                    ("after_max_price_click_ms", "after_max_price_input", 0, 10000),
+                    ("after_confirm_click_ms", "after_confirm_input", 0, 10000),
+                )),
+                ("verification", (
+                    ("post_submit_reopen_delay_ms", "post_submit_reopen_input", 0, 10000),
+                    ("post_submit_verify_timeout_ms", "post_submit_timeout_input", 100, 60000),
+                    ("post_submit_verify_poll_ms", "post_submit_poll_input", 20, 10000),
+                    ("order_row_ocr_retry_limit", "order_row_retry_limit_input", 1, 100),
+                    ("order_row_ocr_retry_delay_ms", "order_row_retry_input", 0, 10000),
+                )),
+                ("ocr_loop", (
+                    ("buy_window_open_timeout_ms", "buy_window_timeout_input", 100, 60000),
+                    ("ocr_retry_delay_ms", "ocr_retry_input", 0, 10000),
+                    ("loop_delay_ms", "loop_delay_input", 0, 10000),
+                )),
             )
-            for index, (label, name, minimum, maximum) in enumerate(timing_fields):
-                widget = QSpinBox()
-                widget.setRange(minimum, maximum)
-                setattr(self, name, widget)
-                label_widget = QLabel(label)
-                self.timing_labels[name] = label_widget
-                grid.addWidget(label_widget, index, 0)
-                grid.addWidget(widget, index, 1)
-            adaptive_row = len(timing_fields)
+            timing_row = 0
+            for category, fields in timing_groups:
+                grid.addWidget(self._group_heading(category), timing_row, 0, 1, 2)
+                timing_row += 1
+                for metadata_key, name, minimum, maximum in fields:
+                    widget = self._spin(minimum, maximum)
+                    setattr(self, name, widget)
+                    label_widget = self._setting_label(metadata_key, widget)
+                    self.timing_labels[name] = label_widget
+                    grid.addWidget(label_widget, timing_row, 0)
+                    grid.addWidget(widget, timing_row, 1)
+                    timing_row += 1
+            adaptive_row = timing_row
+            grid.addWidget(self._group_heading("adaptive"), adaptive_row, 0, 1, 2)
+            adaptive_row += 1
             self.adaptive_pacing_checkbox = QCheckBox("Adaptive pacing")
             grid.addWidget(self.adaptive_pacing_checkbox, adaptive_row, 0, 1, 2)
             self.adaptive_fast_input = self._spin(1, 10000)
             self.adaptive_slow_input = self._spin(1, 10000)
             self.adaptive_percent_input = self._spin(100, 1000)
-            self.adaptive_fast_label = QLabel("Fast iterations")
+            self.adaptive_fast_label = self._setting_label(
+                "adaptive_pacing_fast_iterations", self.adaptive_fast_input
+            )
             grid.addWidget(self.adaptive_fast_label, adaptive_row + 1, 0)
             grid.addWidget(self.adaptive_fast_input, adaptive_row + 1, 1)
-            self.adaptive_slow_label = QLabel("Slow iterations")
+            self.adaptive_slow_label = self._setting_label(
+                "adaptive_pacing_slow_iterations", self.adaptive_slow_input
+            )
             grid.addWidget(self.adaptive_slow_label, adaptive_row + 2, 0)
             grid.addWidget(self.adaptive_slow_input, adaptive_row + 2, 1)
-            self.adaptive_percent_label = QLabel("Slow multiplier %")
+            self.adaptive_percent_label = self._setting_label(
+                "adaptive_pacing_slowdown_percent", self.adaptive_percent_input
+            )
             grid.addWidget(self.adaptive_percent_label, adaptive_row + 3, 0)
             grid.addWidget(self.adaptive_percent_input, adaptive_row + 3, 1)
             preset_row = QVBoxLayout()
@@ -478,14 +516,16 @@ if PYSIDE_AVAILABLE:
             self.foreground_timeout_input = self._spin(1, 60000)
             self.foreground_poll_input = self._spin(20, 10000)
             self.foreground_stable_input = self._spin(20, 60000)
-            recovery_form.addRow("Anchor row", self.recovery_anchor_row_input)
-            recovery_form.addRow("Anchor row delay ms", self.recovery_anchor_delay_input)
-            recovery_form.addRow("Target row delay ms", self.recovery_target_delay_input)
-            recovery_form.addRow("Maximum attempts", self.recovery_attempts_input)
+            recovery_form.addRow(self._group_heading("recovery"))
+            recovery_form.addRow(self._setting_label("timeout_recovery_anchor_row_index", self.recovery_anchor_row_input), self.recovery_anchor_row_input)
+            recovery_form.addRow(self._setting_label("timeout_recovery_anchor_row_delay_ms", self.recovery_anchor_delay_input), self.recovery_anchor_delay_input)
+            recovery_form.addRow(self._setting_label("timeout_recovery_target_row_delay_ms", self.recovery_target_delay_input), self.recovery_target_delay_input)
+            recovery_form.addRow(self._setting_label("timeout_recovery_max_attempts", self.recovery_attempts_input), self.recovery_attempts_input)
             recovery_form.addRow(self.reload_rejected_candidate_checkbox)
-            recovery_form.addRow("Foreground timeout ms", self.foreground_timeout_input)
-            recovery_form.addRow("Foreground poll ms", self.foreground_poll_input)
-            recovery_form.addRow("Foreground stable ms", self.foreground_stable_input)
+            recovery_form.addRow(self._group_heading("foreground"))
+            recovery_form.addRow(self._setting_label("foreground_acquire_timeout_ms", self.foreground_timeout_input), self.foreground_timeout_input)
+            recovery_form.addRow(self._setting_label("foreground_poll_ms", self.foreground_poll_input), self.foreground_poll_input)
+            recovery_form.addRow(self._setting_label("foreground_stable_ms", self.foreground_stable_input), self.foreground_stable_input)
             self.timeout_recovery_section = CollapsibleSection(
                 "Advanced: Timeout Recovery", recovery_content
             )
@@ -502,7 +542,11 @@ if PYSIDE_AVAILABLE:
             self.submit_fast_precompute_checkbox = QCheckBox("Precompute static prechecks")
             self.submit_fast_skip_ready_checkbox = QCheckBox("Skip confirm-button readiness check")
             self.submit_fast_under_50_ack_checkbox = QCheckBox("Allow readiness skip below 50 ms")
-            submit_form.addRow("Submit-fast wait ms", self.submit_fast_wait_input)
+            submit_form.addRow(self._group_heading("submit_fast"))
+            submit_form.addRow(
+                self._setting_label("submit_fast_after_max_price_click_ms", self.submit_fast_wait_input),
+                self.submit_fast_wait_input,
+            )
             for checkbox in (
                 self.submit_fast_path_checkbox,
                 self.submit_fast_force_fast_checkbox,
@@ -512,6 +556,10 @@ if PYSIDE_AVAILABLE:
                 self.submit_fast_under_50_ack_checkbox,
             ):
                 submit_form.addRow(checkbox)
+            self.submit_fast_warning = QLabel()
+            self.submit_fast_warning.setObjectName("advancedWarning")
+            self.submit_fast_warning.setWordWrap(True)
+            submit_form.addRow(self.submit_fast_warning)
             self.submit_fast_section = CollapsibleSection("Advanced: Submit-Fast", submit_content)
             root.addWidget(self.submit_fast_section)
             self._live_edit_widgets = [
@@ -562,6 +610,12 @@ if PYSIDE_AVAILABLE:
                 self.submit_fast_skip_ready_checkbox,
                 self.submit_fast_under_50_ack_checkbox,
             ]
+            self._configure_units()
+            self._apply_advanced_metadata()
+            self.reset_ratio_min_input.valueChanged.connect(self._refresh_validation_state)
+            self.reset_ratio_max_input.valueChanged.connect(self._refresh_validation_state)
+            self.reset_start_time.timeChanged.connect(self._refresh_validation_state)
+            self.reset_end_time.timeChanged.connect(self._refresh_validation_state)
 
         def retranslate_ui(self, translator: Any) -> None:
             vietnamese = translator("tab.run") == "Chạy"
@@ -699,6 +753,12 @@ if PYSIDE_AVAILABLE:
                 submit_labels,
             ):
                 checkbox.setText(text)
+            self._apply_advanced_metadata()
+            self.submit_fast_warning.setText(
+                "Giảm latency nhưng có thể làm giảm khả năng chịu UI lag. Chỉ thay đổi khi bạn hiểu rõ workflow."
+                if vietnamese
+                else "Lower latency can reduce tolerance to UI lag. Change these values only when you understand the workflow."
+            )
             self._update_window_warning()
 
         def apply_safe_preset(self) -> None:
@@ -725,9 +785,96 @@ if PYSIDE_AVAILABLE:
             self.apply_fast_preset()
 
         def _spin(self, minimum: int, maximum: int) -> QSpinBox:
-            widget = QSpinBox()
+            widget = SafeSpinBox()
             widget.setRange(minimum, maximum)
             return widget
+
+        def _setting_label(self, key: str, widget: QWidget) -> QLabel:
+            label = QLabel()
+            label.setObjectName("settingInfoLabel")
+            label.setWordWrap(True)
+            label.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+            self.advanced_setting_labels[key] = label
+            self.advanced_setting_widgets[key] = widget
+            return label
+
+        def _group_heading(self, category: str) -> QLabel:
+            label = QLabel()
+            label.setObjectName("advancedGroupTitle")
+            self.advanced_group_labels[category] = label
+            return label
+
+        def _apply_advanced_metadata(self) -> None:
+            for key, label in self.advanced_setting_labels.items():
+                metadata = setting_metadata(key)
+                text = f"{metadata.label(self._language)}  ⓘ"
+                tooltip = metadata.tooltip(self._language)
+                label.setText(text)
+                label.setToolTip(tooltip)
+                label.setAccessibleName(metadata.label(self._language))
+                label.setAccessibleDescription(tooltip)
+                widget = self.advanced_setting_widgets[key]
+                widget.setToolTip(tooltip)
+                widget.setAccessibleName(metadata.label(self._language))
+                widget.setAccessibleDescription(tooltip)
+            for category, label in self.advanced_group_labels.items():
+                label.setText(group_label(category, self._language))
+
+            checkbox_metadata = (
+                (self.adaptive_pacing_checkbox, "adaptive_pacing_enabled"),
+                (self.reload_rejected_candidate_checkbox, "row_reload_on_reset_candidate_rejected"),
+                (self.submit_fast_path_checkbox, "submit_fast_path"),
+                (self.submit_fast_force_fast_checkbox, "submit_fast_force_fast_timing"),
+                (self.submit_fast_defer_flush_checkbox, "submit_fast_defer_noncritical_flush"),
+                (self.submit_fast_precompute_checkbox, "submit_fast_precompute_static_prechecks"),
+                (self.submit_fast_skip_ready_checkbox, "submit_fast_skip_confirm_button_ready"),
+                (self.submit_fast_under_50_ack_checkbox, "allow_submit_fast_readiness_skip_under_50ms"),
+            )
+            for checkbox, key in checkbox_metadata:
+                metadata = setting_metadata(key)
+                tooltip = metadata.tooltip(self._language)
+                checkbox.setText(f"{metadata.label(self._language)}  ⓘ")
+                checkbox.setToolTip(tooltip)
+                checkbox.setAccessibleDescription(tooltip)
+
+        def _configure_units(self) -> None:
+            for key, widget in self.advanced_setting_widgets.items():
+                unit = setting_metadata(key).unit
+                if unit and hasattr(widget, "setSuffix"):
+                    widget.setSuffix(f" {unit}")
+
+        def _refresh_validation_state(self, *_args: Any) -> None:
+            reset_invalid = self.reset_start_time.time() == self.reset_end_time.time()
+            ratio_invalid = self.reset_ratio_min_input.value() > self.reset_ratio_max_input.value()
+            self._set_field_error(
+                (self.reset_start_time, self.reset_end_time),
+                reset_invalid,
+            )
+            self._set_field_error(
+                (self.reset_ratio_min_input, self.reset_ratio_max_input),
+                ratio_invalid,
+            )
+
+        def _set_field_error(self, widgets: tuple[QWidget, ...], invalid: bool) -> None:
+            for widget in widgets:
+                widget.setProperty("validationState", "error" if invalid else "valid")
+                widget.style().unpolish(widget)
+                widget.style().polish(widget)
+
+        def _validate_visible_inputs(self, config: LiveBuyUiConfig) -> None:
+            self._refresh_validation_state()
+            if config.reset_window_start == config.reset_window_end:
+                raise ValueError(
+                    "Giờ bắt đầu và kết thúc khung reset phải khác nhau."
+                    if self._language == "vi"
+                    else "Reset window start and end must be different."
+                )
+            if config.reset_ratio_min > config.reset_ratio_max:
+                raise ValueError(
+                    "Tỷ lệ reset tối thiểu không được lớn hơn tỷ lệ tối đa."
+                    if self._language == "vi"
+                    else "Minimum reset ratio cannot exceed maximum reset ratio."
+                )
 
         def _set_relative_window(self, minutes: int, floor_minute: bool) -> None:
             now = datetime.now().astimezone()

@@ -129,21 +129,19 @@ if PYSIDE_AVAILABLE:
             )
             root.addWidget(self.submit_token_policy_label)
             self.execute_ack_checkbox = QCheckBox()
-            self.execute_ack_label = QLabel("I understand this can submit one BUY order.")
+            self.execute_ack_label = QLabel(
+                "I understand Execute Mode can submit one real BUY order and that submit-fast "
+                "settings can reduce tolerance to game UI lag."
+            )
             self.execute_ack_label.setWordWrap(True)
             execute_ack_row = QHBoxLayout()
             execute_ack_row.addWidget(self.execute_ack_checkbox)
             execute_ack_row.addWidget(self.execute_ack_label, 1)
             root.addLayout(execute_ack_row)
-            self.submit_fast_skip_ack_checkbox = QCheckBox()
-            self.submit_fast_skip_ack_label = QLabel(
-                "I acknowledge the submit-fast confirm-readiness skip risk."
-            )
-            self.submit_fast_skip_ack_label.setWordWrap(True)
-            submit_ack_row = QHBoxLayout()
-            submit_ack_row.addWidget(self.submit_fast_skip_ack_checkbox)
-            submit_ack_row.addWidget(self.submit_fast_skip_ack_label, 1)
-            root.addLayout(submit_ack_row)
+            # Compatibility aliases: one explicit UX acknowledgement still feeds
+            # both existing preflight requirements and both static CLI tokens.
+            self.submit_fast_skip_ack_checkbox = self.execute_ack_checkbox
+            self.submit_fast_skip_ack_label = self.execute_ack_label
             buttons = QGridLayout()
             self.monitor_button = QPushButton("Run Monitor-Test")
             self.execute_button = QPushButton("Execute BUY")
@@ -165,8 +163,10 @@ if PYSIDE_AVAILABLE:
             self.safety_note.setWordWrap(True)
             root.addWidget(self.safety_note)
             self.execute_ack_checkbox.toggled.connect(self._refresh_execute_enabled)
-            self.submit_fast_skip_ack_checkbox.toggled.connect(self._refresh_execute_enabled)
             self.set_live_running(False)
+
+        def execute_safety_acknowledged(self) -> bool:
+            return self.execute_ack_checkbox.isChecked()
 
         def _refresh_execute_enabled(self) -> None:
             self.execute_button.setEnabled(
@@ -195,22 +195,15 @@ if PYSIDE_AVAILABLE:
                 "Do not change tokens during normal use."
             )
             self.execute_ack_label.setText(
-                "Tôi hiểu thao tác này có thể đặt một lệnh mua thật."
+                "Tôi hiểu đây là Execute Mode, workflow có thể đặt một lệnh BUY thật và thiết lập submit nhanh có thể giảm khả năng chịu độ trễ UI game."
                 if vietnamese
-                else "I understand this can submit one BUY order."
+                else "I understand this is Execute Mode, the workflow can submit one real BUY order, and submit-fast settings can reduce tolerance to game UI lag."
             )
-            self.submit_fast_skip_ack_label.setText(
-                "Tôi chấp nhận rủi ro bỏ qua kiểm tra sẵn sàng nút xác nhận."
-                if vietnamese
-                else "I acknowledge the submit-fast confirm-readiness skip risk."
-            )
-
         def set_live_running(self, running: bool) -> None:
             self.monitor_button.setEnabled(not running and self._admin_enabled)
             self.stop_live_button.setEnabled(running)
             self.emergency_stop_live_button.setEnabled(True)
             self.execute_ack_checkbox.setEnabled(not running)
-            self.submit_fast_skip_ack_checkbox.setEnabled(not running)
             self._refresh_execute_enabled()
 
         def clear_ephemeral_secrets(self) -> None:

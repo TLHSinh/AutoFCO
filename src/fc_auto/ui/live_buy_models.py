@@ -76,7 +76,7 @@ class LiveBuyUiConfig:
     enable_real_actions_execute: bool = True
     log_directory: str = "exports/logs"
     diagnostics_directory: str = "exports/diagnostics"
-    theme: str = "system"
+    theme: str = "soft_light"
     responsive_density: str = "auto"
     compact_mode_preference: bool = True
     live_run_ui_visibility_mode: str = "ask_each_time"

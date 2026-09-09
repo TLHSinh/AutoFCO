@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import ctypes
+import ctypes.wintypes
 import os
 from pathlib import Path
 import unittest
@@ -72,6 +74,25 @@ class EmergencyHotkeyManagerTests(unittest.TestCase):
 
         self.assertEqual(triggered, ["Ctrl+Alt+S"])
 
+    def test_windows_native_filter_handles_wm_hotkey_with_qt6_boolean_result(self) -> None:
+        registrar = hotkey_module.WindowsGlobalHotkeyRegistrar()
+        calls: list[str] = []
+        registrar._registered = True
+        registrar._callback = lambda: calls.append("triggered")
+        message = ctypes.wintypes.MSG()
+        message.message = hotkey_module.WM_HOTKEY
+        message.wParam = registrar.hotkey_id
+
+        handled = registrar.nativeEventFilter(
+            b"windows_generic_MSG",
+            ctypes.addressof(message),
+        )
+
+        self.assertIs(handled, True)
+        self.assertEqual(calls, ["triggered"])
+        registrar._registered = False
+        registrar._callback = None
+
     def test_source_does_not_use_low_level_keyboard_hooks(self) -> None:
         text = Path("src/fc_auto/ui/emergency_hotkey.py").read_text(encoding="utf-8").lower()
         self.assertNotIn("setwindowshookex", text)
@@ -96,4 +117,3 @@ class FakeRegistrar:
 
 if __name__ == "__main__":
     unittest.main()
-

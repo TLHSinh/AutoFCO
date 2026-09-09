@@ -356,10 +356,10 @@ Live operations use `QProcess` with argument lists and never `shell=True`. The U
 - The final responsive audit covers all five tabs at `300`, `320`, `360`, `480`, `620`, `760`, and `1000px`. Tables and raw technical content scroll internally without forcing MainWindow width.
 - The obsolete hidden Diagnostics Monitor-Test button was removed. Run remains the single user-facing Monitor-Test entry point; its command and safety behavior are unchanged.
 
-## 25. T-111D Multi-Theme Color System
+## 25. Theme and input usability
 
 - UI colors are generated from shared PySide6 theme tokens rather than separate per-widget palettes. Tokens cover app background, surface, alternate/hover surface, borders, primary/secondary/muted text, accent, focus, input, disabled, selection, tooltip, and scrollbar colors.
-- Available theme ids are `system`, `soft_light`, `graphite_dark`, `midnight_blue`, `warm_gray`, and `forest_teal`. Legacy settings values migrate safely: `light -> soft_light`, `dark -> graphite_dark`, and invalid values fall back to `system`.
+- The Settings picker exposes two modes only: `soft_light` and `graphite_dark`. Legacy `system`, `light`, `dark`, and retired custom palette values map safely to the nearest supported mode; invalid values fall back to `soft_light`.
 - Settings keeps the existing Appearance selector and adds a compact Theme Preview showing background, card, accent, success, warning, and danger swatches. Theme switching applies immediately and preserves the current tab, section state, form values, managed process state, and emergency hotkey.
 - Semantic safety colors remain stable across palettes: success/validated uses green, warning uses amber, danger/error/Execute BUY/Emergency Stop uses red, running uses an explicit running color, and every status remains text-labelled rather than color-only.
 - Logs, cards, tabs, inputs, checkboxes, tables, menus, tooltips, dialogs, scrollbars, badges, empty states, and focus states are covered by the shared QSS generator. Ordinary stdout remains normal text; info, success, warning, and error lines use the active theme's semantic tokens.
@@ -367,11 +367,13 @@ Live operations use `QProcess` with argument lists and never `shell=True`. The U
 
 ## 26. T-112A Smart Execute Pipeline
 
-- Execute Safety is placed directly after Quick Start so the required execute acknowledgement and submit-fast acknowledgement stay beside the Monitor-Test / Execute BUY action area.
+- Execute Safety is placed directly after Quick Start. One explicit UI acknowledgement covers real BUY submission and the configured submit-fast risk, while the command still receives both static token literals and the backend still requires prompt-matched arming.
 - Clicking Execute BUY starts Smart Execute: existing Normalize Window command, existing Inspect Geometry command, shared execute preflight, destructive confirmation, existing live visibility preparation, then the unchanged guarded execute CLI command.
 - Row, reset start/end, success quantity, live visibility, and acknowledgement choices remain manual user inputs. Smart Execute does not edit or infer them.
 - Smart Inspect updates the same profile/session state as manual Inspect, including validated/tolerance match data, so execute preflight no longer sees geometry as uninspected after a successful Smart Inspect.
-- Workflow Steps show Smart Execute progress while the sequence runs. Missing acknowledgements still expand Execute Safety, mark the missing checkbox, and block before Normalize starts.
+- Workflow Steps show Smart Execute progress while the sequence runs. A missing acknowledgement still expands Execute Safety, marks the single checkbox, and blocks before Normalize starts.
+
+Advanced field labels and help text come from shared metadata containing the unchanged CLI flag, bilingual label, unit, category, and operational effect. Numeric editors use a common wheel-safe component: wheel input changes a value only after explicit focus, while normal page scrolling over an unfocused editor propagates to the containing scroll area. Reset ratio ordering and equal reset start/end values receive an error border and block command preparation rather than being silently changed.
 - The UI layer still uses QProcess argument lists only. It does not perform game clicks, OCR, capture, keyboard input, paste, or workflow logic directly.
 
 ## 27. T-112B Runtime Indicator

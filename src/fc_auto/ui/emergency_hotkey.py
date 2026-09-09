@@ -4,12 +4,20 @@ import ctypes
 import ctypes.wintypes
 from dataclasses import dataclass
 import sys
+from time import monotonic
 from typing import Any, Protocol
 
 try:  # pragma: no cover - exercised in PySide6 environments.
-    from PySide6.QtCore import QAbstractNativeEventFilter, QCoreApplication, QObject, Signal
+    from PySide6.QtCore import QAbstractNativeEventFilter, QCoreApplication, QObject, Qt, Signal
     from PySide6.QtGui import QKeySequence, QShortcut
-    from PySide6.QtWidgets import QWidget
+    from PySide6.QtWidgets import (
+        QAbstractSpinBox,
+        QApplication,
+        QLineEdit,
+        QPlainTextEdit,
+        QTextEdit,
+        QWidget,
+    )
 
     PYSIDE_AVAILABLE = True
     _PYSIDE_IMPORT_ERROR: ModuleNotFoundError | None = None
@@ -17,9 +25,15 @@ except ModuleNotFoundError as exc:  # pragma: no cover
     QAbstractNativeEventFilter = object  # type: ignore[assignment]
     QCoreApplication = object  # type: ignore[assignment]
     QObject = object  # type: ignore[assignment]
+    Qt = object  # type: ignore[assignment]
     QKeySequence = object  # type: ignore[assignment]
     QShortcut = object  # type: ignore[assignment]
     QWidget = object  # type: ignore[assignment]
+    QAbstractSpinBox = object  # type: ignore[assignment]
+    QApplication = object  # type: ignore[assignment]
+    QLineEdit = object  # type: ignore[assignment]
+    QPlainTextEdit = object  # type: ignore[assignment]
+    QTextEdit = object  # type: ignore[assignment]
     Signal = None  # type: ignore[assignment]
     PYSIDE_AVAILABLE = False
     _PYSIDE_IMPORT_ERROR = exc
@@ -107,24 +121,25 @@ if PYSIDE_AVAILABLE:
             self._registered = False
             self._callback = None
 
-        def nativeEventFilter(self, event_type: bytes | bytearray, message: Any) -> tuple[bool, int]:
+        def nativeEventFilter(self, event_type: bytes | bytearray, message: Any) -> bool:
             if sys.platform != "win32" or not self._registered:
-                return False, 0
+                return False
             if b"windows" not in bytes(event_type).lower():
-                return False, 0
+                return False
             try:
-                msg = ctypes.wintypes.MSG.from_address(int(message))
-            except (TypeError, ValueError):
-                return False, 0
+                msg = ctypes.cast(int(message), ctypes.POINTER(ctypes.wintypes.MSG)).contents
+            except (TypeError, ValueError, OSError):
+                return False
             if msg.message == WM_HOTKEY and msg.wParam == self.hotkey_id and self._callback is not None:
                 self._callback()
-                return True, 0
-            return False, 0
+                return True
+            return False
 
     class EmergencyHotkeyManager(QObject):  # type: ignore[misc]
         registered = Signal(str)
         registration_failed = Signal(str, str)
         triggered = Signal(str)
+        suppressed = Signal(str, str)
 
         def __init__(
             self,
@@ -140,7 +155,10 @@ if PYSIDE_AVAILABLE:
             self.enable_global = enable_global
             self.registrar = registrar or WindowsGlobalHotkeyRegistrar()
             self.shortcut = QShortcut(QKeySequence(hotkey), parent)
+            self.shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
+            self.shortcut.setAutoRepeat(False)
             self.shortcut.activated.connect(self._emit_triggered)
+            self._last_trigger_at = 0.0
 
         def configure(self, *, hotkey: str, enable_global: bool) -> None:
             parsed = parse_hotkey(hotkey)
@@ -176,7 +194,26 @@ if PYSIDE_AVAILABLE:
             self._emit_triggered()
 
         def _emit_triggered(self) -> None:
+            if self._text_entry_has_focus():
+                self.suppressed.emit(self.hotkey, "TEXT_INPUT_FOCUSED")
+                return
+            now = monotonic()
+            if now - self._last_trigger_at < 0.25:
+                self.suppressed.emit(self.hotkey, "DUPLICATE_OR_AUTO_REPEAT")
+                return
+            self._last_trigger_at = now
             self.triggered.emit(self.hotkey)
+
+        def _text_entry_has_focus(self) -> bool:
+            app = QApplication.instance()
+            if app is None or QApplication.applicationState() != Qt.ApplicationState.ApplicationActive:
+                return False
+            focused = QApplication.focusWidget()
+            if focused is None:
+                return False
+            if isinstance(focused, QLineEdit) and isinstance(focused.parentWidget(), QAbstractSpinBox):
+                return False
+            return isinstance(focused, (QLineEdit, QTextEdit, QPlainTextEdit))
 
 else:
 

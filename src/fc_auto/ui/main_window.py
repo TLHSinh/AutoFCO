@@ -752,9 +752,6 @@ if PYSIDE_AVAILABLE:
             self.live_control_panel.execute_ack_checkbox.toggled.connect(
                 lambda _checked: self._mark_execute_ack_attention("")
             )
-            self.live_control_panel.submit_fast_skip_ack_checkbox.toggled.connect(
-                lambda _checked: self._mark_execute_ack_attention("")
-            )
             self.process_runner.stdout_received.connect(self._on_process_stdout)
             self.process_runner.stderr_received.connect(self._on_process_stderr)
             self.process_runner.event_received.connect(self._on_live_event)
@@ -774,6 +771,7 @@ if PYSIDE_AVAILABLE:
                 self._on_emergency_hotkey_registration_failed
             )
             self.emergency_hotkey_manager.triggered.connect(self._on_emergency_hotkey_triggered)
+            self.emergency_hotkey_manager.suppressed.connect(self._on_emergency_hotkey_suppressed)
 
         def closeEvent(self, event: Any) -> None:
             self._runtime_timer.stop()
@@ -1033,7 +1031,7 @@ if PYSIDE_AVAILABLE:
         def _collect_live_config(self) -> LiveBuyUiConfig:
             config = self.live_config_panel.collect_live_config(self.live_config)
             config.language = str(self.language_combo.currentData() or "vi")
-            config.theme = normalize_theme_id(str(self.theme_combo.currentData() or "system"))
+            config.theme = normalize_theme_id(str(self.theme_combo.currentData() or "soft_light"))
             config.profile_registry = self.registry_path_input.text().strip()
             config.log_directory = self.log_directory_input.text().strip()
             config.diagnostics_directory = self.diagnostics_directory_input.text().strip()
@@ -1782,7 +1780,7 @@ if PYSIDE_AVAILABLE:
             self.apply_language(str(self.language_combo.currentData() or "vi"))
 
         def _on_theme_changed(self, _index: int) -> None:
-            self.live_config.theme = normalize_theme_id(str(self.theme_combo.currentData() or "system"))
+            self.live_config.theme = normalize_theme_id(str(self.theme_combo.currentData() or "soft_light"))
             self._apply_theme(self.live_config.theme)
             self._update_theme_preview()
             if hasattr(self, "settings_appearance_card"):
@@ -1813,7 +1811,7 @@ if PYSIDE_AVAILABLE:
         def _update_theme_preview(self) -> None:
             if not hasattr(self, "theme_preview_card"):
                 return
-            selected = normalize_theme_id(str(self.theme_combo.currentData() or "system"))
+            selected = normalize_theme_id(str(self.theme_combo.currentData() or "soft_light"))
             self.theme_preview_card.setStyleSheet(build_theme_preview_stylesheet(selected))
             self.theme_preview_title.setText(translate("theme.preview", self.live_config.language))
             self.theme_preview_caption.setText(
@@ -2689,6 +2687,13 @@ if PYSIDE_AVAILABLE:
             self._append_ui_event("EMERGENCY_HOTKEY_TRIGGERED", hotkey=hotkey)
             self._request_emergency_stop(source="hotkey")
 
+        def _on_emergency_hotkey_suppressed(self, hotkey: str, reason: str) -> None:
+            self._append_ui_event(
+                "EMERGENCY_HOTKEY_SUPPRESSED",
+                hotkey=hotkey,
+                reason=reason,
+            )
+
         def _on_emergency_hotkey_registered(self, hotkey: str) -> None:
             self._append_ui_event("EMERGENCY_HOTKEY_REGISTERED", hotkey=hotkey)
             self._show_hotkey_registration_warning = False
@@ -2958,7 +2963,8 @@ if PYSIDE_AVAILABLE:
 
         def _render_hotkey_state(self) -> None:
             label = translate("hotkey.label", self.live_config.language)
-            self.hotkey_value_label.setText(f"{label}: {self.live_config.emergency_stop_hotkey}")
+            display_hotkey = self.live_config.emergency_stop_hotkey.replace("+", " + ")
+            self.hotkey_value_label.setText(f"{label}: {display_hotkey}")
             if hasattr(self, "run_view"):
                 self.run_view.update_environment()
 
@@ -3033,16 +3039,15 @@ if PYSIDE_AVAILABLE:
         def _mark_execute_ack_attention(self, reason_code: str) -> None:
             if not hasattr(self, "execute_safety_section"):
                 return
-            needs_execute_ack = reason_code == "EXECUTE_ACK_NOT_CHECKED"
-            needs_submit_fast_ack = reason_code == "SUBMIT_FAST_ACK_NOT_CHECKED"
-            for checkbox, attention in (
-                (self.live_control_panel.execute_ack_checkbox, needs_execute_ack),
-                (self.live_control_panel.submit_fast_skip_ack_checkbox, needs_submit_fast_ack),
-            ):
-                checkbox.setProperty("attention", bool(attention))
-                checkbox.style().unpolish(checkbox)
-                checkbox.style().polish(checkbox)
-            if needs_execute_ack or needs_submit_fast_ack:
+            needs_ack = reason_code in {
+                "EXECUTE_ACK_NOT_CHECKED",
+                "SUBMIT_FAST_ACK_NOT_CHECKED",
+            }
+            checkbox = self.live_control_panel.execute_ack_checkbox
+            checkbox.setProperty("attention", needs_ack)
+            checkbox.style().unpolish(checkbox)
+            checkbox.style().polish(checkbox)
+            if needs_ack:
                 self.execute_safety_section.set_expanded(True)
                 self.run_tab.ensureWidgetVisible(self.execute_safety_section)
             if hasattr(self, "run_view"):

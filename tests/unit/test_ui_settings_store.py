@@ -15,7 +15,7 @@ class UiSettingsStoreTests(unittest.TestCase):
             config = SettingsStore(Path(tmp) / "missing.json").load()
         self.assertEqual(config.fixed_profile, "auto")
         self.assertEqual(config.live_run_ui_visibility_mode, "ask_each_time")
-        self.assertEqual(config.theme, "system")
+        self.assertEqual(config.theme, "soft_light")
         self.assertEqual(config.emergency_stop_hotkey, "Alt+S")
         self.assertTrue(config.enable_global_emergency_hotkey)
         self.assertFalse(config.allow_submit_buy)
@@ -28,7 +28,7 @@ class UiSettingsStoreTests(unittest.TestCase):
             config = LiveBuyUiConfig(
                 favorite_row_index=7,
                 language="en",
-                theme="warm_gray",
+                theme="graphite_dark",
                 live_run_ui_visibility_mode="keep_visible",
                 remember_live_run_ui_visibility_choice=True,
                 countdown_seconds=5,
@@ -43,7 +43,7 @@ class UiSettingsStoreTests(unittest.TestCase):
             loaded = store.load()
         self.assertEqual(loaded.favorite_row_index, 7)
         self.assertEqual(loaded.language, "en")
-        self.assertEqual(loaded.theme, "warm_gray")
+        self.assertEqual(loaded.theme, "graphite_dark")
         self.assertEqual(loaded.live_run_ui_visibility_mode, "keep_visible")
         self.assertTrue(loaded.remember_live_run_ui_visibility_choice)
         self.assertEqual(loaded.emergency_stop_hotkey, "Ctrl+Alt+S")
@@ -85,7 +85,7 @@ class UiSettingsStoreTests(unittest.TestCase):
             path.write_text('{"theme":"unexpected"}', encoding="utf-8")
             loaded = SettingsStore(path).load()
 
-        self.assertEqual(loaded.theme, "system")
+        self.assertEqual(loaded.theme, "soft_light")
 
 
 if __name__ == "__main__":

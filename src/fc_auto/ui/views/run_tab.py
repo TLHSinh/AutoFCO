@@ -305,10 +305,7 @@ if PYSIDE_AVAILABLE:
             layout.addWidget(control.submit_token_policy_label)
 
             self.ack_state_labels: dict[QCheckBox, QLabel] = {}
-            for checkbox, label in (
-                (control.execute_ack_checkbox, control.execute_ack_label),
-                (control.submit_fast_skip_ack_checkbox, control.submit_fast_skip_ack_label),
-            ):
+            for checkbox, label in ((control.execute_ack_checkbox, control.execute_ack_label),):
                 row_widget = QWidget()
                 row_widget.setObjectName("acknowledgementRow")
                 row = QHBoxLayout(row_widget)
@@ -328,16 +325,14 @@ if PYSIDE_AVAILABLE:
                 self.ack_state_labels[checkbox] = state
                 row.addWidget(state, 0, Qt.AlignmentFlag.AlignTop)
                 layout.addWidget(row_widget)
-                if checkbox is control.execute_ack_checkbox:
-                    self.execute_ack_row = row_widget
-                else:
-                    self.submit_fast_ack_row = row_widget
+                self.execute_ack_row = row_widget
+                self.submit_fast_ack_row = row_widget
             self.execute_inline_warning = QLabel()
             self.execute_inline_warning.setObjectName("executeInlineWarning")
             self.execute_inline_warning.setWordWrap(True)
             self.execute_inline_warning.hide()
             layout.addWidget(self.execute_inline_warning)
-            card = self._add_card("execute_safety", "Execute Safety", content, "2 checks")
+            card = self._add_card("execute_safety", "Execute Safety", content, "1 check")
             self.owner.execute_safety_section = card
             self.owner.execute_ack_container = content
 
@@ -528,7 +523,6 @@ if PYSIDE_AVAILABLE:
                 panel.submit_fast_path_checkbox.toggled,
                 panel.submit_fast_skip_ready_checkbox.toggled,
                 control.execute_ack_checkbox.toggled,
-                control.submit_fast_skip_ack_checkbox.toggled,
                 self.owner.live_visibility_combo.currentIndexChanged,
             ):
                 signal.connect(lambda *_args: self.refresh_summaries())
@@ -546,7 +540,6 @@ if PYSIDE_AVAILABLE:
                 owner.live_control_panel.monitor_button,
                 owner.live_control_panel.execute_button,
                 owner.live_control_panel.execute_ack_checkbox,
-                owner.live_control_panel.submit_fast_skip_ack_checkbox,
                 owner.live_control_panel.stop_live_button,
                 owner.live_control_panel.emergency_stop_live_button,
             )
@@ -614,10 +607,7 @@ if PYSIDE_AVAILABLE:
 
         def update_execute_safety_summary(self) -> None:
             control = self.owner.live_control_panel
-            panel = self.owner.live_config_panel
             missing = int(not control.execute_ack_checkbox.isChecked())
-            if panel.submit_fast_skip_ready_checkbox.isChecked():
-                missing += int(not control.submit_fast_skip_ack_checkbox.isChecked())
             vi = self.owner.live_config.language == "vi"
             if missing:
                 text = f"Thiếu {missing} xác nhận" if vi else f"{missing} acknowledgement(s) missing"
@@ -787,16 +777,12 @@ if PYSIDE_AVAILABLE:
             control = self.owner.live_control_panel
             mapping = {
                 "EXECUTE_ACK_NOT_CHECKED": (control.execute_ack_checkbox, self.execute_ack_row),
-                "SUBMIT_FAST_ACK_NOT_CHECKED": (control.submit_fast_skip_ack_checkbox, self.submit_fast_ack_row),
+                "SUBMIT_FAST_ACK_NOT_CHECKED": (control.execute_ack_checkbox, self.execute_ack_row),
             }
             selected = mapping.get(reason_code)
-            for checkbox, row in (
-                (control.execute_ack_checkbox, self.execute_ack_row),
-                (control.submit_fast_skip_ack_checkbox, self.submit_fast_ack_row),
-            ):
-                row.setProperty("attention", selected is not None and checkbox is selected[0])
-                row.style().unpolish(row)
-                row.style().polish(row)
+            self.execute_ack_row.setProperty("attention", selected is not None)
+            self.execute_ack_row.style().unpolish(self.execute_ack_row)
+            self.execute_ack_row.style().polish(self.execute_ack_row)
             if selected is None:
                 self.execute_inline_warning.hide()
                 return

@@ -633,13 +633,13 @@ A validated profile selected through the registered size tolerance is a prefligh
 
 ### 13.4 T-110F compact UI polish and emergency hotkey
 
-The live BUY UI applies design-system guidance conceptually through PySide6 widgets and QSS only. The Run tab is a compact operations dashboard with System, Soft Light, Graphite Dark, Midnight Blue, Warm Gray, and Forest Teal themes, clear primary and destructive actions, one-column scroll-safe layouts at narrow widths, and advanced command/log details collapsed by default. No React, Tailwind, HTML, web runtime, or direct workflow implementation is introduced.
+The live BUY UI applies design-system guidance conceptually through PySide6 widgets and QSS only. The Run tab is a compact operations dashboard with anti-glare Soft Light and Graphite Dark modes, clear primary and destructive actions, one-column scroll-safe layouts at narrow widths, and advanced command/log details collapsed by default. No React, Tailwind, HTML, web runtime, or direct workflow implementation is introduced.
 
 `T-110G` further reduces visual density for laptop use. Live Status, Live BUY Steps, and Safety Details are collapsible, while the compact safety header remains visible. Basic fields use shorter labels at narrow width, setup/run/stop controls use shorter button text, and command/log panels are kept collapsed or height-limited so the window can shrink to side-panel sizes.
 
 Live-run UI visibility is user controlled: ask each time, minimize before run, or keep visible. The ask dialog can remember the chosen mode and persist it as the new default. Keeping the UI visible requires an explicit warning acknowledgement because it can cover game OCR/click regions. This presentation choice does not change CLI foreground handoff, profile validation, fixed-coordinate checks, OCR source policy, reset-ratio validation, click guards, or submit gates.
 
-Emergency Stop is exposed as a button and configurable hotkey, default `Alt+S`. The app uses a Qt shortcut while focused and Windows `RegisterHotKey` when global registration is available; it does not install low-level hooks. Triggering Emergency Stop terminates only the UI-managed `QProcess`, logs the event, and warns that already-clicked or already-submitted game actions cannot be recalled.
+Emergency Stop is exposed as a button and configurable hotkey, default `Alt+S`. The app uses a non-repeating Qt shortcut while focused and Windows `RegisterHotKey` with `MOD_NOREPEAT` when global registration is available; it does not install low-level hooks. Text-entry focus suppresses the local shortcut and duplicate delivery is debounced. Triggering Emergency Stop terminates only the UI-managed `QProcess`, logs the event, and warns that already-clicked or already-submitted game actions cannot be recalled.
 
 ### 13.5 T-110I RUN-tab safety polish
 
@@ -663,7 +663,7 @@ Quick Start presents environment preparation, run actions, and process controls 
 
 All 13 card headers expose short, elided summaries with full text in tooltips. BUY Setup reflows labels above fields below `360px`, keeps compact value rows at larger widths, and arranges its time presets as one, two, or three columns. Environment and Live Status display friendly bilingual values first while preserving profile ids and raw event codes in tooltips and logs. Workflow Steps show textual pending, next, and complete states without duplicating action buttons.
 
-Execute acknowledgement semantics are unchanged. When the existing preflight reports a missing acknowledgement, the UI expands Execute Safety, scrolls it into view, focuses the missing checkbox, and presents an inline message. It never checks a box automatically. Command flags, token policy, prompt-matched arming, process execution, OCR, profile selection, reset handling, and game actions remain untouched.
+Execute Safety now exposes one combined acknowledgement for real BUY submission and the configured submit-fast risk. Internally, the same explicit state satisfies both existing UI preflight checks; both static token literals, destructive confirmation, prompt-matched arming, and every CLI/backend safety gate remain unchanged. When preflight reports the acknowledgement missing, the UI expands Execute Safety, scrolls it into view, focuses the checkbox, and presents an inline message. It never checks the box automatically.
 
 ### 13.8 T-111B operational-tab presentation
 
