@@ -50,6 +50,7 @@ from fc_auto.ui.widgets.collapsible_card import CollapsibleCard
 from fc_auto.ui.widgets.app_header import AppHeader
 from fc_auto.ui.widgets.key_value_panel import KeyValuePanel
 from fc_auto.ui.widgets.responsive_layout import FormItem, ResponsiveForm, ResponsiveGrid
+from fc_auto.ui.widgets.safe_numeric_input import SafeComboBox
 
 
 def extract_last_json_object(text: str) -> dict[str, Any] | None:
@@ -273,7 +274,7 @@ if PYSIDE_AVAILABLE:
             self.setCentralWidget(central_widget)
 
         def _build_live_preparation_controls(self) -> None:
-            self.live_visibility_combo = QComboBox()
+            self.live_visibility_combo = SafeComboBox()
             self.live_visibility_combo.addItem("Ask each time", "ask_each_time")
             self.live_visibility_combo.addItem("Minimize UI before run", "minimize_before_run")
             self.live_visibility_combo.addItem("Keep UI visible", "keep_visible")
@@ -501,12 +502,12 @@ if PYSIDE_AVAILABLE:
             layout.setSpacing(8)
 
             appearance_content = QWidget()
-            self.language_combo = QComboBox()
+            self.language_combo = SafeComboBox()
             self.language_combo.addItem("Tiếng Việt", "vi")
             self.language_combo.addItem("English", "en")
             language_index = self.language_combo.findData(self.live_config.language)
             self.language_combo.setCurrentIndex(max(0, language_index))
-            self.theme_combo = QComboBox()
+            self.theme_combo = SafeComboBox()
             for theme_id in theme_display_ids():
                 self.theme_combo.addItem(theme_id, theme_id)
             self.live_config.theme = normalize_theme_id(self.live_config.theme)
@@ -563,7 +564,7 @@ if PYSIDE_AVAILABLE:
             live_content = QWidget()
             live_layout = QVBoxLayout(live_content)
             live_layout.setContentsMargins(0, 0, 0, 0)
-            self.settings_live_visibility_combo = QComboBox()
+            self.settings_live_visibility_combo = SafeComboBox()
             for index in range(self.live_visibility_combo.count()):
                 self.settings_live_visibility_combo.addItem(
                     self.live_visibility_combo.itemText(index), self.live_visibility_combo.itemData(index)

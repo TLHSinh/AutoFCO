@@ -120,31 +120,31 @@ def _tokens(**values: str) -> ThemeTokens:
 
 THEME_TOKENS: dict[str, ThemeTokens] = {
     "soft_light": _tokens(
-        app_bg="#EEF2F6",
-        surface="#F9FBFC",
-        surface_alt="#F3F6F9",
-        surface_hover="#E9EEF4",
-        border="#D1D8E0",
-        border_strong="#B8C2CC",
-        text_primary="#18212B",
-        text_secondary="#465463",
-        text_muted="#6B7785",
+        app_bg="#E8E8E8",
+        surface="#F1F4F7",
+        surface_alt="#F1F1F1",
+        surface_hover="#DDE4EB",
+        border="#BEC7D1",
+        border_strong="#98A6B5",
+        text_primary="#111820",
+        text_secondary="#344252",
+        text_muted="#526171",
         accent="#2563EB",
         accent_hover="#1D4ED8",
         accent_pressed="#1E40AF",
         focus="#3B82F6",
-        input_bg="#FFFFFF",
-        input_border="#C7D0DA",
-        disabled_bg="#E7ECF2",
-        disabled_text="#7A8694",
-        selection_bg="#DBEAFE",
-        selection_text="#172033",
-        button_bg="#F9FBFC",
-        button_hover="#E9EEF4",
-        button_pressed="#DDE6F0",
+        input_bg="#F7F9FB",
+        input_border="#AEB9C5",
+        disabled_bg="#D8DFE7",
+        disabled_text="#5E6B79",
+        selection_bg="#DEF39E",
+        selection_text="#111820",
+        button_bg="#EDF1F5",
+        button_hover="#E0E6ED",
+        button_pressed="#D2DAE3",
         primary_text="#FFFFFF",
-        scrollbar_bg="#E3E9F0",
-        scrollbar_handle="#AAB6C4",
+        scrollbar_bg="#D8E0E8",
+        scrollbar_handle="#8F9DAC",
         tooltip_bg="#172033",
         tooltip_text="#F9FBFC",
         **_LIGHT_SEMANTICS,
@@ -233,12 +233,14 @@ def build_app_stylesheet(theme: str = "system") -> str:
 
 
 def _build_stylesheet(t: ThemeTokens) -> str:
+    is_soft_light = t == THEME_TOKENS["soft_light"]
     stylesheet = """
     QWidget {
         background: __APP_BG__;
         color: __TEXT_PRIMARY__;
         font-family: "Segoe UI";
         font-size: __BODY_FONT__px;
+        font-weight: __BODY_WEIGHT__;
     }
 
     QMainWindow, QScrollArea, QTabWidget::pane {
@@ -282,6 +284,7 @@ def _build_stylesheet(t: ThemeTokens) -> str:
     QLabel#appSubtitle, QLabel#pageSubtitle {
         color: __TEXT_MUTED__;
         font-size: __CAPTION_FONT__px;
+        font-weight: __SECONDARY_WEIGHT__;
     }
 
     QLabel#headerChip, QLabel#workspaceChip {
@@ -377,6 +380,7 @@ def _build_stylesheet(t: ThemeTokens) -> str:
         color: __TEXT_MUTED__;
         padding-right: 7px;
         font-size: __CAPTION_FONT__px;
+        font-weight: __SECONDARY_WEIGHT__;
     }
 
     QLabel#cardHeaderSummary[summaryTone="success"] { color: __SUCCESS__; font-weight: 700; }
@@ -458,7 +462,8 @@ def _build_stylesheet(t: ThemeTokens) -> str:
     }
 
     QWidget#acknowledgementRow {
-        background: __SURFACE_ALT__;
+        background: transparent;
+        border: 1px solid transparent;
         border-radius: 6px;
         min-height: 38px;
     }
@@ -485,6 +490,7 @@ def _build_stylesheet(t: ThemeTokens) -> str:
 
     QLabel#keyValueValue {
         min-width: 0;
+        font-weight: __VALUE_WEIGHT__;
     }
 
     QLabel#keyValueValue[statusTone="success"] { color: __SUCCESS__; font-weight: 700; }
@@ -565,6 +571,7 @@ def _build_stylesheet(t: ThemeTokens) -> str:
         color: __TEXT_PRIMARY__;
         min-height: 28px;
         padding: 5px 8px;
+        font-weight: __CONTROL_WEIGHT__;
     }
 
     QPushButton:hover {
@@ -677,6 +684,7 @@ def _build_stylesheet(t: ThemeTokens) -> str:
         padding: 4px;
         selection-background-color: __SELECTION_BG__;
         selection-color: __SELECTION_TEXT__;
+        font-weight: __CONTROL_WEIGHT__;
     }
 
     QLineEdit:hover, QSpinBox:hover, QDoubleSpinBox:hover, QTimeEdit:hover, QComboBox:hover {
@@ -720,6 +728,7 @@ def _build_stylesheet(t: ThemeTokens) -> str:
         color: __TEXT_SECONDARY__;
         min-width: 0;
         padding: 6px 8px;
+        font-weight: __CONTROL_WEIGHT__;
     }
 
     QTabBar::tab:selected {
@@ -749,8 +758,9 @@ def _build_stylesheet(t: ThemeTokens) -> str:
     }
 
     QCheckBox {
-        spacing: 5px;
+        spacing: 3px;
         color: __TEXT_PRIMARY__;
+        font-weight: __BODY_WEIGHT__;
     }
 
     QCheckBox::indicator {
@@ -937,6 +947,10 @@ def _build_stylesheet(t: ThemeTokens) -> str:
         "__SCROLLBAR_HANDLE__": t.scrollbar_handle,
         "__TOOLTIP_BG__": t.tooltip_bg,
         "__TOOLTIP_TEXT__": t.tooltip_text,
+        "__BODY_WEIGHT__": "500" if is_soft_light else "400",
+        "__SECONDARY_WEIGHT__": "500" if is_soft_light else "400",
+        "__VALUE_WEIGHT__": "600" if is_soft_light else "400",
+        "__CONTROL_WEIGHT__": "600" if is_soft_light else "500",
         "__SPACE_XS__": str(UI_METRICS.space_xs),
         "__SPACE_SM__": str(UI_METRICS.space_sm),
         "__BODY_FONT__": str(UI_METRICS.font_body),

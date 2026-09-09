@@ -390,3 +390,10 @@ Advanced field labels and help text come from shared metadata containing the unc
 - Source mode continues to launch Python scripts. Frozen mode maps the same command argument lists to internal CLI dispatcher commands; workflow flags, arming, preflight, and submit policy are unchanged.
 - The application root is the source repository in development and the executable folder when frozen. Portable configs, settings, assets, logs, diagnostics, and captures resolve relative to that root.
 - The executable and taskbar use `assets/icons/icon_auto_full.ico`. The release does not require Python on the target machine.
+
+## 29. Run Status Overview
+
+- The Run status card keeps two familiar tabs: `Live` and `Environment`. Each uses a concise key/value table that reflows safely at narrow widths.
+- `Live` translates common raw workflow events into friendly bilingual current-step text while retaining the raw event code in a tooltip. Errors, stop reasons, verification results, and prices remain directly visible.
+- `Environment` presents a friendly profile name, validation state, exact/tolerance window match, measured/canonical geometry, OCR reader/threshold, Administrator state, and the emergency-stop hotkey.
+- Number, time, and selection inputs ignore mouse-wheel changes, including when focused. Values change only through explicit typing or the visible step controls.

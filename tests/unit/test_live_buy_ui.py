@@ -662,6 +662,20 @@ class LiveBuyMainWindowTests(unittest.TestCase):
                 self.assertGreaterEqual(contrast_ratio(tokens.success, tokens.success_bg), 3.0)
                 self.assertGreaterEqual(contrast_ratio(tokens.warning, tokens.warning_bg), 3.0)
 
+    def test_soft_light_is_layered_anti_glare_and_uses_stronger_typography(self) -> None:
+        tokens = theme_tokens("soft_light")
+        stylesheet = build_app_stylesheet("soft_light")
+        dark_stylesheet = build_app_stylesheet("graphite_dark")
+
+        self.assertNotEqual(tokens.app_bg, "#FFFFFF")
+        self.assertNotEqual(tokens.surface, "#FFFFFF")
+        self.assertNotEqual(tokens.input_bg, "#FFFFFF")
+        self.assertEqual(len({tokens.app_bg, tokens.surface, tokens.input_bg}), 3)
+        self.assertGreaterEqual(contrast_ratio(tokens.text_secondary, tokens.surface), 4.5)
+        self.assertIn('font-family: "Segoe UI";\n        font-size: 13px;\n        font-weight: 500;', stylesheet)
+        self.assertIn("font-weight: 600;", stylesheet)
+        self.assertIn('font-family: "Segoe UI";\n        font-size: 13px;\n        font-weight: 400;', dark_stylesheet)
+
     def test_live_ui_sources_do_not_call_low_level_automation(self) -> None:
         paths = [
             Path("src/fc_auto/ui/live_buy_command_builder.py"),
@@ -749,6 +763,34 @@ class LiveBuyMainWindowTests(unittest.TestCase):
         self.assertNotIn("fc_online_1600x900", profile_value.text())
         self.assertIn("fc_online_1600x900", profile_value.toolTip())
         self.assertIn("Dung sai", window.run_view.environment_values["match"].text())
+
+    def test_status_keeps_live_and_environment_tabs_with_clear_labels(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        window.apply_language("vi")
+
+        self.assertEqual(window.run_view.status_tabs.count(), 2)
+        self.assertEqual(window.run_view.status_tabs.tabText(0), "Live")
+        self.assertEqual(window.run_view.status_tabs.tabText(1), "Môi trường")
+        self.assertEqual(window.run_view.status_key_values.rows[1][0].text(), "Bước hiện tại")
+        self.assertEqual(window.run_view.environment_panel.rows[2][0].text(), "Trạng thái profile")
+
+    def test_status_tabs_translate_events_and_keep_raw_code_in_tooltip(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        window.apply_language("vi")
+        window.live_status_panel.workflow_state_value.setText("RESET_DETECTED")
+        window.run_view.update_live_status_summary()
+
+        self.assertEqual(window.run_view.live_status_values["workflow"].text(), "Đã phát hiện reset")
+        self.assertEqual(window.run_view.live_status_values["workflow"].toolTip(), "RESET_DETECTED")
+
+        window.live_status_panel.last_error_value.setText("PROFILE_GEOMETRY_REJECTED")
+        window.run_view.update_live_status_summary()
+
+        self.assertEqual(
+            window.run_view.live_status_values["last_error"].text(),
+            "PROFILE_GEOMETRY_REJECTED",
+        )
+        self.assertEqual(window.run_view.cards["live_status"].summary_label.property("summaryTone"), "danger")
 
     def test_execute_ack_block_expands_execute_safety_and_marks_missing_checkbox(self) -> None:
         window = main_window_module.MainWindow(admin_checker=lambda: True)

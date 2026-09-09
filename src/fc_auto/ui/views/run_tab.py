@@ -345,27 +345,28 @@ if PYSIDE_AVAILABLE:
                     "latest_event", "last_error", "stop_reason", "final_result",
                 )
             }
-            self.status_key_values = KeyValuePanel(
-                tuple((label, self.live_status_values[key]) for label, key in (
-                    ("Process", "process"), ("Workflow", "workflow"),
-                    ("Last price", "last_price"),
-                    ("Current price", "current_price"), ("Latest event", "latest_event"),
-                    ("Last error", "last_error"), ("Stop reason", "stop_reason"),
-                    ("Final result", "final_result"),
-                ))
-            )
             self.environment_values = {
                 key: QLabel("-")
                 for key in ("admin", "profile", "status", "match", "measured", "ocr", "confidence", "hotkey")
             }
+            self.status_key_values = KeyValuePanel(
+                tuple((label, self.live_status_values[key]) for label, key in (
+                    ("Process", "process"), ("Current step", "workflow"),
+                    ("Previous price", "last_price"), ("Current price", "current_price"),
+                    ("Latest event", "latest_event"), ("Last error", "last_error"),
+                    ("Stop reason", "stop_reason"), ("Final result", "final_result"),
+                ))
+            )
             self.environment_panel = KeyValuePanel(
                 tuple((label, self.environment_values[key]) for label, key in (
-                    ("Admin", "admin"), ("Profile", "profile"), ("Validation", "status"),
-                    ("Match", "match"), ("Measured", "measured"), ("OCR", "ocr"),
-                    ("Threshold", "confidence"), ("Hotkey", "hotkey"),
+                    ("Administrator", "admin"), ("Profile", "profile"),
+                    ("Profile state", "status"), ("Window match", "match"),
+                    ("Measured client", "measured"), ("Price reader", "ocr"),
+                    ("OCR threshold", "confidence"), ("Emergency Stop", "hotkey"),
                 ))
             )
             self.status_tabs = QTabWidget()
+            self.status_tabs.setObjectName("statusTabs")
             self.status_tabs.setDocumentMode(True)
             self.status_tabs.addTab(self.status_key_values, "Live")
             self.status_tabs.addTab(self.environment_panel, "Environment")
@@ -375,8 +376,8 @@ if PYSIDE_AVAILABLE:
             owner.admin_banner.setWordWrap(True)
             owner.admin_banner.setObjectName("adminWarningBanner")
             owner.run_restart_admin_button = QPushButton()
-            self.status_key_values.layout().addWidget(owner.admin_banner)
-            self.status_key_values.layout().addWidget(owner.run_restart_admin_button)
+            self.environment_panel.layout().addWidget(owner.admin_banner)
+            self.environment_panel.layout().addWidget(owner.run_restart_admin_button)
             owner.admin_status_badge = self.environment_values["admin"]
 
         def _build_workflow_steps(self) -> None:
@@ -658,7 +659,7 @@ if PYSIDE_AVAILABLE:
             owner = self.owner
             profile = owner.profile_state
             vi = owner.live_config.language == "vi"
-            unknown = "Chưa kiểm tra profile" if vi else "Profile not inspected"
+            not_inspected = "Chưa kiểm tra profile" if vi else "Profile not inspected"
             canonical = profile.canonical_physical_client
             measured = profile.physical_client
             if canonical == "1600x900":
@@ -666,17 +667,46 @@ if PYSIDE_AVAILABLE:
             elif canonical == "1920x1080":
                 friendly = "1920×1080 External"
             else:
-                friendly = canonical if canonical not in {"", "unknown"} else unknown
+                friendly = canonical if canonical not in {"", "unknown"} else not_inspected
             values = self.environment_values
             values["admin"].setText("OK" if owner.admin_enabled else ("Bị chặn" if vi else "Blocked"))
             values["profile"].setText(friendly)
             values["profile"].setToolTip("\n".join(v for v in (profile.profile_id, profile.fixed_profile_path) if v))
-            values["status"].setText(("Đã xác thực" if vi else "Validated") if profile.is_validated else unknown)
-            values["match"].setText(profile.geometry_match_status if profile.geometry_match_status != "not inspected" else unknown)
-            values["measured"].setText(measured if measured != "unknown" else unknown)
-            values["ocr"].setText("Digit template")
+            inspected = (
+                profile.last_inspect_time != "never"
+                or (
+                    profile.profile_id not in {"", "unknown"}
+                    and profile.geometry_match_status not in {"", "not inspected"}
+                )
+            )
+            values["status"].setText(
+                ("Đã xác thực" if vi else "Validated")
+                if profile.is_validated
+                else ("Chưa xác thực" if vi else "Not validated")
+                if inspected
+                else not_inspected
+            )
+            if not inspected:
+                match = not_inspected
+            elif profile.geometry_match_status == "Tolerance / Dung sai":
+                delta = profile.measured_delta if profile.measured_delta not in {"", "unknown"} else ""
+                match = f"{'Dung sai' if vi else 'Tolerance'} {delta}".strip()
+            else:
+                match = "Chính xác" if vi else "Exact"
+            values["match"].setText(match)
+            values["match"].setToolTip(profile.profile_match_warning or match)
+            if measured not in {"", "unknown"} and canonical not in {"", "unknown"}:
+                values["measured"].setText(f"{measured} · {'chuẩn' if vi else 'canonical'} {canonical}")
+            else:
+                values["measured"].setText(not_inspected)
+            values["ocr"].setText("Mẫu chữ số" if vi else "Digit template")
             values["confidence"].setText(profile.ocr_threshold)
             values["hotkey"].setText(owner.live_config.emergency_stop_hotkey)
+            self._set_value_tone(values["admin"], "success" if owner.admin_enabled else "danger")
+            self._set_value_tone(values["profile"], "success" if profile.is_validated else "warning" if inspected else "neutral")
+            self._set_value_tone(values["status"], "success" if profile.is_validated else "warning" if inspected else "neutral")
+            self._set_value_tone(values["match"], "warning" if profile.geometry_match_status == "Tolerance / Dung sai" else "success" if inspected else "neutral")
+
             self.context_chips["admin"].setText("Admin OK" if owner.admin_enabled else "Admin required")
             self._polish_chip(self.context_chips["admin"], "success" if owner.admin_enabled else "danger")
             self.context_chips["profile"].setText(friendly)
@@ -696,6 +726,12 @@ if PYSIDE_AVAILABLE:
             chip.style().unpolish(chip)
             chip.style().polish(chip)
 
+        @staticmethod
+        def _set_value_tone(value: QLabel, tone: str) -> None:
+            value.setProperty("statusTone", tone)
+            value.style().unpolish(value)
+            value.style().polish(value)
+
         def update_live_status_summary(self) -> None:
             status = self.owner.live_status_panel
             raw = status.workflow_state_value.text() or "IDLE"
@@ -708,12 +744,19 @@ if PYSIDE_AVAILABLE:
                 "MONITOR_ITERATION_STARTED": "Đang theo dõi giá" if vi else "Monitoring price",
                 "RESET_DETECTED": "Đã phát hiện reset" if vi else "Reset detected",
                 "BUY_CONFIRM_CLICKED": "Đã click xác nhận" if vi else "BUY confirm clicked",
+                "SUCCESS": "Hoàn tất thành công" if vi else "Completed successfully",
+                "COMPLETED": "Hoàn tất" if vi else "Completed",
+                "SUBMITTED_NOT_VERIFIED": "Đã submit, chưa xác minh" if vi else "Submitted, not verified",
+                "VERIFICATION_FAILED": "Xác minh thất bại" if vi else "Verification failed",
+                "ERROR": "Lỗi workflow" if vi else "Workflow error",
+                "ABORTED": "Đã dừng an toàn" if vi else "Safely aborted",
+                "NOT_READY": "Chưa sẵn sàng" if vi else "Not ready",
                 "STOPPED": "Đã dừng" if vi else "Stopped",
                 "EMERGENCY_STOPPED": "Dừng khẩn cấp" if vi else "Emergency stopped",
-            }.get(raw, raw.replace("_", " ").title())
+            }.get(raw, "Đang xử lý workflow" if vi else "Workflow in progress")
             running = self.owner.process_runner.is_running
             values = self.live_status_values
-            values["process"].setText(("Đang chạy" if vi else "Running") if running else ("Sẵn sàng" if vi else "Idle"))
+            values["process"].setText(("Đang chạy" if vi else "Running") if running else ("Chưa chạy" if vi else "Not running"))
             values["workflow"].setText(friendly)
             values["workflow"].setToolTip(raw)
             values["last_price"].setText(status.last_max_price_value.text())
@@ -725,8 +768,16 @@ if PYSIDE_AVAILABLE:
             values["final_result"].setText(status.verification_result_value.text())
             error = status.last_error_value.text()
             current = status.current_max_price_value.text()
+            self._set_value_tone(values["process"], "running" if running else "neutral")
+            self._set_value_tone(values["workflow"], "running" if running else "neutral")
+            self._set_value_tone(values["current_price"], "running" if current not in {"", "-"} else "neutral")
+            self._set_value_tone(values["last_error"], "danger" if error not in {"", "-"} else "neutral")
             if error not in {"", "-"}:
                 summary, tone = (f"Lỗi · {error}" if vi else f"Error · {error}"), "danger"
+            elif running:
+                summary, tone = f"{friendly} · {current}", "running"
+            elif raw in {"SUCCESS", "COMPLETED"}:
+                summary, tone = friendly, "success"
             elif current not in {"", "-"}:
                 summary, tone = f"{friendly} · {current}", "running" if running else "neutral"
             else:
@@ -894,10 +945,10 @@ if PYSIDE_AVAILABLE:
             advanced_names = ("Hành vi live", "Thời gian", "Reset", "Phục hồi", "Submit nhanh") if vi else ("Live behavior", "Timing", "Reset", "Recovery", "Submit Fast")
             for index, name in enumerate(advanced_names):
                 self.advanced_tabs.setTabText(index, name)
-            status_labels = ("Tiến trình", "Workflow", "Giá trước", "Giá hiện tại", "Sự kiện mới nhất", "Lỗi gần nhất", "Lý do dừng", "Kết quả cuối") if vi else ("Process", "Workflow", "Last price", "Current price", "Latest event", "Last error", "Stop reason", "Final result")
-            for index, text in enumerate(status_labels):
+            live_labels = ("Tiến trình", "Bước hiện tại", "Giá trước", "Giá hiện tại", "Sự kiện mới nhất", "Lỗi gần nhất", "Lý do dừng", "Kết quả cuối") if vi else ("Process", "Current step", "Previous price", "Current price", "Latest event", "Last error", "Stop reason", "Final result")
+            for index, text in enumerate(live_labels):
                 self.status_key_values.set_label(index, text)
-            environment_labels = ("Admin", "Profile", "Xác thực", "Khớp", "Đo được", "OCR", "Ngưỡng", "Hotkey") if vi else ("Admin", "Profile", "Validation", "Match", "Measured", "OCR", "Threshold", "Hotkey")
+            environment_labels = ("Administrator", "Profile", "Trạng thái profile", "Khớp cửa sổ", "Client đo được", "Bộ đọc giá", "Ngưỡng OCR", "Dừng khẩn cấp") if vi else ("Administrator", "Profile", "Profile state", "Window match", "Measured client", "Price reader", "OCR threshold", "Emergency Stop")
             for index, text in enumerate(environment_labels):
                 self.environment_panel.set_label(index, text)
             output_labels = ("Log sự kiện", "Log giá", "Kết quả JSON") if vi else ("Event log", "Price log", "Result JSON")

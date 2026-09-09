@@ -7,6 +7,7 @@ from typing import Any
 
 from fc_auto.domain.enums import ActionType, SpeedMode
 from fc_auto.ui.advanced_settings_metadata import group_label, setting_metadata
+from fc_auto.ui.widgets.safe_numeric_input import SafeComboBox
 
 try:  # pragma: no cover - exercised in environments with PySide6 installed.
     from PySide6.QtCore import QTime, Qt
@@ -139,7 +140,7 @@ if PYSIDE_AVAILABLE:
             self.mode_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             layout.addRow("Mode", self.mode_label)
 
-            self.workflow_type_combo = QComboBox()
+            self.workflow_type_combo = SafeComboBox()
             self.workflow_type_combo.addItems([ActionType.BUY.value, ActionType.SELL.value])
             layout.addRow("Workflow type", self.workflow_type_combo)
 
@@ -161,7 +162,7 @@ if PYSIDE_AVAILABLE:
             self.max_retry_input = QLineEdit("5")
             layout.addRow("Max retry", self.max_retry_input)
 
-            self.speed_mode_combo = QComboBox()
+            self.speed_mode_combo = SafeComboBox()
             self.speed_mode_combo.addItems(
                 [
                     SpeedMode.SLOW.value,

@@ -3,12 +3,19 @@ from __future__ import annotations
 from typing import Any
 
 try:  # pragma: no cover - import availability is environment-dependent.
-    from PySide6.QtWidgets import QAbstractSpinBox, QDoubleSpinBox, QSpinBox, QTimeEdit
+    from PySide6.QtWidgets import (
+        QAbstractSpinBox,
+        QComboBox,
+        QDoubleSpinBox,
+        QSpinBox,
+        QTimeEdit,
+    )
 
     PYSIDE_AVAILABLE = True
     _PYSIDE_IMPORT_ERROR: ModuleNotFoundError | None = None
 except ModuleNotFoundError as exc:  # pragma: no cover
     QAbstractSpinBox = object  # type: ignore[assignment]
+    QComboBox = object  # type: ignore[assignment]
     QDoubleSpinBox = object  # type: ignore[assignment]
     QSpinBox = object  # type: ignore[assignment]
     QTimeEdit = object  # type: ignore[assignment]
@@ -18,30 +25,36 @@ except ModuleNotFoundError as exc:  # pragma: no cover
 
 if PYSIDE_AVAILABLE:
 
-    class _WheelRequiresFocusMixin:
-        """Let page scrolling pass through unless the editor has explicit focus."""
+    class _WheelBlockedMixin:
+        """Prevent accidental value changes while preserving parent scrolling."""
 
         def wheelEvent(self, event: Any) -> None:  # noqa: N802 - Qt override
-            if self.hasFocus():
-                super().wheelEvent(event)
-                return
+            # Focus can remain on an editor after the pointer moves elsewhere, so a
+            # focus check is not a reliable expression of user intent. Values are
+            # changed with the step buttons, keyboard, or combo popup instead.
             event.ignore()
 
 
-    class SafeSpinBox(_WheelRequiresFocusMixin, QSpinBox):  # type: ignore[misc]
+    class SafeSpinBox(_WheelBlockedMixin, QSpinBox):  # type: ignore[misc]
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             super().__init__(*args, **kwargs)
             self.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.PlusMinus)
 
 
-    class SafeDoubleSpinBox(_WheelRequiresFocusMixin, QDoubleSpinBox):  # type: ignore[misc]
+    class SafeDoubleSpinBox(_WheelBlockedMixin, QDoubleSpinBox):  # type: ignore[misc]
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             super().__init__(*args, **kwargs)
             self.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.PlusMinus)
 
 
-    class SafeTimeEdit(_WheelRequiresFocusMixin, QTimeEdit):  # type: ignore[misc]
-        pass
+    class SafeTimeEdit(_WheelBlockedMixin, QTimeEdit):  # type: ignore[misc]
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            self.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.PlusMinus)
+
+
+    class SafeComboBox(_WheelBlockedMixin, QComboBox):  # type: ignore[misc]
+        """Combo box whose selection cannot be changed by the mouse wheel."""
 
 else:
 
@@ -55,4 +68,8 @@ else:
 
 
     class SafeTimeEdit(SafeSpinBox):  # type: ignore[no-redef]
+        pass
+
+
+    class SafeComboBox(SafeSpinBox):  # type: ignore[no-redef]
         pass

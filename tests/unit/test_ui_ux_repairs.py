@@ -29,10 +29,11 @@ class UiUxRepairTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls._app = QApplication.instance() or QApplication([])
 
-    def test_numeric_wheel_is_ignored_until_field_has_focus(self) -> None:
+    def test_numeric_wheel_is_ignored_even_when_field_has_focus(self) -> None:
         window = main_window_module.MainWindow(admin_checker=lambda: True)
         field = window.live_config_panel.after_open_input
         field.setValue(500)
+        field.setFocus()
         event = QWheelEvent(
             QPointF(5, 5),
             QPointF(5, 5),
@@ -49,6 +50,27 @@ class UiUxRepairTests(unittest.TestCase):
         self.assertEqual(field.value(), 500)
         self.assertFalse(event.isAccepted())
 
+    def test_combo_wheel_is_ignored_even_when_field_has_focus(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        field = window.theme_combo
+        field.setCurrentIndex(0)
+        field.setFocus()
+        event = QWheelEvent(
+            QPointF(5, 5),
+            QPointF(5, 5),
+            QPoint(0, 0),
+            QPoint(0, -120),
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+            Qt.ScrollPhase.ScrollUpdate,
+            False,
+        )
+
+        QApplication.sendEvent(field, event)
+
+        self.assertEqual(field.currentIndex(), 0)
+        self.assertFalse(event.isAccepted())
+
     def test_numeric_inputs_use_visible_plus_minus_stepper(self) -> None:
         window = main_window_module.MainWindow(admin_checker=lambda: True)
 
@@ -59,6 +81,12 @@ class UiUxRepairTests(unittest.TestCase):
         stylesheet = build_app_stylesheet("soft_light")
         self.assertIn("width: 24px", stylesheet)
         self.assertIn("QSpinBox::up-button:hover", stylesheet)
+
+    def test_execute_acknowledgement_row_does_not_use_surface_alt_background(self) -> None:
+        stylesheet = build_app_stylesheet("soft_light")
+
+        self.assertIn("QWidget#acknowledgementRow", stylesheet)
+        self.assertIn("QWidget#acknowledgementRow {\n        background: transparent;", stylesheet)
 
     def test_advanced_metadata_drives_labels_tooltips_and_units(self) -> None:
         window = main_window_module.MainWindow(admin_checker=lambda: True)
