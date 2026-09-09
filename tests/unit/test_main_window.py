@@ -90,6 +90,21 @@ class MainWindowTests(unittest.TestCase):
         self.assertIn("test failure", text)
         self.assertIn("test failure", window.live_log_panel.live_log.toPlainText())
 
+    def test_runtime_log_views_have_bounded_ui_documents(self) -> None:
+        window = self.make_window()
+
+        self.assertEqual(window.run_view.run_console.document().maximumBlockCount(), 4000)
+        self.assertEqual(window.live_log_panel.live_log.document().maximumBlockCount(), 4000)
+
+    def test_long_runtime_output_is_bounded_in_both_ui_views(self) -> None:
+        window = self.make_window()
+        output = "".join(f"INFO iteration {index}\n" for index in range(4500))
+
+        window._on_process_stdout(output)
+
+        self.assertLessEqual(window.run_view.run_console.document().blockCount(), 4000)
+        self.assertLessEqual(window.live_log_panel.live_log.document().blockCount(), 4000)
+
     def test_runtime_timer_stops_for_success_error_and_timeout(self) -> None:
         window = self.make_window()
         for terminal in ("FINISHED", "FAILED", "BLOCKED"):

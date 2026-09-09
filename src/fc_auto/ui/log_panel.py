@@ -215,6 +215,10 @@ if PYSIDE_AVAILABLE:
     from fc_auto.ui.live_buy_models import UiRunPaths
 
     class LiveBuyLogPanel(QGroupBox):  # type: ignore[misc]
+        # The files remain the complete audit trail; these limits keep the UI responsive.
+        _MAX_VISIBLE_LOG_BLOCKS = 4000
+        _MAX_VISIBLE_EVENTS = 2000
+
         def __init__(self) -> None:
             super().__init__("Live Process Output")
             self.current_command = ""
@@ -254,6 +258,8 @@ if PYSIDE_AVAILABLE:
                 item.setForeground(QColor(self._severity_color("error")))
             item.setData(Qt.ItemDataRole.UserRole, self._event_category(event.event_name))
             item.setHidden(not self._event_matches_filter(item.data(Qt.ItemDataRole.UserRole)))
+            while self.parsed_events.count() > self._MAX_VISIBLE_EVENTS:
+                self.parsed_events.takeItem(0)
             self.parsed_events.scrollToBottom()
             self.events_empty_label.hide()
             self._update_summary_from_event(event)
@@ -465,6 +471,7 @@ if PYSIDE_AVAILABLE:
             self.live_log = QTextEdit()
             self.live_log.setReadOnly(True)
             self.live_log.setMinimumHeight(96)
+            self.live_log.document().setMaximumBlockCount(self._MAX_VISIBLE_LOG_BLOCKS)
             self.filter_buttons: dict[str, QPushButton] = {}
             for name in ("All", "Safety", "OCR", "Profile", "Execute", "Errors"):
                 button = QPushButton(name)

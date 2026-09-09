@@ -7,7 +7,7 @@ from fc_auto.ui.command_launch import build_process_invocation
 from fc_auto.ui.live_buy_event_parser import LiveBuyEventParser, ParsedLiveBuyEvent
 
 try:  # pragma: no cover - import availability is environment-dependent.
-    from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, Signal
+    from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, Signal
 
     PYSIDE_AVAILABLE = True
     _PYSIDE_IMPORT_ERROR: ModuleNotFoundError | None = None
@@ -15,6 +15,7 @@ except ModuleNotFoundError as exc:  # pragma: no cover
     QObject = object  # type: ignore[assignment]
     QProcess = object  # type: ignore[assignment]
     QProcessEnvironment = object  # type: ignore[assignment]
+    QTimer = object  # type: ignore[assignment]
     Signal = None  # type: ignore[assignment]
     PYSIDE_AVAILABLE = False
     _PYSIDE_IMPORT_ERROR = exc
@@ -97,17 +98,19 @@ if PYSIDE_AVAILABLE:
             if not self.is_running:
                 return
             self.process.terminate()
-            if not self.process.waitForFinished(wait_ms):
-                self.process.kill()
-                self.process.waitForFinished(500)
+            # Never block the Qt UI thread while a child process is shutting down.
+            QTimer.singleShot(max(0, int(wait_ms)), self._kill_if_running)
 
         def emergency_stop(self) -> None:
             self._input_disabled = True
             self._pending_arming_phrase = None
             if self.is_running:
                 self.process.kill()
-                self.process.waitForFinished(500)
             self.emergency_stopped.emit()
+
+        def _kill_if_running(self) -> None:
+            if self.is_running:
+                self.process.kill()
 
         def send_arming_phrase(self) -> bool:
             if (

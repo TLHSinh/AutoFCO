@@ -458,6 +458,7 @@ if PYSIDE_AVAILABLE:
             self.run_console.setAcceptRichText(False)
             self.run_console.setMinimumWidth(0)
             self.run_console.setMinimumHeight(150)
+            self.run_console.document().setMaximumBlockCount(4000)
             self.run_console.setAccessibleName("Live workflow log")
             layout.addWidget(self.run_console)
 

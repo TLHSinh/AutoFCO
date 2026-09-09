@@ -75,7 +75,12 @@ class LiveBuyProcessRunnerTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "already running"):
             runner.start(["-c", "print('second')"])
         runner.emergency_stop()
+        self.wait(runner, 1000)
         self.assertFalse(runner.is_running)
+
+    def test_stop_paths_do_not_block_on_wait_for_finished(self) -> None:
+        source = Path("src/fc_auto/ui/live_buy_process_runner.py").read_text(encoding="utf-8")
+        self.assertNotIn("waitForFinished(", source)
 
     def test_source_never_uses_shell_true(self) -> None:
         source = Path("src/fc_auto/ui/live_buy_process_runner.py").read_text(encoding="utf-8")
