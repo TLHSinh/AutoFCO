@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 import unittest
 
 from fc_auto.ui.live_buy_command_builder import LiveBuyCommandBuilder
-from fc_auto.ui.live_buy_models import LiveBuyUiConfig
+from fc_auto.ui.live_buy_models import LiveBuyUiConfig, apply_buy_speed_preset
 
 
 class LiveBuyCommandBuilderTests(unittest.TestCase):
@@ -61,6 +61,26 @@ class LiveBuyCommandBuilderTests(unittest.TestCase):
         self.assertEqual(command[command.index("--digit-template-template-dir") + 1], "auto")
         self.assertNotIn("--allow-unvalidated-profile-diagnostic", command)
         self.assertTrue(all(isinstance(item, str) for item in command))
+
+    def test_execute_speed_presets_emit_exact_existing_timing_flags(self) -> None:
+        expected = {
+            "speed_1": ("500", "200", "100"),
+            "speed_2": ("250", "150", "50"),
+            "speed_3": ("50", "80", "50"),
+        }
+        for preset_id, values in expected.items():
+            with self.subTest(preset_id=preset_id):
+                config = apply_buy_speed_preset(
+                    LiveBuyUiConfig(allow_submit_buy=True),
+                    preset_id,
+                )
+                command = self.builder.execute_buy(config).as_list()
+                actual = (
+                    command[command.index("--after-open-click-ms") + 1],
+                    command[command.index("--after-cancel-click-ms") + 1],
+                    command[command.index("--order-row-ocr-retry-delay-ms") + 1],
+                )
+                self.assertEqual(actual, values)
 
     def test_execute_injects_static_tokens_without_user_token_input(self) -> None:
         config = LiveBuyUiConfig(

@@ -355,7 +355,7 @@ if PYSIDE_AVAILABLE:
             self.refresh()
 
         def reflow(self, width: int) -> None:
-            self.capture_grid.reflow(1 if width < 480 else 3)
+            self.capture_grid.reflow(1 if width < 420 else 2 if width < 760 else 3)
             self.profile_form.setRowWrapPolicy(
                 QFormLayout.RowWrapPolicy.WrapAllRows
                 if width < 480

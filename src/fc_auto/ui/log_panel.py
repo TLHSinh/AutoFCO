@@ -584,7 +584,7 @@ if PYSIDE_AVAILABLE:
         def reflow(self, width: int) -> None:
             self.summary_panel.reflow(stacked=width < 520)
             self.filter_grid.reflow(2 if width < 360 else 3 if width < 620 else 6)
-            self.primary_actions_grid.reflow(1 if width < 420 else 3)
+            self.primary_actions_grid.reflow(1 if width < 360 else 2 if width < 760 else 3)
             self.paths_form.setRowWrapPolicy(
                 QFormLayout.RowWrapPolicy.WrapAllRows
                 if width < 480

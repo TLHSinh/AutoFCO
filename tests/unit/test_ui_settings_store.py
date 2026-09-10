@@ -34,6 +34,10 @@ class UiSettingsStoreTests(unittest.TestCase):
                 countdown_seconds=5,
                 emergency_stop_hotkey="Ctrl+Alt+S",
                 enable_global_emergency_hotkey=False,
+                speed_preset="speed_3",
+                after_open_click_ms=50,
+                after_cancel_click_ms=80,
+                order_row_ocr_retry_delay_ms=50,
                 confirm_submit_token="CONFIRM_SINGLE_BUY",
                 trusted_max_price_click_token="TRUST_BUY_MAX_PRICE_CLICK",
                 allow_submit_buy=True,
@@ -49,6 +53,7 @@ class UiSettingsStoreTests(unittest.TestCase):
         self.assertEqual(loaded.emergency_stop_hotkey, "Ctrl+Alt+S")
         self.assertFalse(loaded.enable_global_emergency_hotkey)
         self.assertEqual(loaded.countdown_seconds, 5)
+        self.assertEqual(loaded.speed_preset, "speed_3")
         self.assertNotIn("confirm_submit_token", payload)
         self.assertNotIn("trusted_max_price_click_token", payload)
         self.assertNotIn("arming", " ".join(payload).lower())
@@ -67,6 +72,19 @@ class UiSettingsStoreTests(unittest.TestCase):
             path.write_text('{"minimize_ui_before_live_run": true}', encoding="utf-8")
             loaded = SettingsStore(path).load()
         self.assertEqual(loaded.live_run_ui_visibility_mode, "minimize_before_run")
+
+    def test_legacy_settings_infer_speed_preset_without_overwriting_timings(self) -> None:
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "settings.json"
+            path.write_text(
+                '{"after_open_click_ms":250,"after_cancel_click_ms":150,'
+                '"order_row_ocr_retry_delay_ms":50}',
+                encoding="utf-8",
+            )
+            loaded = SettingsStore(path).load()
+
+        self.assertEqual(loaded.speed_preset, "speed_2")
+        self.assertEqual(loaded.after_open_click_ms, 250)
 
     def test_legacy_light_and_dark_theme_values_migrate(self) -> None:
         with TemporaryDirectory() as tmp:

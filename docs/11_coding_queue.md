@@ -132,6 +132,7 @@ This milestone adds the first explicitly authorized real-click workflow for BUY 
 | T-112A Smart Execute Pipeline              | DONE    | Execute Safety is placed directly after Quick Start, and Execute BUY now runs the existing Normalize then Inspect commands before unchanged execute preflight, destructive confirmation, and guarded CLI start. |
 | T-112B Execute Runtime Indicator           | DONE    | Run now shows a top-right elapsed stage indicator, moves Layout to top-left, and switches Execute/Monitor button presentation during setup/running without changing command or workflow safety. |
 | UI settings and hotkey usability refresh  | DONE    | Light/Dark contrast, wheel-safe numeric inputs, grouped metadata-driven Advanced help, reliable non-repeating Alt+S handling, and one combined Execute acknowledgement added without changing CLI flags or BUY safety. |
+| BUY speed presets / responsive reflow      | DONE    | BUY Configuration now maps Speed 1/2/3 to the three requested existing timing triplets, preserves manual values as Custom, and improves one/two/three-column reflow across Run, Diagnostics, Calibration, and Logs without changing workflow safety. |
 
 ## 3. Completed Tickets
 

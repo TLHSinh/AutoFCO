@@ -53,7 +53,8 @@ if PYSIDE_AVAILABLE:
             for index, widget in enumerate(self.widgets):
                 row, column = divmod(index, column_count)
                 self.layout_grid.addWidget(widget, row, column)
-            for column in range(max(4, column_count)):
+            for column in range(6):
+                self.layout_grid.setColumnMinimumWidth(column, 0)
                 self.layout_grid.setColumnStretch(column, 1 if column < column_count else 0)
 
 
@@ -87,6 +88,9 @@ if PYSIDE_AVAILABLE:
             for item in self.items:
                 self.layout_grid.removeWidget(item.label)
                 self.layout_grid.removeWidget(item.field)
+            for column in range(6):
+                self.layout_grid.setColumnMinimumWidth(column, 0)
+                self.layout_grid.setColumnStretch(column, 0)
             if stacked:
                 for row, item in enumerate(self.items):
                     base = row * 2

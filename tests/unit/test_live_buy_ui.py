@@ -17,7 +17,14 @@ from fc_auto.ui.execute_preflight import (
     PREFLIGHT_PASS,
     PREFLIGHT_WARN,
 )
-from fc_auto.ui.live_buy_models import LiveBuyUiConfig, UiProfileState, validate_hhmmss
+from fc_auto.ui.live_buy_models import (
+    BUY_SPEED_PRESET_TIMINGS,
+    LiveBuyUiConfig,
+    UiProfileState,
+    apply_buy_speed_preset,
+    detect_buy_speed_preset,
+    validate_hhmmss,
+)
 from fc_auto.ui.live_buy_event_parser import ParsedLiveBuyEvent
 from fc_auto.ui.i18n import translate
 from fc_auto.ui.settings_store import SettingsStore
@@ -75,6 +82,32 @@ def _matched_inspect_payload(*, match_mode: str = "tolerance", status: str = "va
 
 
 class LiveBuyUiModelTests(unittest.TestCase):
+    def test_buy_speed_presets_apply_only_documented_timing_values(self) -> None:
+        expected = {
+            "speed_1": (500, 200, 100),
+            "speed_2": (250, 150, 50),
+            "speed_3": (50, 80, 50),
+        }
+        for preset_id, timings in expected.items():
+            with self.subTest(preset_id=preset_id):
+                config = LiveBuyUiConfig(favorite_row_index=7, reset_ratio_min=0.8)
+                apply_buy_speed_preset(config, preset_id)
+                self.assertEqual(
+                    (
+                        config.after_open_click_ms,
+                        config.after_cancel_click_ms,
+                        config.order_row_ocr_retry_delay_ms,
+                    ),
+                    timings,
+                )
+                self.assertEqual(config.favorite_row_index, 7)
+                self.assertEqual(config.reset_ratio_min, 0.8)
+                self.assertEqual(detect_buy_speed_preset(config), preset_id)
+
+    def test_manual_timing_values_are_reported_as_custom(self) -> None:
+        config = LiveBuyUiConfig(after_open_click_ms=321)
+        self.assertEqual(detect_buy_speed_preset(config), "custom")
+
     def test_time_input_accepts_hhmmss_and_rejects_other_formats(self) -> None:
         self.assertEqual(validate_hhmmss("23:59:59"), "23:59:59")
         for value in ("23:59", "24:00:00", "3:5:0"):
@@ -146,6 +179,34 @@ class LiveBuyMainWindowTests(unittest.TestCase):
         self.assertEqual(window.live_config_panel.after_open_input.value(), 500)
         window.live_config_panel.apply_fast_preset()
         self.assertEqual(window.live_config_panel.submit_fast_wait_input.value(), 20)
+
+    def test_buy_configuration_speed_selector_applies_all_three_presets(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        panel = window.live_config_panel
+
+        for preset_id, expected in BUY_SPEED_PRESET_TIMINGS.items():
+            with self.subTest(preset_id=preset_id):
+                panel.speed_preset_combo.setCurrentIndex(
+                    panel.speed_preset_combo.findData(preset_id)
+                )
+                self._app.processEvents()
+                self.assertEqual(panel.after_open_input.value(), expected["after_open_click_ms"])
+                self.assertEqual(panel.after_cancel_input.value(), expected["after_cancel_click_ms"])
+                self.assertEqual(
+                    panel.order_row_retry_input.value(),
+                    expected["order_row_ocr_retry_delay_ms"],
+                )
+                self.assertEqual(window._collect_live_config().speed_preset, preset_id)
+
+    def test_manual_advanced_speed_edit_marks_selector_custom(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        panel = window.live_config_panel
+
+        panel.after_open_input.setValue(321)
+        self._app.processEvents()
+
+        self.assertEqual(panel.speed_preset_combo.currentData(), "custom")
+        self.assertIn("Tùy chỉnh", panel.speed_preset_hint.text())
 
     def test_profile_status_renders_validated_threshold(self) -> None:
         window = main_window_module.MainWindow(admin_checker=lambda: True)

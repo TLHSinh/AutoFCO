@@ -208,7 +208,12 @@ else:
 
 
 if PYSIDE_AVAILABLE:
-    from fc_auto.ui.live_buy_models import LiveBuyUiConfig
+    from fc_auto.ui.live_buy_models import (
+        BUY_SPEED_PRESET_IDS,
+        BUY_SPEED_PRESET_TIMINGS,
+        LiveBuyUiConfig,
+        detect_buy_speed_preset,
+    )
     from fc_auto.ui.widgets.collapsible_section import CollapsibleSection
     from fc_auto.ui.widgets.safe_numeric_input import (
         SafeDoubleSpinBox,
@@ -256,6 +261,7 @@ if PYSIDE_AVAILABLE:
             config.post_submit_verify_poll_ms = self.post_submit_poll_input.value()
             config.order_row_ocr_retry_limit = self.order_row_retry_limit_input.value()
             config.order_row_ocr_retry_delay_ms = self.order_row_retry_input.value()
+            config.speed_preset = detect_buy_speed_preset(config)
             config.buy_window_open_timeout_ms = self.buy_window_timeout_input.value()
             config.ocr_retry_delay_ms = self.ocr_retry_input.value()
             config.loop_delay_ms = self.loop_delay_input.value()
@@ -316,6 +322,7 @@ if PYSIDE_AVAILABLE:
             }
             for widget, value in values.items():
                 widget.setValue(value)
+            self._sync_speed_preset_from_timings(preferred=config.speed_preset)
             self.adaptive_pacing_checkbox.setChecked(config.adaptive_pacing_enabled)
             self.reload_rejected_candidate_checkbox.setChecked(
                 config.row_reload_on_reset_candidate_rejected
@@ -368,6 +375,22 @@ if PYSIDE_AVAILABLE:
             self.success_quantity_input.setMaximumWidth(86)
             self.success_quantity_label = QLabel("Success quantity less than")
             form.addRow(self.success_quantity_label, self.success_quantity_input)
+            self.speed_preset_combo = SafeComboBox()
+            self.speed_preset_combo.setMinimumWidth(0)
+            self.speed_preset_combo.setMaximumWidth(230)
+            for text, preset_id in (
+                ("Speed 1 · Normal", "speed_1"),
+                ("Speed 2 · Ultra fast", "speed_2"),
+                ("Speed 3 · Fastest", "speed_3"),
+                ("Custom", "custom"),
+            ):
+                self.speed_preset_combo.addItem(text, preset_id)
+            self.speed_preset_label = QLabel("Speed")
+            form.addRow(self.speed_preset_label, self.speed_preset_combo)
+            self.speed_preset_hint = QLabel()
+            self.speed_preset_hint.setObjectName("fieldHint")
+            self.speed_preset_hint.setWordWrap(True)
+            form.addRow(self.speed_preset_hint)
             quick_times = QGridLayout()
             self.next_10_minutes_button = QPushButton("Now to +10m")
             self.next_20_minutes_button = QPushButton("Now to +20m")
@@ -569,6 +592,7 @@ if PYSIDE_AVAILABLE:
                 self.reset_start_time,
                 self.reset_end_time,
                 self.success_quantity_input,
+                self.speed_preset_combo,
                 self.next_10_minutes_button,
                 self.next_20_minutes_button,
                 self.current_minute_20_button,
@@ -617,6 +641,10 @@ if PYSIDE_AVAILABLE:
             self.reset_ratio_max_input.valueChanged.connect(self._refresh_validation_state)
             self.reset_start_time.timeChanged.connect(self._refresh_validation_state)
             self.reset_end_time.timeChanged.connect(self._refresh_validation_state)
+            self.speed_preset_combo.currentIndexChanged.connect(self._on_speed_preset_changed)
+            self.after_open_input.valueChanged.connect(self._sync_speed_preset_from_timings)
+            self.after_cancel_input.valueChanged.connect(self._sync_speed_preset_from_timings)
+            self.order_row_retry_input.valueChanged.connect(self._sync_speed_preset_from_timings)
 
         def retranslate_ui(self, translator: Any) -> None:
             vietnamese = translator("tab.run") == "Chạy"
@@ -626,6 +654,16 @@ if PYSIDE_AVAILABLE:
             self.reset_start_label.setText(translator("field.reset_start_compact"))
             self.reset_end_label.setText(translator("field.reset_end_compact"))
             self.success_quantity_label.setText(translator("field.success_quantity_compact"))
+            self.speed_preset_label.setText(translator("field.speed"))
+            selected_speed = self.speed_preset_combo.currentData()
+            self.speed_preset_combo.blockSignals(True)
+            self.speed_preset_combo.clear()
+            for preset_id in (*BUY_SPEED_PRESET_IDS, "custom"):
+                self.speed_preset_combo.addItem(translator(f"speed.{preset_id}"), preset_id)
+            selected_index = self.speed_preset_combo.findData(selected_speed or "speed_1")
+            self.speed_preset_combo.setCurrentIndex(max(0, selected_index))
+            self.speed_preset_combo.blockSignals(False)
+            self._update_speed_preset_hint()
             self.quick_window_label.setText("Cửa sổ nhanh" if vietnamese else "Quick window")
             self.window_status_label.setText("Trạng thái giờ" if vietnamese else "Window status")
             self.next_10_minutes_button.setText("Từ giờ +10p" if vietnamese else "Now +10m")
@@ -784,6 +822,88 @@ if PYSIDE_AVAILABLE:
 
         def apply_laptop_preset(self) -> None:
             self.apply_fast_preset()
+
+        def apply_speed_preset(self, preset_id: str) -> None:
+            if preset_id not in BUY_SPEED_PRESET_IDS:
+                return
+            timings = BUY_SPEED_PRESET_TIMINGS[preset_id]
+            widgets = (
+                (self.after_open_input, timings["after_open_click_ms"]),
+                (self.after_cancel_input, timings["after_cancel_click_ms"]),
+                (self.order_row_retry_input, timings["order_row_ocr_retry_delay_ms"]),
+            )
+            for widget, value in widgets:
+                widget.blockSignals(True)
+                widget.setValue(value)
+                widget.blockSignals(False)
+            self._set_speed_combo_value(preset_id)
+            self._update_speed_preset_hint()
+
+        def _on_speed_preset_changed(self, _index: int) -> None:
+            preset_id = str(self.speed_preset_combo.currentData() or "")
+            if preset_id in BUY_SPEED_PRESET_IDS:
+                self.apply_speed_preset(preset_id)
+            else:
+                self._update_speed_preset_hint()
+
+        def _sync_speed_preset_from_timings(
+            self,
+            _value: int | None = None,
+            *,
+            preferred: str | None = None,
+        ) -> None:
+            current = LiveBuyUiConfig(
+                after_open_click_ms=self.after_open_input.value(),
+                after_cancel_click_ms=self.after_cancel_input.value(),
+                order_row_ocr_retry_delay_ms=self.order_row_retry_input.value(),
+            )
+            detected = detect_buy_speed_preset(current)
+            selected = preferred if preferred == detected else detected
+            self._set_speed_combo_value(selected)
+            self._update_speed_preset_hint()
+
+        def _set_speed_combo_value(self, preset_id: str) -> None:
+            index = self.speed_preset_combo.findData(preset_id)
+            if index < 0:
+                index = self.speed_preset_combo.findData("custom")
+            if index >= 0 and index != self.speed_preset_combo.currentIndex():
+                self.speed_preset_combo.blockSignals(True)
+                self.speed_preset_combo.setCurrentIndex(index)
+                self.speed_preset_combo.blockSignals(False)
+
+        def _update_speed_preset_hint(self) -> None:
+            preset_id = str(self.speed_preset_combo.currentData() or "custom")
+            values = (
+                self.after_open_input.value(),
+                self.after_cancel_input.value(),
+                self.order_row_retry_input.value(),
+            )
+            if self._language == "vi":
+                names = {
+                    "speed_1": "Ổn định",
+                    "speed_2": "Siêu nhanh",
+                    "speed_3": "Nhanh nhất",
+                    "custom": "Tùy chỉnh",
+                }
+                warning = " Tốc độ cao giảm thời gian chờ UI game." if preset_id in {"speed_2", "speed_3"} else ""
+                text = (
+                    f"{names[preset_id]} · mở BUY {values[0]} ms · sau hủy {values[1]} ms · "
+                    f"đọc lại {values[2]} ms.{warning}"
+                )
+            else:
+                names = {
+                    "speed_1": "Stable",
+                    "speed_2": "Ultra fast",
+                    "speed_3": "Fastest",
+                    "custom": "Custom",
+                }
+                warning = " Faster modes reduce game UI settling time." if preset_id in {"speed_2", "speed_3"} else ""
+                text = (
+                    f"{names[preset_id]} · BUY open {values[0]} ms · after cancel {values[1]} ms · "
+                    f"row retry {values[2]} ms.{warning}"
+                )
+            self.speed_preset_hint.setText(text)
+            self.speed_preset_hint.setToolTip(text)
 
         def _spin(self, minimum: int, maximum: int) -> QSpinBox:
             widget = SafeSpinBox()

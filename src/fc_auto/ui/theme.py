@@ -887,6 +887,12 @@ def _build_stylesheet(t: ThemeTokens) -> str:
         color: __TEXT_SECONDARY__;
     }
 
+    QLabel#fieldHint {
+        color: __TEXT_MUTED__;
+        font-size: 11px;
+        padding: 1px 0 3px 0;
+    }
+
     QLabel#advancedGroupTitle {
         color: __TEXT_PRIMARY__;
         font-weight: 800;

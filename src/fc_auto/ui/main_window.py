@@ -793,9 +793,9 @@ if PYSIDE_AVAILABLE:
             if hasattr(self, "run_sections"):
                 self._reflow_run_layout(self.width())
             if hasattr(self, "diagnostics_quick_grid"):
-                columns = 1 if self.width() < 480 else 2 if self.width() < 760 else 3
+                columns = 1 if self.width() < 420 else 2 if self.width() < 760 else 3
                 self.diagnostics_quick_grid.reflow(columns)
-                self.diagnostics_folder_grid.reflow(1 if self.width() < 480 else 2)
+                self.diagnostics_folder_grid.reflow(1 if self.width() < 520 else 2)
                 stacked = self.width() < 520
                 self.diagnostics_result_panel.reflow(stacked=stacked)
                 self.diagnostics_technical_panel.reflow(stacked=stacked)

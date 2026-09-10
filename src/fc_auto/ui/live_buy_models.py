@@ -16,6 +16,25 @@ _NON_PERSISTED_FIELDS = {
     "trusted_max_price_click_token",
 }
 _LIVE_RUN_UI_VISIBILITY_MODES = {"ask_each_time", "minimize_before_run", "keep_visible"}
+BUY_SPEED_PRESET_TIMINGS: dict[str, dict[str, int]] = {
+    "speed_1": {
+        "after_open_click_ms": 500,
+        "after_cancel_click_ms": 200,
+        "order_row_ocr_retry_delay_ms": 100,
+    },
+    "speed_2": {
+        "after_open_click_ms": 250,
+        "after_cancel_click_ms": 150,
+        "order_row_ocr_retry_delay_ms": 50,
+    },
+    "speed_3": {
+        "after_open_click_ms": 50,
+        "after_cancel_click_ms": 80,
+        "order_row_ocr_retry_delay_ms": 50,
+    },
+}
+BUY_SPEED_PRESET_IDS: tuple[str, ...] = tuple(BUY_SPEED_PRESET_TIMINGS)
+_BUY_SPEED_MODES = {*BUY_SPEED_PRESET_IDS, "custom"}
 
 
 @dataclass(slots=True)
@@ -34,6 +53,7 @@ class LiveBuyUiConfig:
     reset_ratio_min: float = 0.70
     reset_ratio_max: float = 1.50
     success_quantity_less_than: int = 5
+    speed_preset: str = "speed_1"
     max_iterations_monitor: int = 80
     max_iterations_execute: int = 0
     max_monitor_seconds: int = 0
@@ -125,6 +145,8 @@ class LiveBuyUiConfig:
             raise ValueError("Favorite row must be between 1 and 14.")
         if self.success_quantity_less_than <= 0:
             raise ValueError("Success quantity threshold must be positive.")
+        if self.speed_preset not in _BUY_SPEED_MODES:
+            raise ValueError("BUY speed preset must be speed_1, speed_2, speed_3, or custom.")
         if self.reset_ratio_min <= 0 or self.reset_ratio_max < self.reset_ratio_min:
             raise ValueError("Reset ratio bounds must be positive and ordered.")
         if not 0 <= self.countdown_seconds <= 30:
@@ -185,6 +207,8 @@ class LiveBuyUiConfig:
     def from_dict(cls, payload: dict[str, Any]) -> "LiveBuyUiConfig":
         allowed = {item.name for item in fields(cls)} - _NON_PERSISTED_FIELDS
         values = {key: value for key, value in payload.items() if key in allowed}
+        if "speed_preset" not in values:
+            values["speed_preset"] = detect_buy_speed_preset(payload)
         if "theme" in values:
             values["theme"] = normalize_theme_id(str(values["theme"]))
         if "live_run_ui_visibility_mode" not in values and "minimize_ui_before_live_run" in values:
@@ -209,6 +233,32 @@ class LiveBuyUiConfig:
                     migrated[aliases.get(normalized, normalized)] = bool(expanded)
                 values["run_section_states"] = migrated
         return cls(**values)
+
+
+def apply_buy_speed_preset(config: LiveBuyUiConfig, preset_id: str) -> LiveBuyUiConfig:
+    """Apply only the three UI pacing values that distinguish a BUY speed preset."""
+    try:
+        timings = BUY_SPEED_PRESET_TIMINGS[preset_id]
+    except KeyError as exc:
+        raise ValueError(f"Unknown BUY speed preset: {preset_id}.") from exc
+    for field_name, value in timings.items():
+        setattr(config, field_name, value)
+    config.speed_preset = preset_id
+    return config
+
+
+def detect_buy_speed_preset(values: LiveBuyUiConfig | dict[str, Any]) -> str:
+    """Return the matching preset without changing manually configured timings."""
+    def current_value(field_name: str) -> Any:
+        if isinstance(values, LiveBuyUiConfig):
+            return getattr(values, field_name)
+        default = LiveBuyUiConfig.__dataclass_fields__[field_name].default
+        return values.get(field_name, default)
+
+    for preset_id, timings in BUY_SPEED_PRESET_TIMINGS.items():
+        if all(current_value(name) == expected for name, expected in timings.items()):
+            return preset_id
+    return "custom"
 
 
 @dataclass(frozen=True, slots=True)

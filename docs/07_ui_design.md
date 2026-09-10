@@ -397,3 +397,11 @@ Advanced field labels and help text come from shared metadata containing the unc
 - `Live` translates common raw workflow events into friendly bilingual current-step text while retaining the raw event code in a tooltip. Errors, stop reasons, verification results, and prices remain directly visible.
 - `Environment` presents a friendly profile name, validation state, exact/tolerance window match, measured/canonical geometry, OCR reader/threshold, Administrator state, and the emergency-stop hotkey.
 - Number, time, and selection inputs ignore mouse-wheel changes, including when focused. Values change only through explicit typing or the visible step controls.
+
+## 30. BUY Speed Presets and Responsive Reflow
+
+- BUY Configuration exposes `Speed 1`, `Speed 2`, and `Speed 3` as compact presets backed by existing CLI timing flags only. Their values are respectively `500/200/100ms`, `250/150/50ms`, and `50/80/50ms` for after-open, after-cancel, and order-row OCR retry delay.
+- Faster presets display a settling-time warning. Manual Advanced edits are represented as `Custom`, so the compact summary never claims a preset that no longer matches the effective command.
+- The selected preset persists with normal non-secret UI settings. Legacy settings infer a preset from their existing timing values and preserve unmatched values as Custom.
+- Shared responsive grids clear stale column constraints during each reflow. BUY setup, quick-window actions, environment actions, diagnostics, calibration, and log actions use one/two/three-column layouts appropriate to compact, comfortable, and wide widths.
+- Speed selection does not change submit-fast flags, profile/OCR behavior, execute preflight, token/arming policy, or any backend safety gate.

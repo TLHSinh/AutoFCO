@@ -132,7 +132,7 @@ class UiV2Tests(unittest.TestCase):
             window._reflow_run_layout(width)
             self.assertEqual(window.run_view._mode, mode)
 
-    def test_buy_presets_reflow_three_two_one_across_breakpoints(self) -> None:
+    def test_buy_presets_reflow_without_crowding_across_breakpoints(self) -> None:
         window = self.make_window()
         grid = window.run_view.quick_window_grid.layout_grid
         third = window.live_config_panel.current_minute_20_button
@@ -142,7 +142,46 @@ class UiV2Tests(unittest.TestCase):
         window.run_view.reflow(420)
         self.assertIs(grid.itemAtPosition(1, 0).widget(), third)
         window.run_view.reflow(520)
+        self.assertIs(grid.itemAtPosition(1, 0).widget(), third)
+        window.run_view.reflow(760)
         self.assertIs(grid.itemAtPosition(0, 2).widget(), third)
+
+    def test_operational_button_grids_use_compact_columns(self) -> None:
+        window = self.make_window()
+
+        window.run_view.reflow(360)
+        self.assertIs(
+            window.run_view.setup_grid.layout_grid.itemAtPosition(2, 0).widget(),
+            window.run_focus_game_button,
+        )
+        window.run_view.reflow(520)
+        self.assertIs(
+            window.run_view.setup_grid.layout_grid.itemAtPosition(1, 0).widget(),
+            window.run_focus_game_button,
+        )
+        window.run_view.reflow(760)
+        self.assertIs(
+            window.run_view.setup_grid.layout_grid.itemAtPosition(0, 2).widget(),
+            window.run_focus_game_button,
+        )
+
+    def test_all_operational_tabs_reflow_one_two_three_columns(self) -> None:
+        window = self.make_window()
+        grids = (
+            window.diagnostics_quick_grid,
+            window.calibration_panel.capture_grid,
+            window.live_log_panel.primary_actions_grid,
+        )
+
+        for grid in grids:
+            with self.subTest(grid=type(grid.parent()).__name__):
+                third = grid.widgets[2]
+                grid.reflow(1)
+                self.assertIs(grid.layout_grid.itemAtPosition(2, 0).widget(), third)
+                grid.reflow(2)
+                self.assertIs(grid.layout_grid.itemAtPosition(1, 0).widget(), third)
+                grid.reflow(3)
+                self.assertIs(grid.layout_grid.itemAtPosition(0, 2).widget(), third)
 
     def test_minimum_geometry_supports_small_desktop_panel(self) -> None:
         window = self.make_window()

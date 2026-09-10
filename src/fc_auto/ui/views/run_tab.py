@@ -209,6 +209,7 @@ if PYSIDE_AVAILABLE:
                     FormItem(panel.reset_start_label, panel.reset_start_time),
                     FormItem(panel.reset_end_label, panel.reset_end_time),
                     FormItem(panel.success_quantity_label, panel.success_quantity_input),
+                    FormItem(panel.speed_preset_label, panel.speed_preset_combo),
                 )
             )
             for field in (
@@ -216,12 +217,14 @@ if PYSIDE_AVAILABLE:
                 panel.reset_start_time,
                 panel.reset_end_time,
                 panel.success_quantity_input,
+                panel.speed_preset_combo,
             ):
                 field.setFixedHeight(UI_METRICS.control_height)
             panel.favorite_row_input.setMaximumWidth(86)
             panel.success_quantity_input.setMaximumWidth(100)
             panel.reset_start_time.setMaximumWidth(120)
             panel.reset_end_time.setMaximumWidth(120)
+            panel.speed_preset_combo.setMaximumWidth(230)
             self.quick_window_grid = ResponsiveGrid(
                 (
                     panel.next_10_minutes_button,
@@ -234,6 +237,7 @@ if PYSIDE_AVAILABLE:
             layout.setContentsMargins(0, 0, 0, 0)
             layout.setSpacing(7)
             layout.addWidget(self.buy_form)
+            layout.addWidget(panel.speed_preset_hint)
             layout.addWidget(self.quick_window_grid)
             panel.reset_window_warning_label.setObjectName("statusBadge")
             panel.reset_window_warning_label.setSizePolicy(
@@ -521,6 +525,7 @@ if PYSIDE_AVAILABLE:
                 panel.reset_ratio_min_input.valueChanged,
                 panel.reset_ratio_max_input.valueChanged,
                 panel.submit_fast_wait_input.valueChanged,
+                panel.speed_preset_combo.currentIndexChanged,
                 panel.adaptive_pacing_checkbox.toggled,
                 panel.submit_fast_path_checkbox.toggled,
                 panel.submit_fast_skip_ready_checkbox.toggled,
@@ -536,6 +541,7 @@ if PYSIDE_AVAILABLE:
                 owner.live_config_panel.reset_start_time,
                 owner.live_config_panel.reset_end_time,
                 owner.live_config_panel.success_quantity_input,
+                owner.live_config_panel.speed_preset_combo,
                 owner.run_normalize_button,
                 owner.run_inspect_button,
                 owner.run_focus_game_button,
@@ -599,13 +605,22 @@ if PYSIDE_AVAILABLE:
         def update_buy_setup_summary(self) -> None:
             panel = self.owner.live_config_panel
             summary = (
-                f"Row {panel.favorite_row_input.value()} · "
+                f"{self._speed_short_label()} · Row {panel.favorite_row_input.value()} · "
                 f"{panel.reset_start_time.time().toString('HH:mm')}–"
                 f"{panel.reset_end_time.time().toString('HH:mm')}"
             )
             state = panel.reset_window_warning_label.property("class")
             tone = "danger" if state == "chipDanger" else "warning" if state == "chipWarning" else "success"
             self.cards["buy_setup"].set_summary(summary, tone=tone)
+
+        def _speed_short_label(self) -> str:
+            preset_id = str(self.owner.live_config_panel.speed_preset_combo.currentData() or "custom")
+            return {
+                "speed_1": "Speed 1",
+                "speed_2": "Speed 2",
+                "speed_3": "Speed 3",
+                "custom": "Custom" if self.owner.live_config.language == "en" else "Tùy chỉnh",
+            }.get(preset_id, "Speed")
 
         def update_execute_safety_summary(self) -> None:
             control = self.owner.live_control_panel
@@ -905,12 +920,12 @@ if PYSIDE_AVAILABLE:
                 self.workspace_grid.setColumnStretch(0, 1)
                 self.workspace_grid.setColumnStretch(1, 1)
             self.context_grid.reflow(2 if width < 420 else 4)
-            self.setup_grid.reflow(1 if width < 360 else 3)
+            self.setup_grid.reflow(1 if width < 420 else 2 if width < 760 else 3)
             self.run_grid.reflow(1 if width < 360 else 2)
             self.process_grid.reflow(1 if width < 360 else 2)
-            self.quick_window_grid.reflow(1 if width < 360 else 2 if width < 520 else 3)
-            self.logs_grid.reflow(1 if width < 420 else 3)
-            self.buy_form.reflow(stacked=width < 420, pairs_per_row=2 if width >= 760 else 1)
+            self.quick_window_grid.reflow(1 if width < 420 else 2 if width < 760 else 3)
+            self.logs_grid.reflow(1 if width < 420 else 2 if width < 760 else 3)
+            self.buy_form.reflow(stacked=width < 520, pairs_per_row=2 if width >= 760 else 1)
             self.live_behavior_form.reflow(stacked=width < 520)
             self.status_key_values.reflow(stacked=width < 520)
             self.environment_panel.reflow(stacked=width < 520)
