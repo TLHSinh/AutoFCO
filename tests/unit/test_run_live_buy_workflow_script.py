@@ -876,6 +876,40 @@ class LiveBuyScriptTests(unittest.TestCase):
         self.assertTrue(str(profile_path).endswith("fc_online_1920x1080_physical.fixed.json"))
         self.assertTrue(str(template_dir).endswith("fc_online_1920x1080_physical\\v1") or str(template_dir).endswith("fc_online_1920x1080_physical/v1"))
         self.assertEqual(metadata["selected_profile"]["status"], "validated")
+        self.assertEqual(
+            metadata["selected_profile_context"]["digit_template_min_confidence"]["buy.max_price"],
+            0.65,
+        )
+
+    def test_registry_threshold_is_selected_for_1920_context(self) -> None:
+        args = self.script.build_parser().parse_args(
+            [
+                "--mode",
+                "monitor-test",
+                "--start-now",
+                "--verify-window",
+                "--enable-real-actions",
+                "--fixed-profile",
+                "auto",
+                "--profile-registry",
+                str(REGISTRY_PATH),
+                "--digit-template-template-dir",
+                "auto",
+            ]
+        )
+        _, _, metadata = self.script._resolve_profile_and_template_paths(
+            args,
+            window_provider=FakeWindowProvider([make_window(1920, 1080, dpi_scale=1.5)]),
+        )
+        context = self.script.SelectedProfileContext.from_dict(metadata["selected_profile_context"])
+
+        thresholds, sources = self.script._resolve_digit_template_confidence_thresholds(
+            args,
+            selected_profile_context=context,
+        )
+
+        self.assertEqual(thresholds["buy.max_price"], 0.65)
+        self.assertEqual(sources["buy.max_price"], "profile_registry")
 
     def test_auto_profile_selects_1600_unvalidated_profile(self) -> None:
         args = self.script.build_parser().parse_args(

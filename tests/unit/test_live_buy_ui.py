@@ -162,6 +162,16 @@ class LiveBuyMainWindowTests(unittest.TestCase):
         self.assertEqual(window.profile_display_values["status"].text(), "validated")
         self.assertEqual(window.profile_display_values["threshold"].text(), "0.5")
 
+    def test_1920_registry_threshold_is_enriched_into_ui_profile_state(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        window.profile_state.profile_id = "fc_online_1920x1080_physical_external_scale150"
+
+        window._enrich_profile_from_registry()
+        window._render_profile_state()
+
+        self.assertEqual(window.profile_state.ocr_threshold, "0.65")
+        self.assertEqual(window.profile_display_values["threshold"].text(), "0.65")
+
     def test_tolerance_profile_match_renders_warning_not_blocked(self) -> None:
         window = main_window_module.MainWindow(admin_checker=lambda: True)
         window._on_live_event(

@@ -22,6 +22,7 @@ def make_registry(*, duplicate_1920: bool = False, duplicate_laptop_nearby: bool
             "digit_template_dir": "configs/ocr_digit_templates/fc_online_1920x1080_physical/v1",
             "status": "validated",
             "coordinate_mode": "physical",
+            "digit_template_min_confidence": {"buy.max_price": 0.65},
         },
         {
             "profile_id": "laptop",
@@ -87,6 +88,10 @@ class FixedProfileRegistryTests(unittest.TestCase):
         self.assertEqual(inspection.selected_profile.profile_id, "external")
         self.assertEqual(inspection.physical_size_source, "raw_client_size")
         self.assertEqual(inspection.profile_match_mode, "exact")
+        self.assertEqual(
+            inspection.selected_profile.metadata["digit_template_min_confidence"]["buy.max_price"],
+            0.65,
+        )
 
     def test_exact_1600_physical_match_selects_laptop_profile(self) -> None:
         inspection = inspect_profile_geometry(
@@ -191,13 +196,17 @@ class FixedProfileRegistryTests(unittest.TestCase):
                 }
             )
 
-    def test_selected_context_carries_digit_template_threshold(self) -> None:
-        entry = make_registry().profiles[1]
+    def test_selected_context_carries_profile_specific_digit_template_thresholds(self) -> None:
+        external_context = self.script_context(make_registry().profiles[0])
+        laptop_context = self.script_context(make_registry().profiles[1])
 
-        context = self.script_context(entry)
-
-        self.assertEqual(context.digit_template_confidence_for("buy.max_price"), 0.5)
-        self.assertEqual(context.to_dict()["digit_template_min_confidence"]["buy.max_price"], 0.5)
+        self.assertEqual(external_context.digit_template_confidence_for("buy.max_price"), 0.65)
+        self.assertEqual(
+            external_context.to_dict()["digit_template_min_confidence"]["buy.max_price"],
+            0.65,
+        )
+        self.assertEqual(laptop_context.digit_template_confidence_for("buy.max_price"), 0.5)
+        self.assertEqual(laptop_context.to_dict()["digit_template_min_confidence"]["buy.max_price"], 0.5)
 
     def script_context(self, entry):
         from fc_auto.window.fixed_profile_registry import SelectedProfileContext

@@ -41,6 +41,22 @@ FONT: dict[str, tuple[str, ...]] = {
     "dot": ("0", "0", "0", "1", "0"),
 }
 
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+REFRESHED_1920_EXPECTATIONS = {
+    "1.42B.png": ("1.42B", 1_420_000_000),
+    "2.21B.png": ("2.21B", 2_210_000_000),
+    "4.86B.png": ("4.86B", 4_860_000_000),
+    "5.04B.png": ("5.04B", 5_040_000_000),
+    "17.5B.png": ("17.5B", 17_500_000_000),
+    "24.9B.png": ("24.9B", 24_900_000_000),
+    "158B.png": ("158B", 158_000_000_000),
+    "197M.png": ("197M", 197_000_000),
+    "253M.png": ("253M", 253_000_000),
+    "283M.png": ("283M", 283_000_000),
+    "384M.png": ("384M", 384_000_000),
+    "576M.png": ("576M", 576_000_000),
+}
+
 
 def write_binary_png(path: Path, rows: tuple[str, ...], *, scale: int = 3) -> None:
     padded_rows = ("0" * (len(rows[0]) + 2),) + tuple(f"0{row}0" for row in rows) + (
@@ -233,6 +249,36 @@ class DigitTemplateRecognizerTests(unittest.TestCase):
         loaded_labels = {template["label"] for template in result.metadata["template_library"]["templates"]}
         self.assertIn("dot", loaded_labels)
         self.assertEqual(result.per_character[1].best_label, "dot")
+
+    def test_1920_currency_refresh_templates_recognize_labeled_b_and_m_prices(self) -> None:
+        template_dir = (
+            PROJECT_ROOT
+            / "configs/ocr_digit_templates/fc_online_1920x1080_physical/v1"
+        )
+        image_dir = (
+            PROJECT_ROOT
+            / "exports/ocr_digit_validation/fc_online_1920x1080_physical/v1/buy.max_price/images"
+        )
+        recognizer = DigitTemplateRecognizer(
+            template_dir=template_dir,
+            target_id="buy.max_price",
+            thresholds=DigitTemplateThresholds(
+                min_score=0.65,
+                min_margin=0.0,
+                strict_min_score=0.65,
+                strict_min_margin=0.0,
+            ),
+        )
+
+        self.assertIn("M", recognizer.library.labels)
+        self.assertIn("dot", recognizer.library.labels)
+        for filename, (expected_text, expected_value) in REFRESHED_1920_EXPECTATIONS.items():
+            with self.subTest(filename=filename):
+                result = recognizer.recognize_image(image_dir / filename)
+                self.assertTrue(result.valid, result.to_dict())
+                self.assertEqual(result.recognized_text, expected_text)
+                self.assertEqual(result.normalized_base_value, expected_value)
+                self.assertGreaterEqual(result.confidence, 0.65)
 
     def test_segmentation_left_to_right_and_json_serialization(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:

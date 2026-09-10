@@ -52,9 +52,9 @@
     },
     "buy.max_price": {
       "x": 1350,
-      "y": 435,
+      "y": 433,
       "width": 200,
-      "height": 30,
+      "height": 33,
       "preprocess_hint": "grayscale_scale_2x"
     },
     "buy.price_input": {
@@ -67,16 +67,16 @@
     "buy.order_table": { "x": 760, "y": 355, "width": 310, "height": 400 },
     "buy.order_table_last_row": {
       "x": 760,
-      "y": 530,
+      "y": 532,
       "width": 310,
-      "height": 20,
+      "height": 25,
       "preprocess_hint": "grayscale_scale_3x"
     },
     "sell.min_price": {
       "x": 1350,
-      "y": 435,
+      "y": 433,
       "width": 200,
-      "height": 30,
+      "height": 33,
       "preprocess_hint": "grayscale_scale_2x"
     },
     "sell.price_input": {

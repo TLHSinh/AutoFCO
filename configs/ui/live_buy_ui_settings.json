@@ -58,8 +58,8 @@
   "require_admin_for_live_runs": true,
   "reset_ratio_max": 1.5,
   "reset_ratio_min": 0.7,
-  "reset_window_end": "15:01:29",
-  "reset_window_start": "14:51:29",
+  "reset_window_end": "12:39:25",
+  "reset_window_start": "12:29:25",
   "responsive_density": "auto",
   "restore_ui_after_live_run": true,
   "row_reload_on_reset_candidate_rejected": true,
@@ -87,9 +87,9 @@
   "timeout_recovery_policy": "favorite-row-reload",
   "timeout_recovery_target_row_delay_ms": 1000,
   "title_contains": "FC ONLINE",
-  "window_height": 785,
-  "window_width": 598,
-  "window_x": 937,
+  "window_height": 880,
+  "window_width": 406,
+  "window_x": 1301,
   "window_y": 0,
   "workflow": "buy"
 }

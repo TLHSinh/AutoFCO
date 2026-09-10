@@ -29,7 +29,7 @@ class LiveBuyCommandBuilderTests(unittest.TestCase):
         external = self.builder.benchmark_ocr("1920x1080").as_list()
         laptop = self.builder.benchmark_ocr("1600x900").as_list()
         self.assertIn("fc_online_1920x1080_physical/v1", " ".join(external))
-        self.assertNotIn("--min-confidence", external)
+        self.assertEqual(external[external.index("--min-confidence") + 1], "0.65")
         self.assertIn("fc_online_1600x900_physical/v1", " ".join(laptop))
         self.assertTrue(any(value.endswith("labels.csv") for value in laptop))
         self.assertEqual(laptop[laptop.index("--min-confidence") + 1], "0.50")

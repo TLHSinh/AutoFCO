@@ -77,10 +77,10 @@ class LiveBuyCommandBuilder:
 
     def benchmark_ocr(self, geometry: str) -> BuiltUiCommand:
         if geometry == "1920x1080":
-            suffix = "1920x1080"
+            suffix = "1920x1080_conf065"
             template_root = "configs/ocr_digit_templates/fc_online_1920x1080_physical/v1"
             validation_root = "exports/ocr_digit_validation/fc_online_1920x1080_physical/v1/buy.max_price"
-            extra: tuple[str, ...] = ()
+            extra: tuple[str, ...] = ("--min-confidence", "0.65")
         elif geometry == "1600x900":
             suffix = "1600x900_conf050"
             template_root = "configs/ocr_digit_templates/fc_online_1600x900_physical/v1"

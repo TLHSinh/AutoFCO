@@ -13,7 +13,10 @@
       "fixed_profile": "configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json",
       "digit_template_dir": "configs/ocr_digit_templates/fc_online_1920x1080_physical/v1",
       "status": "validated",
-      "coordinate_mode": "physical"
+      "coordinate_mode": "physical",
+      "digit_template_min_confidence": {
+        "buy.max_price": 0.65
+      }
     },
     {
       "profile_id": "fc_online_1600x900_physical_laptop_scale125",
