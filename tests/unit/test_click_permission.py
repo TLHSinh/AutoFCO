@@ -84,6 +84,25 @@ class ClickPermissionTests(unittest.TestCase):
         self.assertFalse(decision.allowed)
         self.assertEqual(decision.reason_code, SafetyDecisionCode.WORKFLOW_STATE_BLOCKED.value)
 
+    def test_allows_only_explicit_sell_click_states(self) -> None:
+        for state in (
+            "OPENING_INITIAL_SELL_WINDOW",
+            "OPENING_SELL_WINDOW",
+            "CLOSING_SELL_WINDOW",
+            "SELECTING_NEW_MIN_PRICE",
+            "SUBMITTING_SELL_ONCE",
+            "REOPENING_SELL_FOR_VERIFICATION",
+        ):
+            with self.subTest(state=state):
+                self.assertTrue(
+                    self.make_permission().evaluate(self.make_request(workflow_state=state)).allowed
+                )
+        self.assertFalse(
+            self.make_permission()
+            .evaluate(self.make_request(workflow_state="WAITING_FOR_SELL_WINDOW"))
+            .allowed
+        )
+
     def test_metadata_is_copied_and_not_mutated(self) -> None:
         metadata = {"nested": {"value": 1}}
         request = self.make_request(metadata=metadata)

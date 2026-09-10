@@ -969,7 +969,7 @@ def _normalize_for_match(path: Path) -> str:
 def _print_guidance(output: Callable[[str], None], *, dry_run_info: bool) -> None:
     output("Controlled Live BUY Workflow")
     output("Default mode is guidance only: no window enumeration, capture, OCR, click, or typing.")
-    output("Only BUY is supported. SELL and keyboard price entry are not implemented.")
+    output("This command supports BUY only. Favorite SELL is handled by an independent command; keyboard price entry is not implemented.")
     output("Use --mode click-smoke-test, --mode monitor-test, --mode reset-price-test, or --mode execute with --verify-window.")
     output("Without --enable-real-actions, click requests are recorded as WOULD_CLICK only.")
     output("Real confirmation additionally requires --allow-submit-buy and token CONFIRM_SINGLE_BUY.")

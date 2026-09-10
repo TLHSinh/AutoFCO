@@ -133,6 +133,7 @@ This milestone adds the first explicitly authorized real-click workflow for BUY 
 | T-112B Execute Runtime Indicator           | DONE    | Run now shows a top-right elapsed stage indicator, moves Layout to top-left, and switches Execute/Monitor button presentation during setup/running without changing command or workflow safety. |
 | UI settings and hotkey usability refresh  | DONE    | Light/Dark contrast, wheel-safe numeric inputs, grouped metadata-driven Advanced help, reliable non-repeating Alt+S handling, and one combined Execute acknowledgement added without changing CLI flags or BUY safety. |
 | BUY speed presets / responsive reflow      | DONE    | BUY Configuration now maps Speed 1/2/3 to the three requested existing timing triplets, preserves manual values as Custom, and improves one/two/three-column reflow across Run, Diagnostics, Calibration, and Logs without changing workflow safety. |
+| Favorite SELL modal workflow               | DONE (PROFILE GATED) | Separate Favorite-page SELL states, semantic targets, min-price digit-template reads, ratio gate, one-selection/one-confirm guards, and direct first-row verification are implemented. External 1920x1080 SELL is validated from reviewed benchmark/monitor evidence; laptop 1600x900 remains diagnostic-only. List Order and UI are unchanged. |
 
 ## 3. Completed Tickets
 

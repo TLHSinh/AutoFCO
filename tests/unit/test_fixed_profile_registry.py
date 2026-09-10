@@ -22,7 +22,10 @@ def make_registry(*, duplicate_1920: bool = False, duplicate_laptop_nearby: bool
             "digit_template_dir": "configs/ocr_digit_templates/fc_online_1920x1080_physical/v1",
             "status": "validated",
             "coordinate_mode": "physical",
-            "digit_template_min_confidence": {"buy.max_price": 0.65},
+            "digit_template_min_confidence": {
+                "buy.max_price": 0.65,
+                "sell.min_price": 0.65,
+            },
         },
         {
             "profile_id": "laptop",
@@ -36,7 +39,10 @@ def make_registry(*, duplicate_1920: bool = False, duplicate_laptop_nearby: bool
             "digit_template_dir": "configs/ocr_digit_templates/fc_online_1600x900_physical/v1",
             "status": "unvalidated",
             "coordinate_mode": "physical",
-            "digit_template_min_confidence": {"buy.max_price": 0.5},
+            "digit_template_min_confidence": {
+                "buy.max_price": 0.5,
+                "sell.min_price": 0.5,
+            },
         },
     ]
     if duplicate_1920:
@@ -72,6 +78,33 @@ def make_window(width: int, height: int, *, dpi_scale: float = 1.0) -> GameWindo
 
 
 class FixedProfileRegistryTests(unittest.TestCase):
+    def test_workflow_capabilities_validate_only_reviewed_sell_profile(self) -> None:
+        registry = FixedProfileRegistry.load(Path("configs/fixed_profiles/profile_registry.json"))
+        statuses = {
+            entry.profile_id: entry.workflow_capability_status("favorite_sell")
+            for entry in registry.profiles
+        }
+        self.assertEqual(
+            statuses["fc_online_1920x1080_physical_external_scale150"],
+            "validated",
+        )
+        self.assertEqual(
+            statuses["fc_online_1600x900_physical_laptop_scale125"],
+            "unvalidated",
+        )
+        external = next(
+            entry
+            for entry in registry.profiles
+            if entry.profile_id == "fc_online_1920x1080_physical_external_scale150"
+        )
+        evidence = external.metadata["workflow_capability_evidence"]["favorite_sell"]
+        self.assertEqual(evidence["monitor_runs_reviewed"], 3)
+        self.assertEqual(evidence["accepted_min_price_reads"], 18)
+        self.assertEqual(evidence["monitor_warnings_or_errors"], 0)
+        for entry in registry.profiles:
+            self.assertEqual(entry.workflow_capability_status("favorite_buy"), "validated")
+            self.assertEqual(entry.workflow_capability_status("unknown_capability"), "unvalidated")
+
     def test_registry_loads_valid_entries(self) -> None:
         registry = FixedProfileRegistry.load(Path("configs/fixed_profiles/profile_registry.json"))
         self.assertEqual(registry.version, 1)
@@ -201,11 +234,13 @@ class FixedProfileRegistryTests(unittest.TestCase):
         laptop_context = self.script_context(make_registry().profiles[1])
 
         self.assertEqual(external_context.digit_template_confidence_for("buy.max_price"), 0.65)
+        self.assertEqual(external_context.digit_template_confidence_for("sell.min_price"), 0.65)
         self.assertEqual(
             external_context.to_dict()["digit_template_min_confidence"]["buy.max_price"],
             0.65,
         )
         self.assertEqual(laptop_context.digit_template_confidence_for("buy.max_price"), 0.5)
+        self.assertEqual(laptop_context.digit_template_confidence_for("sell.min_price"), 0.5)
         self.assertEqual(laptop_context.to_dict()["digit_template_min_confidence"]["buy.max_price"], 0.5)
 
     def script_context(self, entry):

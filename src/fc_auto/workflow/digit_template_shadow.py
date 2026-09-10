@@ -43,6 +43,7 @@ class DigitTemplateShadowConfig:
     write_log: bool = True
     template_dir: Path = DEFAULT_DIGIT_TEMPLATE_DIR
     target_id: str = BUY_MAX_PRICE_TARGET_ID
+    template_target_id: str | None = None
     min_score: float = 0.88
     min_margin: float = 0.06
     strict_min_score: float = 0.92
@@ -66,6 +67,7 @@ class DigitTemplateShadowConfig:
             "write_log": self.write_log,
             "template_dir": str(self.template_dir),
             "target_id": self.target_id,
+            "template_target_id": self.template_target_id or self.target_id,
             "min_score": self.min_score,
             "min_margin": self.min_margin,
             "strict_min_score": self.strict_min_score,
@@ -155,7 +157,7 @@ class DigitTemplateShadowService:
         try:
             self._recognizer = recognizer_factory(
                 template_dir=self.config.template_dir,
-                target_id=self.config.target_id,
+                target_id=self.config.template_target_id or self.config.target_id,
                 thresholds=self.config.thresholds,
             )
         except DigitTemplateRecognizerError as exc:

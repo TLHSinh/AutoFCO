@@ -17,6 +17,7 @@ if str(SRC_ROOT) not in sys.path:
 
 _COMMAND_MODULES: dict[str, str] = {
     "run-live-buy-workflow": "scripts.run_live_buy_workflow",
+    "run-live-sell-workflow": "scripts.run_live_sell_workflow",
     "check-game-window": "scripts.check_game_window",
     "inspect-game-geometry": "scripts.inspect_game_geometry",
     "benchmark-digit-templates": "scripts.benchmark_digit_templates",

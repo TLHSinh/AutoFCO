@@ -6,7 +6,7 @@ The project is intentionally safety-first. It interacts only through normal desk
 
 ## Current Status
 
-The repository contains the safety-first BUY workflow, fixed physical profiles for `1920x1080` and `1600x900`, digit-template max-price OCR, guarded CLI execution, and a PySide6 live-control UI. SELL submission, keyboard price entry, paste, runtime coordinate scaling, and direct UI automation calls are not enabled.
+The repository contains the safety-first BUY workflow, fixed physical profiles for `1920x1080` and `1600x900`, digit-template price OCR, guarded CLI execution, and a PySide6 live-control UI. A separate Favorite-page SELL modal workflow is implemented with profile-specific capability gating: the reviewed external `1920x1080` profile is validated, while the laptop `1600x900` profile remains diagnostic-only. SELL is not connected to the UI. Keyboard price entry, paste, runtime coordinate scaling, and direct UI automation calls are not enabled.
 
 ## Development
 
@@ -259,6 +259,20 @@ Current conservative timing defaults are `after_row_select_ms=1000`, `after_open
 
 `T-105C.1` adds `--max-price-ocr-source digit-template` for non-submit `monitor-test` and `reset-price-test`. In that mode, `buy.max_price` readiness, baseline, current price, and reset/no-reset comparison use digit-template OCR only. Source OCR is not used as a fallback for `buy.max_price`; invalid digit-template reads retry and then fail closed through the existing timeout path. `T-106A` extends the same decision source to guarded `execute` runs only when all submit and trusted max-price-click gates are present.
 
+The Favorite SELL CLI mirrors that guarded pattern without sharing BUY submit authority. It captures `sell.min_price`, recognizes it with the selected profile's dedicated `sell.min_price` template library (`0-9`, `B`, `M`, `dot`, and legacy `comma`), validates a changed min-price ratio, and keeps the proven SELL modal open. Monitor-test stops before selection; reset-price-test permits one `sell.min_price_click` and no confirmation; execute additionally requires `CONFIRM_SINGLE_SELL`, `TRUST_SELL_MIN_PRICE_CLICK`, `ARM SINGLE SELL`, and a registry `favorite_sell=validated` capability. Post-submit verification reads only `sell.order_table_first_row` and succeeds when price equals `CurrentMinPrice` and quantity is less than 3. The SELL CLI is not wired into PySide6.
+
+Safe no-action information command:
+
+```powershell
+python scripts/run_live_sell_workflow.py --dry-run-info
+```
+
+Favorite SELL capability is profile-specific. The reviewed `1920x1080` external profile is validated for SELL; the `1600x900` laptop profile remains unvalidated and permits only explicitly acknowledged monitor diagnostics:
+
+```powershell
+python scripts/run_live_sell_workflow.py --mode monitor-test --enable-real-actions --workflow sell --favorite-row-index 3 --start-now --verify-window --title-contains "FC ONLINE" --fixed-profile auto --profile-registry configs/fixed_profiles/profile_registry.json --coordinate-mode physical --engine auto --min-price-ocr-source digit-template --digit-template-template-dir auto --allow-unvalidated-profile-diagnostic --reset-ratio-min 0.70 --reset-ratio-max 1.50 --max-iterations 5 --max-monitor-seconds 30
+```
+
 ```bash
 python scripts/run_live_buy_workflow.py --mode monitor-test --enable-real-actions --workflow buy --favorite-row-index 3 --start-now --verify-window --title-contains "FC ONLINE" --fixed-profile configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json --coordinate-mode physical --engine auto --digit-template-shadow --digit-template-log-file exports/logs/digit_template_shadow_buy_max_price.jsonl
 python scripts/run_live_buy_workflow.py --mode reset-price-test --enable-real-actions --workflow buy --favorite-row-index 3 --start-now --verify-window --title-contains "FC ONLINE" --fixed-profile configs/fixed_profiles/fc_online_1920x1080_physical.fixed.json --coordinate-mode physical --engine auto --digit-template-shadow --digit-template-save-debug-failures
@@ -314,6 +328,15 @@ Validation benchmark:
 ```bash
 python scripts/benchmark_digit_templates.py --template-dir configs/ocr_digit_templates/fc_online_1920x1080_physical/v1 --validation-dir exports/ocr_digit_validation/fc_online_1920x1080_physical/v1/buy.max_price --target-id buy.max_price --labels-csv exports/ocr_digit_validation/fc_online_1920x1080_physical/v1/buy.max_price/labels.csv --output-json exports/diagnostics/digit_template_benchmark_buy_max_price.json --save-debug-failures exports/diagnostics/digit_template_failures
 ```
+
+SELL now has dedicated `sell.min_price` template and validation trees for both physical profiles. Their character contract remains identical to BUY, but runtime and benchmark loading use the SELL target directly:
+
+```bash
+python scripts/benchmark_digit_templates.py --template-dir configs/ocr_digit_templates/fc_online_1600x900_physical/v1 --validation-dir exports/ocr_digit_validation/fc_online_1600x900_physical/v1/sell.min_price --target-id sell.min_price --labels-csv exports/ocr_digit_validation/fc_online_1600x900_physical/v1/sell.min_price/labels.csv --min-confidence 0.50 --output-json exports/diagnostics/digit_template_benchmark_sell_min_price_1600x900_conf050.json
+python scripts/benchmark_digit_templates.py --template-dir configs/ocr_digit_templates/fc_online_1920x1080_physical/v1 --validation-dir exports/ocr_digit_validation/fc_online_1920x1080_physical/v1/sell.min_price --target-id sell.min_price --labels-csv exports/ocr_digit_validation/fc_online_1920x1080_physical/v1/sell.min_price/labels.csv --min-confidence 0.65 --output-json exports/diagnostics/digit_template_benchmark_sell_min_price_1920x1080_conf065.json
+```
+
+The reports record `target_id`, `template_target_id`, and `labels_target_id` as `sell.min_price`. A perfect offline benchmark validates the supplied crops and glyph recognition only; it does not promote the registry's `favorite_sell` capability without separate live capture and monitor evidence.
 
 Debug and JSON output paths are project-local and are blocked from protected source/config/asset/test/template directories.
 

@@ -18,6 +18,7 @@ datas = [
 hiddenimports = [
     "scripts.fc_auto_cli",
     "scripts.run_live_buy_workflow",
+    "scripts.run_live_sell_workflow",
     "scripts.check_game_window",
     "scripts.inspect_game_geometry",
     "scripts.benchmark_digit_templates",

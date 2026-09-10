@@ -69,6 +69,31 @@ class DigitTemplateShadowTests(unittest.TestCase):
         self.assertEqual(payload["digit_template_text"], "18,900B")
         self.assertTrue(payload["agreement"])
 
+    def test_sell_crop_target_can_reuse_buy_glyph_library(self) -> None:
+        captured: dict[str, object] = {}
+
+        def factory(**kwargs):
+            captured.update(kwargs)
+            return FakeRecognizer(results=[])
+
+        service = DigitTemplateShadowService(
+            DigitTemplateShadowConfig(
+                enabled=True,
+                write_log=False,
+                target_id="sell.min_price",
+                template_target_id="buy.max_price",
+            ),
+            run_id="sell-template-alias",
+            clock=lambda: datetime(2026, 9, 10, tzinfo=timezone.utc),
+            monotonic=lambda: 1.0,
+            recognizer_factory=factory,
+        )
+        self.services.append(service)
+
+        self.assertEqual(captured["target_id"], "buy.max_price")
+        self.assertEqual(service.config.target_id, "sell.min_price")
+        self.assertEqual(service.config.to_dict()["template_target_id"], "buy.max_price")
+
     def test_conflict_is_recorded_without_mutating_source_read(self) -> None:
         service = self._service_with_results([
             _recognition("19,800B", 19_800_000_000_000, valid=True)

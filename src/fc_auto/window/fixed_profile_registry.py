@@ -71,6 +71,7 @@ class FixedProfileRegistryEntry:
         if entry.coordinate_mode != "physical":
             raise FixedProfileRegistryError("Only physical fixed profiles are supported by the registry.")
         _parse_digit_template_min_confidence(entry.metadata.get("digit_template_min_confidence"))
+        _parse_workflow_capabilities(entry.metadata.get("workflow_capabilities"))
         if "size_tolerance_px" in entry.metadata:
             _profile_size_tolerance(entry.metadata["size_tolerance_px"], "size_tolerance_px")
         return entry
@@ -96,6 +97,10 @@ class FixedProfileRegistryEntry:
         if "size_tolerance_px" not in self.metadata:
             return registry_default
         return _profile_size_tolerance(self.metadata["size_tolerance_px"], "size_tolerance_px")
+
+    def workflow_capability_status(self, capability: str) -> str:
+        capabilities = _parse_workflow_capabilities(self.metadata.get("workflow_capabilities"))
+        return capabilities.get(_require_text(capability, "capability"), "unvalidated")
 
 
 @dataclass(frozen=True, slots=True)
@@ -685,6 +690,23 @@ def _parse_digit_template_min_confidence(value: object) -> dict[str, float]:
                 f"digit_template_min_confidence for {target_id} must be between 0.50 and 1.00."
             )
         parsed[target_id] = threshold
+    return parsed
+
+
+def _parse_workflow_capabilities(value: object) -> dict[str, str]:
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise FixedProfileRegistryError("workflow_capabilities must be a capability-to-status object.")
+    parsed: dict[str, str] = {}
+    for raw_capability, raw_status in value.items():
+        capability = _require_text(raw_capability, "workflow capability")
+        status = _require_text(raw_status, f"workflow capability {capability}").lower()
+        if status not in {"validated", "unvalidated"}:
+            raise FixedProfileRegistryError(
+                f"workflow capability {capability} must be validated or unvalidated."
+            )
+        parsed[capability] = status
     return parsed
 
 

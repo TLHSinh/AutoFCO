@@ -483,13 +483,17 @@ def run_digit_template_benchmark(
     recognizer: DigitTemplateRecognizer,
     validation_dir: Path | str,
     labels_csv: Path | str,
+    labels_target_id: str | None = None,
     save_debug_failures: Path | str | None = None,
 ) -> DigitTemplateBenchmarkReport:
     validation_root = Path(validation_dir)
     image_dir = validation_root / "images"
     if not image_dir.exists() or not image_dir.is_dir():
         raise DigitTemplateRecognizerError(f"Validation images directory does not exist: {image_dir}.")
-    labels = load_benchmark_labels(labels_csv, target_id=recognizer.target_id)
+    labels = load_benchmark_labels(
+        labels_csv,
+        target_id=labels_target_id or recognizer.target_id,
+    )
 
     latencies: list[float] = []
     result_rows: list[dict[str, Any]] = []
@@ -619,6 +623,7 @@ def run_digit_template_threshold_sweep(
     validation_dir: Path | str,
     labels_csv: Path | str,
     thresholds: Sequence[float],
+    labels_target_id: str | None = None,
     min_margin: float = 0.06,
     strict_min_margin: float = 0.08,
 ) -> tuple[DigitTemplateThresholdSweepSummary, ...]:
@@ -638,6 +643,7 @@ def run_digit_template_threshold_sweep(
             recognizer=recognizer,
             validation_dir=validation_dir,
             labels_csv=labels_csv,
+            labels_target_id=labels_target_id,
         )
         summaries.append(summarize_threshold_benchmark(report, threshold=threshold))
     return tuple(summaries)

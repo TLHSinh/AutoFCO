@@ -135,6 +135,67 @@ class DigitTemplateBenchmarkTests(unittest.TestCase):
         self.assertEqual(report.false_accept_count, 0)
         self.assertIn("per_label_confusion", report.to_dict())
 
+    def test_benchmark_can_reuse_buy_labels_for_sell_logical_target(self) -> None:
+        script = load_script(BENCHMARK_SCRIPT_PATH, "benchmark_digit_templates_sell_alias")
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            template_dir, validation_dir, image_dir = self.make_validation_tree(root)
+            write_binary_png(image_dir / "1300B.png", text_to_rows("1,300B"))
+            labels_csv = validation_dir / "labels.csv"
+            write_labels(labels_csv, [("1300B.png", "1,300B", 1_300_000_000_000)])
+            with tempfile.TemporaryDirectory(dir=Path.cwd() / "exports") as output_parent:
+                output_json = Path(output_parent) / "sell_benchmark.json"
+                lines: list[str] = []
+
+                code = script.main(
+                    [
+                        "--template-dir", str(template_dir),
+                        "--validation-dir", str(validation_dir),
+                        "--target-id", "sell.min_price",
+                        "--template-target-id", "buy.max_price",
+                        "--labels-target-id", "buy.max_price",
+                        "--labels-csv", str(labels_csv),
+                        "--output-json", str(output_json),
+                    ],
+                    output=lines.append,
+                )
+
+                self.assertEqual(code, 0)
+                data = json.loads(output_json.read_text(encoding="utf-8"))
+                self.assertEqual(data["target_id"], "sell.min_price")
+                self.assertEqual(data["template_target_id"], "buy.max_price")
+                self.assertEqual(data["labels_target_id"], "buy.max_price")
+                self.assertTrue(data["shared_template_library"])
+                self.assertEqual(data["exact_base_value_accuracy"], 1.0)
+
+    def test_single_image_cli_can_report_sell_with_buy_template_library(self) -> None:
+        script = load_script(SINGLE_SCRIPT_PATH, "recognize_digit_template_image_sell_alias")
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            template_dir = root / "templates"
+            write_template_tree(template_dir)
+            image = root / "1300B.png"
+            write_binary_png(image, text_to_rows("1,300B"))
+            with tempfile.TemporaryDirectory(dir=Path.cwd() / "exports") as output_parent:
+                output_json = Path(output_parent) / "sell_single.json"
+
+                code = script.main(
+                    [
+                        "--template-dir", str(template_dir),
+                        "--target-id", "sell.min_price",
+                        "--template-target-id", "buy.max_price",
+                        "--image", str(image),
+                        "--output-json", str(output_json),
+                    ],
+                    output=lambda _: None,
+                )
+
+                self.assertEqual(code, 0)
+                data = json.loads(output_json.read_text(encoding="utf-8"))
+                self.assertEqual(data["target_id"], "sell.min_price")
+                self.assertEqual(data["template_target_id"], "buy.max_price")
+                self.assertTrue(data["shared_template_library"])
+
     def test_benchmark_false_accept_counting(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
             root = Path(tmp_dir)

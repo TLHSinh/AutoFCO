@@ -24,11 +24,19 @@ from fc_auto.ocr.digit_template_recognizer import (
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Benchmark offline fixed-profile digit templates against labeled buy.max_price crops."
+        description="Benchmark offline fixed-profile digit templates against labeled price crops."
     )
     parser.add_argument("--template-dir", required=True, type=Path)
     parser.add_argument("--validation-dir", required=True, type=Path)
     parser.add_argument("--target-id", required=True)
+    parser.add_argument(
+        "--template-target-id",
+        help="Template-library target to reuse. Defaults to --target-id.",
+    )
+    parser.add_argument(
+        "--labels-target-id",
+        help="Target stored in labels.csv. Defaults to --target-id.",
+    )
     parser.add_argument("--labels-csv", required=True, type=Path)
     parser.add_argument("--output-json", type=Path)
     parser.add_argument("--save-debug-failures", type=Path)
@@ -56,34 +64,42 @@ def main(argv: Sequence[str] | None = None, *, output=print) -> int:
             strict_min_score=strict_min_score,
             strict_min_margin=strict_min_margin,
         )
+        template_target_id = args.template_target_id or args.target_id
+        labels_target_id = args.labels_target_id or args.target_id
         sweep_payload: list[dict[str, object]] | None = None
         if args.confidence_threshold_sweep:
             sweep_values = _parse_threshold_sweep(args.confidence_threshold_sweep)
             sweep = run_digit_template_threshold_sweep(
                 template_dir=args.template_dir,
-                target_id=args.target_id,
+                target_id=template_target_id,
                 validation_dir=args.validation_dir,
                 labels_csv=args.labels_csv,
                 thresholds=sweep_values,
+                labels_target_id=labels_target_id,
                 min_margin=0.0,
                 strict_min_margin=0.0,
             )
             sweep_payload = [summary.to_dict() for summary in sweep]
         recognizer = DigitTemplateRecognizer(
             template_dir=args.template_dir,
-            target_id=args.target_id,
+            target_id=template_target_id,
             thresholds=thresholds,
         )
         report = run_digit_template_benchmark(
             recognizer=recognizer,
             validation_dir=args.validation_dir,
             labels_csv=args.labels_csv,
+            labels_target_id=labels_target_id,
             save_debug_failures=args.save_debug_failures,
         )
         if args.output_json:
             output_path = resolve_safe_output_path(args.output_json)
             output_path.parent.mkdir(parents=True, exist_ok=True)
             payload = report.to_dict()
+            payload["target_id"] = args.target_id
+            payload["template_target_id"] = template_target_id
+            payload["labels_target_id"] = labels_target_id
+            payload["shared_template_library"] = template_target_id != args.target_id
             if args.min_confidence is not None:
                 payload["min_confidence"] = args.min_confidence
             if sweep_payload is not None:
@@ -94,6 +110,9 @@ def main(argv: Sequence[str] | None = None, *, output=print) -> int:
             )
             output(f"JSON written: {output_path}")
         output("Digit Template Benchmark")
+        output(f"target_id={args.target_id}")
+        output(f"template_target_id={template_target_id}")
+        output(f"labels_target_id={labels_target_id}")
         output(f"total_images={report.total_images}")
         output(f"exact_text_accuracy={report.exact_text_accuracy:.3f}")
         output(f"exact_base_value_accuracy={report.exact_base_value_accuracy:.3f}")

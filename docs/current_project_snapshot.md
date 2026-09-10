@@ -1,12 +1,13 @@
 # Current Project Snapshot
 
-Date: 2026-07-17
+Date: 2026-09-10
 
 ## Project constants
 
 - Project: FC Auto Desktop Automation.
 - Scope: personal FC Online desktop automation through visible UI only.
-- Current live workflow: BUY only.
+- Current validated production workflow: BUY only.
+- Favorite SELL modal workflow: implemented but validation-gated and not connected to UI.
 - Window title contains: `FC ONLINE`.
 - Observed class/process: `FIFAKC` / `fczf.exe`.
 - Windows scale: `150%`.
@@ -76,7 +77,7 @@ python scripts/run_live_buy_workflow.py --mode execute --enable-real-actions --a
 - Click path: workflow -> semantic target -> `ActionExecutor` -> `FocusGuard` -> `RegionGuard` -> `ClickPermission` -> `SafetyPolicy` -> mouse backend.
 - ESC path: workflow -> `ActionExecutor.press` -> `SafetyController`/`SafetyPolicy` -> `KeyboardController` -> keyboard backend.
 - No keyboard price typing exists.
-- No SELL live automation exists.
+- Favorite SELL uses a separate fail-closed CLI/state machine. The reviewed external `1920x1080` profile is `favorite_sell=validated`; the laptop `1600x900` profile remains unvalidated and is limited to explicitly acknowledged monitor diagnostics.
 - No auto-focus, Alt+Tab simulation, memory access, packet inspection, injection, hooks, or anti-cheat bypass.
 - `buy.max_price_click` is guarded by `ResetPriceSelectionGuard` and can execute once.
 - `buy.confirm_button` is guarded by `BuySubmissionGuard` and can execute once.
