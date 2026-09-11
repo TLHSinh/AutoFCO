@@ -13,9 +13,18 @@ from fc_auto.window.dpi_awareness import DpiAwarenessService
 from fc_auto.window.fixed_coordinate_profile import FixedCoordinateProfile
 from fc_auto.window.game_window import GameClientBounds, GameWindowCandidate, GameWindowRect
 from fc_auto.workflow.digit_template_shadow import DigitTemplateShadowRead
-from fc_auto.workflow.live_buy_models import LiveBuySchedule, LiveBuyTiming, LiveOrderRowRead, LivePriceRead, LiveBuyWorkflowError
+from fc_auto.workflow.live_buy_models import (
+    AdaptivePacingConfig,
+    LiveBuySchedule,
+    LiveBuyTiming,
+    LiveOrderRowRead,
+    LivePriceRead,
+    LiveBuyWorkflowError,
+    SubmitFastPathConfig,
+)
 from fc_auto.workflow.live_sell_models import LiveSellConfig, LiveSellState
 from fc_auto.workflow.live_sell_workflow import LiveSellEventRecorder, LiveSellWorkflow
+from fc_auto.workflow.sell_price_read_journal import SellPriceReadJournal
 from fc_auto.workflow.sell_state_verifier import SellStateVerifier
 
 
@@ -162,6 +171,9 @@ def _build(
     readiness: _Ready | None = None,
     capability: str | None = None,
     max_iterations: int = 4,
+    adaptive_pacing: AdaptivePacingConfig | None = None,
+    submit_fast_path: SubmitFastPathConfig | None = None,
+    price_journal: SellPriceReadJournal | None = None,
 ):
     profile = FixedCoordinateProfile.load_from_path(PROFILE)
     provider = _WindowProvider()
@@ -216,6 +228,8 @@ def _build(
             foreground_stable_ms=20,
             timeout_recovery_anchor_row_delay_ms=10,
         ),
+        adaptive_pacing=adaptive_pacing or AdaptivePacingConfig(),
+        submit_fast_path=submit_fast_path or SubmitFastPathConfig(),
         enable_real_actions=True,
         allow_submit_sell=execute,
         confirm_submit_token="CONFIRM_SINGLE_SELL" if execute else None,
@@ -240,6 +254,7 @@ def _build(
         monotonic=clock.monotonic,
         sleeper=clock.sleep,
         run_id="sell-test",
+        price_journal=price_journal,
     )
     return workflow, recorder, readiness, order_reader
 
@@ -377,6 +392,126 @@ class LiveSellWorkflowTests(unittest.TestCase):
         self.assertEqual(targets.count("sell.min_price_click"), 1)
         self.assertEqual(targets.count("sell.confirm_button"), 1)
         self.assertEqual(len(order_reader.calls), 1)
+
+    def test_price_read_journal_records_reads_failures_and_summary(self) -> None:
+        log_path = Path("exports/logs/unit_sell_monitor_price_reads.log")
+        actual_path: Path | None = None
+        clock = _Clock()
+        try:
+            journal = SellPriceReadJournal(
+                run_id="sell-test",
+                mode="monitor-test",
+                favorite_row="favorite.player_row_03",
+                workflow_started_at=clock.now(),
+                clock=clock.now,
+                monotonic=clock.monotonic,
+                log_path=log_path,
+                include_failed_price_reads=True,
+            )
+            actual_path = journal.actual_log_path
+            workflow, _, _, _ = _build(
+                "monitor-test",
+                [_price("283M", 283_000), None, _price("283M", 283_000), _price("300M", 300_000)],
+                price_journal=journal,
+            )
+            result = workflow.run()
+            record_types = [record.record_type for record in journal.records]
+            summary = journal.summary.to_dict() if journal.summary else {}
+
+            self.assertTrue(result.success)
+            self.assertIn("BASELINE", record_types)
+            self.assertEqual(record_types.count("CURRENT_MIN_PRICE"), 2)
+            self.assertIn("OCR_ATTEMPT_FAILED", record_types)
+            self.assertEqual(summary["total_current_price_reads"], 2)
+            self.assertEqual(summary["total_failed_ocr_attempts"], 1)
+            self.assertTrue(summary["reset_detected"])
+            self.assertEqual(result.metadata["price_read_summary"]["last_current_raw"], "300M")
+            text = actual_path.read_text(encoding="utf-8") if actual_path else ""
+            self.assertIn("LastMinPrice=283M", text)
+            self.assertIn("CurrentMinPrice=300M", text)
+            self.assertIn("OCR_ATTEMPT_FAILED", text)
+            self.assertIn("SUMMARY", text)
+        finally:
+            if actual_path is not None and actual_path.exists():
+                actual_path.unlink()
+
+    def test_price_read_console_output_is_concise(self) -> None:
+        clock = _Clock()
+        lines: list[str] = []
+        journal = SellPriceReadJournal(
+            run_id="console-sell",
+            mode="monitor-test",
+            favorite_row="favorite.player_row_03",
+            workflow_started_at=clock.now(),
+            clock=clock.now,
+            monotonic=clock.monotonic,
+            console_output=lines.append,
+        )
+        baseline = _price("283M", 283_000)
+        journal.record_baseline(baseline)
+        journal.record_current(
+            value=baseline,
+            last_value=baseline,
+            iteration=1,
+            elapsed_monitor_ms=10,
+            comparison_result="NO_RESET",
+            submission_attempted=False,
+            confirmation_click_count=0,
+        )
+        self.assertEqual(lines[0], "[12:00:00.000] BASELINE - LastMinPrice=283M")
+        self.assertEqual(lines[1], "[12:00:00.000] READ #1 - CurrentMinPrice=283M - NO_RESET")
+
+    def test_submit_fast_observability_and_deferred_flush_match_buy_pattern(self) -> None:
+        row = LiveOrderRowRead(raw_text="2 300M", price_base_value=300_000, quantity=2)
+        workflow, recorder, _, _ = _build(
+            "execute",
+            [_price("283M", 283_000), _price("300M", 300_000), _price("300M", 300_000)],
+            rows=[row],
+            submit_fast_path=SubmitFastPathConfig(
+                enabled=True,
+                after_max_price_click_ms=20,
+                force_fast_timing=True,
+                defer_noncritical_flush=True,
+                precompute_static_prechecks=True,
+            ),
+        )
+        result = workflow.run()
+        event_types = [event.event_type for event in recorder.events]
+        timing = result.metadata["submit_fast_timing"]
+
+        self.assertTrue(result.success)
+        self.assertIn("SUBMIT_FAST_PATH_STARTED", event_types)
+        self.assertIn("SUBMIT_FAST_DYNAMIC_PRECHECK_PASSED", event_types)
+        self.assertIn("SUBMIT_FAST_CONFIRM_CLICKED", event_types)
+        self.assertIn("SUBMIT_FAST_DEFERRED_FLUSH_COMPLETED", event_types)
+        self.assertIn("SUBMIT_FAST_TIMING_SUMMARY", event_types)
+        self.assertEqual(timing["SubmitFastAfterMinPriceClickMs"], 20)
+        self.assertIsNotNone(timing["MsResetDetectedToSubmitFastMinPriceClickExecuted"])
+        self.assertIsNotNone(timing["MsSubmitFastMinPriceClickToWaitCompleted"])
+        self.assertIsNotNone(timing["MsSubmitFastWaitCompletedToDynamicPrecheckStarted"])
+        self.assertIsNotNone(timing["MsSubmitFastSubmissionIntentDuration"])
+        self.assertIsNotNone(timing["MsSubmitFastConfirmClickDuration"])
+        self.assertIsNotNone(timing["MsSubmitFastMinPriceClickToConfirmClicked"])
+        self.assertIsNone(timing["MsSubmitFastPreConfirmFlushDuration"])
+        self.assertEqual(result.submission_guard["confirmation_click_count"], 1)
+
+    def test_adaptive_pacing_counters_are_exposed_without_changing_click_guards(self) -> None:
+        workflow, recorder, _, _ = _build(
+            "monitor-test",
+            [_price("283M", 283_000), _price("283M", 283_000), _price("300M", 300_000)],
+            adaptive_pacing=AdaptivePacingConfig(
+                enabled=True,
+                fast_iterations=1,
+                slow_iterations=1,
+                slowdown_percent=250,
+            ),
+        )
+        result = workflow.run()
+        pacing = result.metadata["adaptive_pacing"]
+        self.assertEqual(pacing["fast_iteration_count"], 1)
+        self.assertEqual(pacing["slow_iteration_count"], 1)
+        self.assertTrue(any(event.event_type == "ADAPTIVE_PACING_SLOW_STARTED" for event in recorder.events))
+        self.assertEqual(result.submission_guard["confirmation_click_count"], 0)
 
     def test_invalid_state_transition_is_rejected(self) -> None:
         workflow, _, _, _ = _build("monitor-test", [_price("283M", 283_000)])

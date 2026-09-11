@@ -1050,6 +1050,14 @@ Do not begin popup detection or later vision/automation work without a dedicated
 - The build script includes fixed profiles, digit templates, UI settings, assets, writable export folders, and `README_RUN.txt`.
 - The packaged smoke test verifies resources and safe dry-run/help commands without live clicks or submit.
 
+Favorite SELL observability parity:
+
+- SELL accepts `--price-read-console`, `--price-read-log-file`, and `--include-failed-price-reads`.
+- The SELL journal records baseline/current min prices, optional failed OCR attempts, min-price selection, reset-to-submit timing, and a final summary.
+- Result JSON exposes reset-window, recovery, adaptive-pacing, submit timing, and submit-fast timing metadata.
+- Submit-fast deferred flushes and timing events mirror the BUY operational pattern while preserving all SELL-specific tokens and single-submit gates.
+- Tests verify readable journal output, concise console output, adaptive counters, submit-fast events, deferred flush completion, and one-confirm behavior.
+
 ## 7. Commands To Run After Each Ticket
 
 Run after every ticket:

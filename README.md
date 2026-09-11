@@ -261,6 +261,8 @@ Current conservative timing defaults are `after_row_select_ms=1000`, `after_open
 
 The Favorite SELL CLI mirrors that guarded pattern without sharing BUY submit authority. It captures `sell.min_price`, recognizes it with the selected profile's dedicated `sell.min_price` template library (`0-9`, `B`, `M`, `dot`, and legacy `comma`), validates a changed min-price ratio, and keeps the proven SELL modal open. Monitor-test stops before selection; reset-price-test permits one `sell.min_price_click` and no confirmation; execute additionally requires `CONFIRM_SINGLE_SELL`, `TRUST_SELL_MIN_PRICE_CLICK`, `ARM SINGLE SELL`, and a registry `favorite_sell=validated` capability. Post-submit verification reads only `sell.order_table_first_row` and succeeds when price equals `CurrentMinPrice` and quantity is less than 3. The SELL CLI is not wired into PySide6.
 
+SELL observability now includes the same operational output classes used by BUY: `--price-read-console`, `--price-read-log-file`, optional failed-read lines, structured events, and result JSON metadata for reset-window state, recovery, adaptive pacing, reset-to-confirm/post-verification timing, and submit-fast timing. SELL submit-fast uses `--submit-fast-after-min-price-click-ms`; enabling measurement does not change profile, OCR, focus/region checks, token gates, intent-before-confirm, or the one-confirm invariant.
+
 Safe no-action information command:
 
 ```powershell

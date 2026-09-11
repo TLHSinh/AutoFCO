@@ -370,6 +370,11 @@ class LiveSellResult:
     submission_guard: dict[str, Any]
     reset_price_selection_guard: dict[str, Any]
     events: tuple[LiveSellEvent, ...]
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "events", tuple(self.events))
+        object.__setattr__(self, "metadata", deepcopy(self.metadata))
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -385,4 +390,5 @@ class LiveSellResult:
             "submission_guard": deepcopy(self.submission_guard),
             "reset_price_selection_guard": deepcopy(self.reset_price_selection_guard),
             "events": [item.to_dict() for item in self.events],
+            "metadata": deepcopy(self.metadata),
         }

@@ -14,7 +14,7 @@ cd C:\Users\ASUS\OneDrive\Desktop\AUTO
 |---|---|---:|---|
 | Favorite BUY 1920x1080 | Validated | Có, qua đầy đủ gate | Có |
 | Favorite BUY 1600x900 | Validated | Có, qua đầy đủ gate | Có |
-| Favorite SELL 1920x1080 | Unvalidated | Không | Chưa kết nối UI |
+| Favorite SELL 1920x1080 | Validated | Có, qua đầy đủ gate | Chưa kết nối UI |
 | Favorite SELL 1600x900 | Unvalidated | Không | Chưa kết nối UI |
 | List Order BUY/SELL | Unvalidated/thử nghiệm | Không ở trạng thái hiện tại | Không |
 
@@ -322,8 +322,12 @@ Sau khi nhập đúng arming phrase, chuyển thủ công sang FC Online. Workfl
 Chọn row, mở BUY, đọc max price, cancel rồi dừng; không chọn max price và không confirm:
 
 ```powershell
-python scripts/run_live_buy_workflow.py --mode click-smoke-test --enable-real-actions --workflow buy --favorite-row-index 3 --start-now --verify-window --title-contains "FC ONLINE" --fixed-profile auto --profile-registry configs/fixed_profiles/profile_registry.json --coordinate-mode physical --engine auto --max-price-ocr-source digit-template --digit-template-template-dir auto
+python scripts/run_live_buy_workflow.py --mode click-smoke-test --enable-real-actions --workflow buy --favorite-row-index 3 --start-now --verify-window --title-contains "FC ONLINE" --fixed-profile auto --profile-registry configs/fixed_profiles/profile_registry.json --coordinate-mode physical --engine auto --foreground-acquire-timeout-ms 10000 --foreground-poll-ms 100 --foreground-stable-ms 300 --after-row-select-ms 1000 --after-open-click-ms 500 --after-cancel-click-ms 200 --buy-window-open-timeout-ms 4000 --ocr-retry-delay-ms 50 --price-read-console --price-read-log-file exports/logs/buy_click_smoke_price_reads.log --include-failed-price-reads --log-file exports/logs/buy_click_smoke_events.log --output-json exports/diagnostics/buy_click_smoke_result.json
 ```
+
+`click-smoke-test` BUY dùng OCR engine để chứng minh modal mở. Không truyền
+`--max-price-ocr-source digit-template` cho mode này; digit-template decision chỉ được hỗ trợ trong
+`monitor-test`, `reset-price-test` và `execute`.
 
 Khi được hỏi, nhập chính xác:
 
@@ -336,7 +340,7 @@ ARM CLICK SMOKE TEST
 Đây là mode có click thật nhưng tuyệt đối không có submit token, không click max-price selection và không confirm:
 
 ```powershell
-python scripts/run_live_buy_workflow.py --mode monitor-test --enable-real-actions --workflow buy --favorite-row-index 3 --start-now --verify-window --title-contains "FC ONLINE" --fixed-profile auto --profile-registry configs/fixed_profiles/profile_registry.json --coordinate-mode physical --engine auto --max-price-ocr-source digit-template --digit-template-template-dir auto --reset-window-start 12:10:00 --reset-window-end 13:22:00 --reset-ratio-min 0.70 --reset-ratio-max 1.50 --max-iterations 80 --max-monitor-seconds 0 --favorite-page-ready-policy delay-only --timeout-recovery-policy favorite-row-reload --timeout-recovery-anchor-row-index 1 --timeout-recovery-anchor-row-delay-ms 350 --timeout-recovery-target-row-delay-ms 1000 --timeout-recovery-max-attempts 20 --row-reload-on-reset-candidate-rejected --foreground-acquire-timeout-ms 10000 --foreground-poll-ms 100 --foreground-stable-ms 300 --after-row-select-ms 1000 --after-open-click-ms 500 --after-cancel-click-ms 200 --buy-window-open-timeout-ms 4000 --ocr-retry-delay-ms 50 --loop-delay-ms 0 --price-read-console --price-read-log-file exports/logs/buy_monitor_price_reads.log --log-file exports/logs/buy_monitor_events.log
+python scripts/run_live_buy_workflow.py --mode monitor-test --enable-real-actions --workflow buy --favorite-row-index 3 --start-now --verify-window --title-contains "FC ONLINE" --fixed-profile auto --profile-registry configs/fixed_profiles/profile_registry.json --coordinate-mode physical --engine auto --max-price-ocr-source digit-template --digit-template-template-dir auto --reset-window-start 12:10:00 --reset-window-end 13:22:00 --reset-ratio-min 0.70 --reset-ratio-max 1.50 --max-iterations 80 --max-monitor-seconds 0 --favorite-page-ready-policy delay-only --timeout-recovery-policy favorite-row-reload --timeout-recovery-anchor-row-index 1 --timeout-recovery-anchor-row-delay-ms 350 --timeout-recovery-target-row-delay-ms 1000 --timeout-recovery-max-attempts 20 --row-reload-on-reset-candidate-rejected --foreground-acquire-timeout-ms 10000 --foreground-poll-ms 100 --foreground-stable-ms 300 --after-row-select-ms 1000 --after-open-click-ms 500 --after-cancel-click-ms 200 --buy-window-open-timeout-ms 4000 --ocr-retry-delay-ms 50 --loop-delay-ms 0 --price-read-console --price-read-log-file exports/logs/buy_monitor_price_reads.log --include-failed-price-reads --log-file exports/logs/buy_monitor_events.log --output-json exports/diagnostics/buy_monitor_result.json
 ```
 
 Arming:
@@ -352,7 +356,7 @@ ARM BUY MONITOR TEST
 Mode này dừng trước confirm nhưng sẽ click `buy.max_price_click` đúng một lần sau reset candidate hợp lệ:
 
 ```powershell
-python scripts/run_live_buy_workflow.py --mode reset-price-test --enable-real-actions --workflow buy --favorite-row-index 3 --start-now --verify-window --title-contains "FC ONLINE" --fixed-profile auto --profile-registry configs/fixed_profiles/profile_registry.json --coordinate-mode physical --engine auto --max-price-ocr-source digit-template --digit-template-template-dir auto --reset-window-start 12:10:00 --reset-window-end 13:22:00 --reset-ratio-min 0.70 --reset-ratio-max 1.50 --max-iterations 80 --max-monitor-seconds 0 --favorite-page-ready-policy delay-only --timeout-recovery-policy favorite-row-reload --row-reload-on-reset-candidate-rejected --after-row-select-ms 1000 --after-open-click-ms 500 --after-cancel-click-ms 200 --after-max-price-click-ms 50 --buy-window-open-timeout-ms 4000 --ocr-retry-delay-ms 50 --loop-delay-ms 0 --log-file exports/logs/buy_reset_price_events.log --output-json exports/diagnostics/buy_reset_price_result.json
+python scripts/run_live_buy_workflow.py --mode reset-price-test --enable-real-actions --workflow buy --favorite-row-index 3 --start-now --verify-window --title-contains "FC ONLINE" --fixed-profile auto --profile-registry configs/fixed_profiles/profile_registry.json --coordinate-mode physical --engine auto --max-price-ocr-source digit-template --digit-template-template-dir auto --reset-window-start 12:10:00 --reset-window-end 13:22:00 --reset-ratio-min 0.70 --reset-ratio-max 1.50 --max-iterations 80 --max-monitor-seconds 0 --favorite-page-ready-policy delay-only --timeout-recovery-policy favorite-row-reload --timeout-recovery-anchor-row-index 1 --timeout-recovery-anchor-row-delay-ms 350 --timeout-recovery-target-row-delay-ms 1000 --timeout-recovery-max-attempts 20 --row-reload-on-reset-candidate-rejected --foreground-acquire-timeout-ms 10000 --foreground-poll-ms 100 --foreground-stable-ms 300 --after-row-select-ms 1000 --after-open-click-ms 500 --after-cancel-click-ms 200 --after-max-price-click-ms 50 --buy-window-open-timeout-ms 4000 --ocr-retry-delay-ms 50 --loop-delay-ms 0 --price-read-console --price-read-log-file exports/logs/buy_reset_price_reads.log --include-failed-price-reads --log-file exports/logs/buy_reset_price_events.log --output-json exports/diagnostics/buy_reset_price_result.json
 ```
 
 Arming:
@@ -366,7 +370,7 @@ ARM BUY RESET PRICE TEST
 Lệnh dưới đây có thể submit một BUY thật. Hãy đổi row và thời gian trước khi chạy:
 
 ```powershell
-python scripts/run_live_buy_workflow.py --mode execute --enable-real-actions --allow-submit-buy --confirm-submit-token CONFIRM_SINGLE_BUY --trusted-max-price-click-token TRUST_BUY_MAX_PRICE_CLICK --workflow buy --favorite-row-index 3 --start-now --verify-window --title-contains "FC ONLINE" --fixed-profile auto --profile-registry configs/fixed_profiles/profile_registry.json --coordinate-mode physical --engine auto --max-price-ocr-source digit-template --digit-template-template-dir auto --reset-window-start 12:10:00 --reset-window-end 13:22:00 --reset-ratio-min 0.70 --reset-ratio-max 1.50 --max-iterations 0 --max-monitor-seconds 0 --favorite-page-ready-policy delay-only --timeout-recovery-policy favorite-row-reload --timeout-recovery-anchor-row-index 1 --timeout-recovery-anchor-row-delay-ms 350 --timeout-recovery-target-row-delay-ms 1000 --timeout-recovery-max-attempts 40 --row-reload-on-reset-candidate-rejected --adaptive-pacing-enabled --adaptive-pacing-fast-iterations 35 --adaptive-pacing-slow-iterations 10 --adaptive-pacing-slowdown-percent 250 --submit-fast-path --submit-fast-after-max-price-click-ms 20 --submit-fast-force-fast-timing --submit-fast-defer-noncritical-flush --submit-fast-precompute-static-prechecks --submit-fast-skip-confirm-button-ready --allow-submit-fast-readiness-skip-under-50ms --foreground-acquire-timeout-ms 10000 --foreground-poll-ms 100 --foreground-stable-ms 300 --after-row-select-ms 1000 --after-open-click-ms 500 --after-cancel-click-ms 200 --after-max-price-click-ms 50 --after-confirm-click-ms 100 --post-submit-reopen-delay-ms 200 --post-submit-verify-timeout-ms 10000 --post-submit-verify-poll-ms 100 --order-row-ocr-retry-limit 10 --order-row-ocr-retry-delay-ms 100 --buy-window-open-timeout-ms 4000 --ocr-retry-delay-ms 50 --loop-delay-ms 0 --success-quantity-less-than 5 --price-read-console --price-read-log-file exports/logs/buy_execute_price_reads.log --log-file exports/logs/buy_execute_events.log --output-json exports/diagnostics/buy_execute_result.json
+python scripts/run_live_buy_workflow.py --mode execute --enable-real-actions --allow-submit-buy --confirm-submit-token CONFIRM_SINGLE_BUY --trusted-max-price-click-token TRUST_BUY_MAX_PRICE_CLICK --workflow buy --favorite-row-index 3 --start-now --verify-window --title-contains "FC ONLINE" --fixed-profile auto --profile-registry configs/fixed_profiles/profile_registry.json --coordinate-mode physical --engine auto --max-price-ocr-source digit-template --digit-template-template-dir auto --reset-window-start 12:10:00 --reset-window-end 13:22:00 --reset-ratio-min 0.70 --reset-ratio-max 1.50 --max-iterations 0 --max-monitor-seconds 0 --favorite-page-ready-policy delay-only --timeout-recovery-policy favorite-row-reload --timeout-recovery-anchor-row-index 1 --timeout-recovery-anchor-row-delay-ms 350 --timeout-recovery-target-row-delay-ms 1000 --timeout-recovery-max-attempts 40 --row-reload-on-reset-candidate-rejected --adaptive-pacing-enabled --adaptive-pacing-fast-iterations 35 --adaptive-pacing-slow-iterations 10 --adaptive-pacing-slowdown-percent 250 --submit-fast-path --submit-fast-after-max-price-click-ms 20 --submit-fast-force-fast-timing --submit-fast-defer-noncritical-flush --submit-fast-precompute-static-prechecks --submit-fast-skip-confirm-button-ready --allow-submit-fast-readiness-skip-under-50ms --foreground-acquire-timeout-ms 10000 --foreground-poll-ms 100 --foreground-stable-ms 300 --after-row-select-ms 1000 --after-open-click-ms 500 --after-cancel-click-ms 200 --after-max-price-click-ms 50 --after-confirm-click-ms 100 --post-submit-reopen-delay-ms 200 --post-submit-verify-timeout-ms 10000 --post-submit-verify-poll-ms 100 --order-row-ocr-retry-limit 10 --order-row-ocr-retry-delay-ms 100 --buy-window-open-timeout-ms 4000 --ocr-retry-delay-ms 50 --loop-delay-ms 0 --success-quantity-less-than 5 --price-read-console --price-read-log-file exports/logs/buy_execute_price_reads.log --include-failed-price-reads --log-file exports/logs/buy_execute_events.log --output-json exports/diagnostics/buy_execute_result.json
 ```
 
 Arming:
@@ -430,7 +434,7 @@ Trạng thái capability được quản lý riêng theo từng profile:
 Đây là lệnh live có click mở/cancel SELL nhưng không chọn min price và không confirm:
 
 ```powershell
-python scripts/run_live_sell_workflow.py --mode monitor-test --enable-real-actions --workflow sell --favorite-row-index 3 --start-now --verify-window --title-contains "FC ONLINE" --fixed-profile auto --profile-registry configs/fixed_profiles/profile_registry.json --coordinate-mode physical --engine auto --min-price-ocr-source digit-template --digit-template-template-dir auto --allow-unvalidated-profile-diagnostic --reset-window-start 18:30:00 --reset-window-end 18:50:00 --reset-ratio-min 0.70 --reset-ratio-max 1.50 --max-iterations 5 --max-monitor-seconds 30 --favorite-page-ready-policy delay-only --timeout-recovery-policy favorite-row-reload --timeout-recovery-anchor-row-index 1 --timeout-recovery-anchor-row-delay-ms 350 --timeout-recovery-target-row-delay-ms 1000 --timeout-recovery-max-attempts 20 --foreground-acquire-timeout-ms 10000 --foreground-poll-ms 100 --foreground-stable-ms 300 --after-row-select-ms 1000 --after-open-click-ms 500 --after-cancel-click-ms 200 --sell-window-open-timeout-ms 4000 --ocr-retry-delay-ms 50 --loop-delay-ms 0 --log-file exports/logs/sell_monitor_events.log
+python scripts/run_live_sell_workflow.py --mode monitor-test --enable-real-actions --workflow sell --favorite-row-index 3 --start-now --verify-window --title-contains "FC ONLINE" --fixed-profile auto --profile-registry configs/fixed_profiles/profile_registry.json --coordinate-mode physical --engine auto --min-price-ocr-source digit-template --digit-template-template-dir auto --allow-unvalidated-profile-diagnostic --reset-window-start 18:30:00 --reset-window-end 18:50:00 --reset-ratio-min 0.70 --reset-ratio-max 1.50 --max-iterations 5 --max-monitor-seconds 30 --favorite-page-ready-policy delay-only --timeout-recovery-policy favorite-row-reload --timeout-recovery-anchor-row-index 1 --timeout-recovery-anchor-row-delay-ms 350 --timeout-recovery-target-row-delay-ms 1000 --timeout-recovery-max-attempts 20 --foreground-acquire-timeout-ms 10000 --foreground-poll-ms 100 --foreground-stable-ms 300 --after-row-select-ms 1000 --after-open-click-ms 500 --after-cancel-click-ms 200 --sell-window-open-timeout-ms 4000 --ocr-retry-delay-ms 50 --loop-delay-ms 0 --price-read-console --price-read-log-file exports/logs/sell_monitor_price_reads.log --include-failed-price-reads --log-file exports/logs/sell_monitor_events.log --output-json exports/diagnostics/sell_monitor_result.json
 ```
 
 Arming:
@@ -458,12 +462,43 @@ Execute SELL luôn bắt buộc:
 
 Không dùng `CONFIRM_SINGLE_BUY` hoặc `TRUST_BUY_MAX_PRICE_CLICK` cho SELL.
 
-### 9.5 SELL Execute cho profile 1920×1080 đã validated
+### 9.5 SELL click smoke test
+
+Mode này chọn row, mở SELL, đọc min price, cancel rồi dừng. Nó không click min-price và không
+confirm. Vì `click-smoke-test` không có quyền diagnostic unvalidated, lệnh chỉ chạy khi geometry
+khớp profile có `favorite_sell=validated`:
+
+```powershell
+python scripts/run_live_sell_workflow.py --mode click-smoke-test --enable-real-actions --workflow sell --favorite-row-index 3 --start-now --verify-window --title-contains "FC ONLINE" --fixed-profile auto --profile-registry configs/fixed_profiles/profile_registry.json --coordinate-mode physical --engine auto --min-price-ocr-source digit-template --digit-template-template-dir auto --foreground-acquire-timeout-ms 10000 --foreground-poll-ms 100 --foreground-stable-ms 300 --after-row-select-ms 1000 --after-open-click-ms 500 --after-cancel-click-ms 200 --sell-window-open-timeout-ms 4000 --ocr-retry-delay-ms 50 --price-read-console --price-read-log-file exports/logs/sell_click_smoke_price_reads.log --include-failed-price-reads --log-file exports/logs/sell_click_smoke_events.log --output-json exports/diagnostics/sell_click_smoke_result.json
+```
+
+Arming:
+
+```text
+ARM SELL CLICK SMOKE TEST
+```
+
+### 9.6 SELL Reset-Price-Test
+
+Mode này monitor tới reset hợp lệ, click `sell.min_price_click` đúng một lần rồi dừng trước confirm.
+Không dùng `--allow-unvalidated-profile-diagnostic`; capability SELL phải là `validated`:
+
+```powershell
+python scripts/run_live_sell_workflow.py --mode reset-price-test --enable-real-actions --workflow sell --favorite-row-index 3 --start-now --verify-window --title-contains "FC ONLINE" --fixed-profile auto --profile-registry configs/fixed_profiles/profile_registry.json --coordinate-mode physical --engine auto --min-price-ocr-source digit-template --digit-template-template-dir auto --reset-window-start 18:30:00 --reset-window-end 18:50:00 --reset-ratio-min 0.60 --reset-ratio-max 1.50 --max-iterations 80 --max-monitor-seconds 0 --favorite-page-ready-policy delay-only --timeout-recovery-policy favorite-row-reload --timeout-recovery-anchor-row-index 1 --timeout-recovery-anchor-row-delay-ms 350 --timeout-recovery-target-row-delay-ms 1000 --timeout-recovery-max-attempts 20 --row-reload-on-reset-candidate-rejected --foreground-acquire-timeout-ms 10000 --foreground-poll-ms 100 --foreground-stable-ms 300 --after-row-select-ms 1000 --after-open-click-ms 500 --after-cancel-click-ms 200 --after-min-price-click-ms 150 --sell-window-open-timeout-ms 4000 --ocr-retry-delay-ms 50 --loop-delay-ms 0 --price-read-console --price-read-log-file exports/logs/sell_reset_price_reads.log --include-failed-price-reads --log-file exports/logs/sell_reset_price_events.log --output-json exports/diagnostics/sell_reset_price_result.json
+```
+
+Arming:
+
+```text
+ARM SELL RESET PRICE TEST
+```
+
+### 9.7 SELL Execute bảo thủ cho profile 1920×1080 đã validated
 
 Đây là lệnh Execute bảo thủ: vẫn chạy `confirm_button_ready()`, không bật submit-fast và không skip readiness. Hãy thay thời gian reset trước khi chạy:
 
 ```powershell
-python scripts/run_live_sell_workflow.py --mode execute --enable-real-actions --allow-submit-sell --confirm-submit-token CONFIRM_SINGLE_SELL --trusted-min-price-click-token TRUST_SELL_MIN_PRICE_CLICK --workflow sell --favorite-row-index 3 --start-now --verify-window --title-contains "FC ONLINE" --fixed-profile auto --profile-registry configs/fixed_profiles/profile_registry.json --coordinate-mode physical --engine auto --min-price-ocr-source digit-template --digit-template-template-dir auto --reset-window-start HH:MM:SS --reset-window-end HH:MM:SS --reset-ratio-min 0.60 --reset-ratio-max 1.50 --max-iterations 0 --max-monitor-seconds 0 --favorite-page-ready-policy delay-only --timeout-recovery-policy favorite-row-reload --timeout-recovery-anchor-row-index 1 --timeout-recovery-anchor-row-delay-ms 350 --timeout-recovery-target-row-delay-ms 1000 --timeout-recovery-max-attempts 20 --foreground-acquire-timeout-ms 10000 --foreground-poll-ms 100 --foreground-stable-ms 300 --after-row-select-ms 1000 --after-open-click-ms 500 --after-cancel-click-ms 200 --after-min-price-click-ms 150 --after-confirm-click-ms 150 --post-submit-reopen-delay-ms 700 --post-submit-verify-timeout-ms 4000 --post-submit-verify-poll-ms 150 --order-row-ocr-retry-limit 5 --order-row-ocr-retry-delay-ms 150 --sell-window-open-timeout-ms 4000 --ocr-retry-delay-ms 50 --loop-delay-ms 0 --success-quantity-less-than 3 --log-file exports/logs/sell_execute_events.log --output-json exports/diagnostics/sell_execute_result.json
+python scripts/run_live_sell_workflow.py --mode execute --enable-real-actions --allow-submit-sell --confirm-submit-token CONFIRM_SINGLE_SELL --trusted-min-price-click-token TRUST_SELL_MIN_PRICE_CLICK --workflow sell --favorite-row-index 3 --start-now --verify-window --title-contains "FC ONLINE" --fixed-profile auto --profile-registry configs/fixed_profiles/profile_registry.json --coordinate-mode physical --engine auto --min-price-ocr-source digit-template --digit-template-template-dir auto --reset-window-start HH:MM:SS --reset-window-end HH:MM:SS --reset-ratio-min 0.60 --reset-ratio-max 1.50 --max-iterations 0 --max-monitor-seconds 0 --favorite-page-ready-policy delay-only --timeout-recovery-policy favorite-row-reload --timeout-recovery-anchor-row-index 1 --timeout-recovery-anchor-row-delay-ms 350 --timeout-recovery-target-row-delay-ms 1000 --timeout-recovery-max-attempts 20 --row-reload-on-reset-candidate-rejected --adaptive-pacing-enabled --adaptive-pacing-fast-iterations 35 --adaptive-pacing-slow-iterations 10 --adaptive-pacing-slowdown-percent 250 --foreground-acquire-timeout-ms 10000 --foreground-poll-ms 100 --foreground-stable-ms 300 --after-row-select-ms 1000 --after-open-click-ms 500 --after-cancel-click-ms 200 --after-min-price-click-ms 150 --after-confirm-click-ms 150 --post-submit-reopen-delay-ms 700 --post-submit-verify-timeout-ms 4000 --post-submit-verify-poll-ms 150 --order-row-ocr-retry-limit 5 --order-row-ocr-retry-delay-ms 150 --sell-window-open-timeout-ms 4000 --ocr-retry-delay-ms 50 --loop-delay-ms 0 --success-quantity-less-than 3 --price-read-console --price-read-log-file exports/logs/sell_execute_price_reads.log --include-failed-price-reads --log-file exports/logs/sell_execute_events.log --output-json exports/diagnostics/sell_execute_result.json
 ```
 
 Arming bắt buộc, chỉ nhập khi CLI yêu cầu:
@@ -474,7 +509,48 @@ ARM SINGLE SELL
 
 Trước khi chạy, người dùng vẫn phải tự mở đúng trang Favorite, kiểm tra đúng cầu thủ ở row đã chọn và bảo đảm FC Online là cửa sổ duy nhất khớp profile. Execute vẫn yêu cầu reset candidate hợp lệ, modal SELL proven-open, đúng một `sell.min_price_click`, intent trước confirm, tối đa một confirm, toàn bộ window/focus/region/policy guard và xác minh trực tiếp `sell.order_table_first_row`.
 
-### 9.6 Quy trình xác thực SELL cho profile còn unvalidated
+### 9.8 SELL Execute submit-fast có giữ confirm readiness
+
+Chỉ dùng sau khi lệnh bảo thủ và Monitor-Test đã ổn định. Lệnh này giảm riêng thời gian từ
+min-price click tới preflight/confirm còn 20 ms, nhưng vẫn giữ `confirm_button_ready()` và toàn bộ
+guard còn lại:
+
+```powershell
+python scripts/run_live_sell_workflow.py --mode execute --enable-real-actions --allow-submit-sell --confirm-submit-token CONFIRM_SINGLE_SELL --trusted-min-price-click-token TRUST_SELL_MIN_PRICE_CLICK --workflow sell --favorite-row-index 3 --start-now --verify-window --title-contains "FC ONLINE" --fixed-profile auto --profile-registry configs/fixed_profiles/profile_registry.json --coordinate-mode physical --engine auto --min-price-ocr-source digit-template --digit-template-template-dir auto --reset-window-start HH:MM:SS --reset-window-end HH:MM:SS --reset-ratio-min 0.60 --reset-ratio-max 1.50 --max-iterations 0 --max-monitor-seconds 0 --favorite-page-ready-policy delay-only --timeout-recovery-policy favorite-row-reload --timeout-recovery-anchor-row-index 1 --timeout-recovery-anchor-row-delay-ms 350 --timeout-recovery-target-row-delay-ms 1000 --timeout-recovery-max-attempts 20 --row-reload-on-reset-candidate-rejected --adaptive-pacing-enabled --adaptive-pacing-fast-iterations 35 --adaptive-pacing-slow-iterations 10 --adaptive-pacing-slowdown-percent 250 --submit-fast-path --submit-fast-after-min-price-click-ms 20 --submit-fast-force-fast-timing --submit-fast-defer-noncritical-flush --submit-fast-precompute-static-prechecks --foreground-acquire-timeout-ms 10000 --foreground-poll-ms 100 --foreground-stable-ms 300 --after-row-select-ms 1000 --after-open-click-ms 500 --after-cancel-click-ms 200 --after-min-price-click-ms 150 --after-confirm-click-ms 150 --post-submit-reopen-delay-ms 700 --post-submit-verify-timeout-ms 4000 --post-submit-verify-poll-ms 150 --order-row-ocr-retry-limit 5 --order-row-ocr-retry-delay-ms 150 --sell-window-open-timeout-ms 4000 --ocr-retry-delay-ms 50 --loop-delay-ms 0 --success-quantity-less-than 3 --price-read-console --price-read-log-file exports/logs/sell_execute_price_reads_submit_fast_20.log --include-failed-price-reads --log-file exports/logs/sell_execute_events_submit_fast_20.log --output-json exports/diagnostics/sell_execute_result_submit_fast_20.json
+```
+
+Arming vẫn là:
+
+```text
+ARM SINGLE SELL
+```
+
+Lệnh khuyến nghị này không dùng `--submit-fast-skip-confirm-button-ready`. Việc bỏ readiness là
+opt-in rủi ro cao hơn và không phải cấu hình mặc định trong tài liệu vận hành.
+
+### 9.9 Log và đo hiệu năng SELL
+
+SELL hỗ trợ ba output độc lập giống BUY:
+
+- `--log-file`: structured event log đầy đủ.
+- `--price-read-log-file`: journal dễ đọc với `BASELINE`, `READ #`, min-price click, timing và `SUMMARY`.
+- `--output-json`: kết quả máy đọc được, gồm `price_read_summary`, reset-window, recovery, adaptive pacing, submit timing và submit-fast timing.
+
+`--price-read-console` in ngắn gọn từng giá đã chấp nhận ra console. `--include-failed-price-reads` bổ sung các lần OCR thất bại vào journal; mặc định chúng vẫn có trong structured event log nhưng không làm journal dài thêm.
+
+Submit-fast SELL dùng tên đúng theo nghiệp vụ:
+
+```text
+--submit-fast-path
+--submit-fast-after-min-price-click-ms 20
+--submit-fast-force-fast-timing
+--submit-fast-defer-noncritical-flush
+--submit-fast-precompute-static-prechecks
+```
+
+Các flag trên cho phép đo thời gian từ reset đến min-price click, confirm và post-submit verification. Mặc định vẫn giữ `confirm_button_ready()`. Chỉ dùng `--submit-fast-skip-confirm-button-ready` cùng acknowledgment dưới 50 ms sau khi đã review bằng chứng riêng; flag này chỉ bỏ readiness check đó, không bỏ các guard còn lại.
+
+### 9.10 Quy trình xác thực SELL cho profile còn unvalidated
 
 1. Capture Favorite và SELL modal ở từng geometry bằng lệnh mục 6.
 2. Kiểm tra `sell.min_price`, `sell.min_price_click`, confirm/cancel bbox và `sell.order_table_first_row`.
@@ -623,6 +699,22 @@ Các event quan trọng khi đọc log BUY:
 - Kết quả post-submit cho biết đã xác minh được order row hay chưa.
 
 Không đồng nhất `BUY_CONFIRM_CLICKED` với `SUCCESS`: submit có thể đã xảy ra nhưng bước xác minh sau đó thất bại. Khi gặp trạng thái submitted-but-not-verified, không chạy lại Execute theo phản xạ; hãy kiểm tra game và result JSON trước.
+
+Các event quan trọng khi đọc log SELL:
+
+- `MIN_PRICE_DECISION_READ_ACCEPTED`: OCR min price bằng digit-template đã được chấp nhận.
+- `RESET_CANDIDATE_VALIDATED`: giá SELL thay đổi và ratio đã vượt qua validation.
+- `RESET_MIN_PRICE_CLICKED`: `sell.min_price_click` đã được thực thi đúng một lần.
+- `SUBMISSION_INTENT_RECORDED`: intent SELL đã được ghi trước confirm.
+- `SELL_CONFIRM_CLICKED`: confirm SELL thật đã được thực thi đúng một lần.
+- `ORDER_ROW_READ_ACCEPTED` / `ORDER_ROW_READ_FAILED`: kết quả từng lần đọc trực tiếp first row.
+- `SUBMIT_FAST_TIMING_SUMMARY`: tổng hợp timing của fast path nếu được bật.
+
+Trong result JSON SELL, xem `metadata.price_read_summary` để đọc toàn cảnh run; xem
+`metadata.submit_timing` cho các mốc reset/min-price/confirm/post-verify và
+`metadata.submit_fast_timing` cho từng khoảng thời gian nhỏ của fast path. `metadata.adaptive_pacing`
+và `metadata.timeout_recovery` cho biết số iteration fast/slow, số lần reload và số blind cancel đã
+được chặn. Tương tự BUY, `SELL_CONFIRM_CLICKED` không đồng nghĩa kết quả cuối đã được xác minh.
 
 ## 15. Xử lý lỗi thường gặp
 

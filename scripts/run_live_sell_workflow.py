@@ -59,6 +59,7 @@ from fc_auto.workflow.live_sell_workflow import (
     LiveSellEventRecorder,
     LiveSellWorkflow,
 )
+from fc_auto.workflow.sell_price_read_journal import SellPriceReadJournal
 from fc_auto.workflow.sell_state_verifier import FixedRegionSellTemplateReadiness, SellStateVerifier
 
 from scripts import run_live_buy_workflow as buy_cli
@@ -70,9 +71,6 @@ _UNSUPPORTED_INHERITED_OPTIONS = frozenset(
         "--price-input-verify-timeout-ms",
         "--price-input-poll-ms",
         "--price-input-stable-reads",
-        "--price-read-log-file",
-        "--include-failed-price-reads",
-        "--price-read-console",
     }
 )
 
@@ -268,6 +266,9 @@ def main(
         if args.output_json is not None:
             buy_cli._write_json(args.output_json, result.to_dict())
             output(f"Output JSON: {args.output_json}")
+        journal = getattr(workflow, "price_journal", None)
+        if journal is not None and journal.actual_log_path is not None:
+            output(f"Price read journal: {journal.actual_log_path}")
         output(
             f"Status: {result.final_state.value}; success={str(result.success).lower()}; "
             f"confirm_click_count={result.submission_guard['confirmation_click_count']}"
@@ -484,6 +485,25 @@ def _build_workflow(
         config=LogConfig(log_dir=log_path.parent, file_name=log_path.name),
     )
     recorder = LiveSellEventRecorder(structured_logger=logger)
+    workflow_started_at = datetime.now().astimezone()
+    price_journal = SellPriceReadJournal(
+        run_id=run_id,
+        mode=args.mode,
+        favorite_row=config.row_target_id,
+        workflow_started_at=workflow_started_at,
+        clock=lambda: datetime.now().astimezone(),
+        monotonic=time_module.monotonic,
+        log_path=args.price_read_log_file,
+        console_output=print if args.price_read_console else None,
+        include_failed_price_reads=args.include_failed_price_reads,
+        reset_window_start=config.reset_window_start,
+        reset_window_end=config.reset_window_end,
+        favorite_page_ready_policy=config.favorite_page_ready_policy,
+        after_cancel_click_ms=config.timing.after_cancel_click_ms,
+        min_price_ocr_source="digit-template",
+        max_iterations_user_value=config.timing.max_iterations,
+        max_monitor_seconds_user_value=config.timing.max_monitor_seconds,
+    )
     digit_service = DigitTemplateShadowService(
         _build_sell_digit_template_config(
             args,
@@ -512,6 +532,7 @@ def _build_workflow(
         digit_template_service=digit_service,
         action_executor=executor,
         recorder=recorder,
+        price_journal=price_journal,
         stop_requested=lambda: not safety.can_execute_action(),
         run_id=run_id,
     )

@@ -105,6 +105,19 @@ class RunLiveSellWorkflowScriptTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertTrue(any("does not use" in line for line in output))
 
+    def test_sell_price_read_journal_options_are_supported(self) -> None:
+        args = script.build_parser().parse_args(
+            [
+                "--price-read-console",
+                "--price-read-log-file", "exports/logs/sell_price_reads.log",
+                "--include-failed-price-reads",
+            ]
+        )
+        self.assertTrue(args.price_read_console)
+        self.assertEqual(args.price_read_log_file, Path("exports/logs/sell_price_reads.log"))
+        self.assertTrue(args.include_failed_price_reads)
+        self.assertNotIn("--price-read-console", script._UNSUPPORTED_INHERITED_OPTIONS)
+
     def test_registry_validates_only_reviewed_1920_sell_capability(self) -> None:
         registry = ROOT / "configs/fixed_profiles/profile_registry.json"
         self.assertEqual(
