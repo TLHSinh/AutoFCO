@@ -116,6 +116,8 @@ if PYSIDE_AVAILABLE:
         def __init__(self) -> None:
             super().__init__("Safety and Controls")
             self._admin_enabled = True
+            self._workflow = "buy"
+            self._language = "vi"
             root = QVBoxLayout(self)
             self.submit_token_status_label = QLabel("Submit tokens: Configured")
             self.submit_token_status_label.setWordWrap(True)
@@ -180,25 +182,56 @@ if PYSIDE_AVAILABLE:
 
         def retranslate_ui(self, translator: Any) -> None:
             vietnamese = translator("tab.run") == "Chạy"
+            self._language = "vi" if vietnamese else "en"
             self.monitor_button.setText("Chạy thử" if vietnamese else "Monitor-Test")
-            self.execute_button.setText(translator("button.execute"))
+            workflow = self._workflow.upper()
+            action_vi = "bán" if self._workflow == "sell" else "mua"
+            self.execute_button.setText(
+                f"Chạy {action_vi} thật" if vietnamese else f"Execute {workflow}"
+            )
             self.stop_live_button.setText(translator("button.stop"))
             self.emergency_stop_live_button.setText(translator("button.emergency_stop"))
             self.submit_token_status_label.setText(
                 "Token submit: Đã cấu hình" if vietnamese else "Submit tokens: Configured"
             )
             self.submit_token_policy_label.setText(
-                "Chính sách token: CONFIRM_SINGLE_BUY | TRUST_BUY_MAX_PRICE_CLICK\n"
+                f"Chính sách token: {self._token_policy_text()}\n"
                 "Không chỉnh token khi chạy bình thường."
                 if vietnamese
-                else "Submit token policy: CONFIRM_SINGLE_BUY | TRUST_BUY_MAX_PRICE_CLICK\n"
+                else f"Submit token policy: {self._token_policy_text()}\n"
                 "Do not change tokens during normal use."
             )
             self.execute_ack_label.setText(
-                "Tôi hiểu đây là Execute Mode, workflow có thể đặt một lệnh BUY thật và thiết lập submit nhanh có thể giảm khả năng chịu độ trễ UI game."
+                f"Tôi hiểu đây là Execute Mode, workflow có thể đặt một lệnh {workflow} thật và thiết lập submit nhanh có thể giảm khả năng chịu độ trễ UI game."
                 if vietnamese
-                else "I understand this is Execute Mode, the workflow can submit one real BUY order, and submit-fast settings can reduce tolerance to game UI lag."
+                else f"I understand this is Execute Mode, the workflow can submit one real {workflow} order, and submit-fast settings can reduce tolerance to game UI lag."
             )
+
+        def set_workflow(self, workflow: str) -> None:
+            if workflow not in {"buy", "sell"}:
+                raise ValueError("Live workflow must be buy or sell.")
+            self._workflow = workflow
+            workflow_label = workflow.upper()
+            vietnamese = self._language == "vi"
+            action_vi = "bán" if workflow == "sell" else "mua"
+            self.execute_button.setText(
+                f"Chạy {action_vi} thật" if vietnamese else f"Execute {workflow_label}"
+            )
+            self.submit_token_policy_label.setText(
+                f"Chính sách token: {self._token_policy_text()}\nKhông chỉnh token khi chạy bình thường."
+                if vietnamese
+                else f"Submit token policy: {self._token_policy_text()}\nDo not change tokens during normal use."
+            )
+            self.execute_ack_label.setText(
+                f"Tôi hiểu đây là Execute Mode, workflow có thể đặt một lệnh {workflow_label} thật và thiết lập submit nhanh có thể giảm khả năng chịu độ trễ UI game."
+                if vietnamese
+                else f"I understand this is Execute Mode, the workflow can submit one real {workflow_label} order, and submit-fast settings can reduce tolerance to game UI lag."
+            )
+
+        def _token_policy_text(self) -> str:
+            if self._workflow == "sell":
+                return "CONFIRM_SINGLE_SELL | TRUST_SELL_MIN_PRICE_CLICK"
+            return "CONFIRM_SINGLE_BUY | TRUST_BUY_MAX_PRICE_CLICK"
         def set_live_running(self, running: bool) -> None:
             self.monitor_button.setEnabled(not running and self._admin_enabled)
             self.stop_live_button.setEnabled(running)

@@ -1057,7 +1057,54 @@ Acceptance criteria:
 Checklist includes tests.
 Checklist includes build.
 Checklist includes manual smoke test.
-Checklist includes safety verification. 11. Recommended Implementation Order
+Checklist includes safety verification.
+
+T-114: Responsive Operations Polish
+
+Goal:
+
+Refine the existing PySide6 operations UI so it behaves like a compact professional desktop
+application across narrow, comfortable, and dashboard widths without changing workflow logic.
+
+Files:
+
+src/fc_auto/ui/views/run_tab.py
+src/fc_auto/ui/widgets/app_header.py
+src/fc_auto/ui/main_window.py
+src/fc_auto/ui/theme.py
+
+Acceptance criteria:
+
+Run reflow uses the actual scroll-area viewport width.
+All five tabs remain visible at the practical 300px minimum width.
+Narrow Run layout prioritizes controls before configuration and avoids unnecessary form stacking.
+Global safety context is not duplicated inside the Run workspace.
+Soft Light has clear app, surface, input, border, and semantic-state hierarchy.
+Presentation changes do not alter commands, preflight, arming, tokens, or workflow safety gates.
+
+T-115: SELL Calibration Capture Actions
+
+Goal:
+
+Expose no-click Favorite, BUY, and SELL fixed-profile capture actions in Calibration and remove the
+large read-only region table from the operational UI.
+
+Files:
+
+src/fc_auto/ui/calibration_panel.py
+src/fc_auto/ui/live_buy_command_builder.py
+src/fc_auto/ui/main_window.py
+
+Acceptance criteria:
+
+Calibration provides Favorite, BUY modal, SELL modal, and open-folder actions.
+SELL capture uses only `sell.*` fixed-profile targets and the existing no-click diagnostic script.
+Favorite capture includes both BUY and SELL open-button regions.
+The Favorite/BUY Regions table and its filter checkbox are not created.
+Region metadata remains available to non-visual project APIs.
+Live workflow execution disables all three capture actions consistently.
+
+11. Recommended Implementation Order
 
 Implement in this order:
 

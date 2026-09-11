@@ -211,8 +211,9 @@ if PYSIDE_AVAILABLE:
     from fc_auto.ui.live_buy_models import (
         BUY_SPEED_PRESET_IDS,
         BUY_SPEED_PRESET_TIMINGS,
+        SELL_SPEED_PRESET_TIMINGS,
         LiveBuyUiConfig,
-        detect_buy_speed_preset,
+        detect_workflow_speed_preset,
     )
     from fc_auto.ui.widgets.collapsible_section import CollapsibleSection
     from fc_auto.ui.widgets.safe_numeric_input import (
@@ -233,6 +234,7 @@ if PYSIDE_AVAILABLE:
 
         def collect_live_config(self, base: LiveBuyUiConfig | None = None) -> LiveBuyUiConfig:
             config = base or LiveBuyUiConfig()
+            config.workflow = str(self.workflow_combo.currentData() or "buy")
             config.title_contains = self.title_input.text().strip()
             config.favorite_row_index = self.favorite_row_input.value()
             config.reset_window_start = self.reset_start_time.time().toString("HH:mm:ss")
@@ -254,22 +256,31 @@ if PYSIDE_AVAILABLE:
             config.after_row_select_ms = self.after_row_select_input.value()
             config.after_open_click_ms = self.after_open_input.value()
             config.after_cancel_click_ms = self.after_cancel_input.value()
-            config.after_max_price_click_ms = self.after_max_price_input.value()
+            if config.workflow == "sell":
+                config.after_min_price_click_ms = self.after_max_price_input.value()
+            else:
+                config.after_max_price_click_ms = self.after_max_price_input.value()
             config.after_confirm_click_ms = self.after_confirm_input.value()
             config.post_submit_reopen_delay_ms = self.post_submit_reopen_input.value()
             config.post_submit_verify_timeout_ms = self.post_submit_timeout_input.value()
             config.post_submit_verify_poll_ms = self.post_submit_poll_input.value()
             config.order_row_ocr_retry_limit = self.order_row_retry_limit_input.value()
             config.order_row_ocr_retry_delay_ms = self.order_row_retry_input.value()
-            config.speed_preset = detect_buy_speed_preset(config)
-            config.buy_window_open_timeout_ms = self.buy_window_timeout_input.value()
+            config.speed_preset = detect_workflow_speed_preset(config)
+            if config.workflow == "sell":
+                config.sell_window_open_timeout_ms = self.buy_window_timeout_input.value()
+            else:
+                config.buy_window_open_timeout_ms = self.buy_window_timeout_input.value()
             config.ocr_retry_delay_ms = self.ocr_retry_input.value()
             config.loop_delay_ms = self.loop_delay_input.value()
             config.adaptive_pacing_enabled = self.adaptive_pacing_checkbox.isChecked()
             config.adaptive_pacing_fast_iterations = self.adaptive_fast_input.value()
             config.adaptive_pacing_slow_iterations = self.adaptive_slow_input.value()
             config.adaptive_pacing_slowdown_percent = self.adaptive_percent_input.value()
-            config.submit_fast_after_max_price_click_ms = self.submit_fast_wait_input.value()
+            if config.workflow == "sell":
+                config.submit_fast_after_min_price_click_ms = self.submit_fast_wait_input.value()
+            else:
+                config.submit_fast_after_max_price_click_ms = self.submit_fast_wait_input.value()
             config.submit_fast_path = self.submit_fast_path_checkbox.isChecked()
             config.submit_fast_force_fast_timing = self.submit_fast_force_fast_checkbox.isChecked()
             config.submit_fast_defer_noncritical_flush = self.submit_fast_defer_flush_checkbox.isChecked()
@@ -286,6 +297,11 @@ if PYSIDE_AVAILABLE:
             return config
 
         def apply_live_config(self, config: LiveBuyUiConfig) -> None:
+            workflow_index = self.workflow_combo.findData(config.workflow)
+            if workflow_index >= 0:
+                self.workflow_combo.blockSignals(True)
+                self.workflow_combo.setCurrentIndex(workflow_index)
+                self.workflow_combo.blockSignals(False)
             self.title_input.setText(config.title_contains)
             self.favorite_row_input.setValue(config.favorite_row_index)
             self.reset_start_time.setTime(QTime.fromString(config.reset_window_start, "HH:mm:ss"))
@@ -298,20 +314,28 @@ if PYSIDE_AVAILABLE:
                 self.after_row_select_input: config.after_row_select_ms,
                 self.after_open_input: config.after_open_click_ms,
                 self.after_cancel_input: config.after_cancel_click_ms,
-                self.after_max_price_input: config.after_max_price_click_ms,
+                self.after_max_price_input: (
+                    config.after_min_price_click_ms
+                    if config.workflow == "sell"
+                    else config.after_max_price_click_ms
+                ),
                 self.after_confirm_input: config.after_confirm_click_ms,
                 self.post_submit_reopen_input: config.post_submit_reopen_delay_ms,
                 self.post_submit_timeout_input: config.post_submit_verify_timeout_ms,
                 self.post_submit_poll_input: config.post_submit_verify_poll_ms,
                 self.order_row_retry_limit_input: config.order_row_ocr_retry_limit,
                 self.order_row_retry_input: config.order_row_ocr_retry_delay_ms,
-                self.buy_window_timeout_input: config.buy_window_open_timeout_ms,
+                self.buy_window_timeout_input: (
+                    config.sell_window_open_timeout_ms
+                    if config.workflow == "sell"
+                    else config.buy_window_open_timeout_ms
+                ),
                 self.ocr_retry_input: config.ocr_retry_delay_ms,
                 self.loop_delay_input: config.loop_delay_ms,
                 self.adaptive_fast_input: config.adaptive_pacing_fast_iterations,
                 self.adaptive_slow_input: config.adaptive_pacing_slow_iterations,
                 self.adaptive_percent_input: config.adaptive_pacing_slowdown_percent,
-                self.submit_fast_wait_input: config.submit_fast_after_max_price_click_ms,
+                self.submit_fast_wait_input: config.submit_fast_delay_ms,
                 self.recovery_anchor_row_input: config.timeout_recovery_anchor_row_index,
                 self.recovery_anchor_delay_input: config.timeout_recovery_anchor_row_delay_ms,
                 self.recovery_target_delay_input: config.timeout_recovery_target_row_delay_ms,
@@ -354,6 +378,12 @@ if PYSIDE_AVAILABLE:
             self.basic_group = core
             form = QFormLayout(core)
             form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+            self.workflow_combo = SafeComboBox()
+            self.workflow_combo.addItem("BUY", "buy")
+            self.workflow_combo.addItem("SELL", "sell")
+            self.workflow_combo.setMaximumWidth(140)
+            self.workflow_label = QLabel("Workflow")
+            form.addRow(self.workflow_label, self.workflow_combo)
             self.title_input = QLineEdit()
             self.favorite_row_input = SafeSpinBox()
             self.favorite_row_input.setRange(1, 14)
@@ -587,6 +617,7 @@ if PYSIDE_AVAILABLE:
             self.submit_fast_section = CollapsibleSection("Advanced: Submit-Fast", submit_content)
             root.addWidget(self.submit_fast_section)
             self._live_edit_widgets = [
+                self.workflow_combo,
                 self.title_input,
                 self.favorite_row_input,
                 self.reset_start_time,
@@ -649,7 +680,12 @@ if PYSIDE_AVAILABLE:
         def retranslate_ui(self, translator: Any) -> None:
             vietnamese = translator("tab.run") == "Chạy"
             self._language = "vi" if vietnamese else "en"
-            self.setTitle("Cấu hình BUY" if vietnamese else "BUY Configuration")
+            workflow = str(self.workflow_combo.currentData() or "buy").upper()
+            self.setTitle(f"Cấu hình {workflow}" if vietnamese else f"{workflow} Configuration")
+            self.basic_group.setTitle(
+                f"Thiết lập {workflow} cơ bản" if vietnamese else f"Basic {workflow} setup"
+            )
+            self.workflow_label.setText("Loại lệnh" if vietnamese else "Workflow")
             self.favorite_row_label.setText(translator("field.favorite_row_compact"))
             self.reset_start_label.setText(translator("field.reset_start_compact"))
             self.reset_end_label.setText(translator("field.reset_end_compact"))
@@ -693,33 +729,35 @@ if PYSIDE_AVAILABLE:
                 if label is not None:
                     label.setText(text)
 
+            price_name_vi = "giá tối thiểu" if workflow == "SELL" else "giá tối đa"
+            price_name_en = "min-price" if workflow == "SELL" else "max-price"
             timing_vi = {
                 "after_row_select_input": "Chờ chọn dòng",
-                "after_open_input": "Chờ mở BUY",
+                "after_open_input": f"Chờ mở {workflow}",
                 "after_cancel_input": "Chờ sau hủy",
-                "after_max_price_input": "Chờ click giá tối đa",
+                "after_max_price_input": f"Chờ click {price_name_vi}",
                 "after_confirm_input": "Chờ xác nhận",
                 "post_submit_reopen_input": "Mở lại sau submit",
                 "post_submit_timeout_input": "Timeout kiểm tra sau submit",
                 "post_submit_poll_input": "Chu kỳ kiểm tra sau submit",
                 "order_row_retry_limit_input": "Số lần đọc lại dòng lệnh",
                 "order_row_retry_input": "Chờ đọc lại dòng lệnh",
-                "buy_window_timeout_input": "Timeout mở BUY",
+                "buy_window_timeout_input": f"Timeout mở {workflow}",
                 "ocr_retry_input": "Chờ thử lại OCR",
                 "loop_delay_input": "Chờ mỗi vòng",
             }
             timing_en = {
                 "after_row_select_input": "Row settle",
-                "after_open_input": "BUY open settle",
+                "after_open_input": f"{workflow} open settle",
                 "after_cancel_input": "Cancel settle",
-                "after_max_price_input": "Max-price click settle",
+                "after_max_price_input": f"{price_name_en.capitalize()} click settle",
                 "after_confirm_input": "Confirm settle",
                 "post_submit_reopen_input": "Post-submit reopen",
                 "post_submit_timeout_input": "Post-submit timeout",
                 "post_submit_poll_input": "Post-submit poll",
                 "order_row_retry_limit_input": "Order-row retry limit",
                 "order_row_retry_input": "Order-row retry",
-                "buy_window_timeout_input": "BUY open timeout",
+                "buy_window_timeout_input": f"{workflow} open timeout",
                 "ocr_retry_input": "OCR retry",
                 "loop_delay_input": "Loop delay",
             }
@@ -826,7 +864,11 @@ if PYSIDE_AVAILABLE:
         def apply_speed_preset(self, preset_id: str) -> None:
             if preset_id not in BUY_SPEED_PRESET_IDS:
                 return
-            timings = BUY_SPEED_PRESET_TIMINGS[preset_id]
+            timings = (
+                SELL_SPEED_PRESET_TIMINGS
+                if self.workflow_combo.currentData() == "sell"
+                else BUY_SPEED_PRESET_TIMINGS
+            )[preset_id]
             widgets = (
                 (self.after_open_input, timings["after_open_click_ms"]),
                 (self.after_cancel_input, timings["after_cancel_click_ms"]),
@@ -857,7 +899,8 @@ if PYSIDE_AVAILABLE:
                 after_cancel_click_ms=self.after_cancel_input.value(),
                 order_row_ocr_retry_delay_ms=self.order_row_retry_input.value(),
             )
-            detected = detect_buy_speed_preset(current)
+            current.workflow = str(self.workflow_combo.currentData() or "buy")
+            detected = detect_workflow_speed_preset(current)
             selected = preferred if preferred == detected else detected
             self._set_speed_combo_value(selected)
             self._update_speed_preset_hint()
@@ -878,6 +921,7 @@ if PYSIDE_AVAILABLE:
                 self.after_cancel_input.value(),
                 self.order_row_retry_input.value(),
             )
+            workflow = str(self.workflow_combo.currentData() or "buy").upper()
             if self._language == "vi":
                 names = {
                     "speed_1": "Ổn định",
@@ -887,7 +931,7 @@ if PYSIDE_AVAILABLE:
                 }
                 warning = " Tốc độ cao giảm thời gian chờ UI game." if preset_id in {"speed_2", "speed_3"} else ""
                 text = (
-                    f"{names[preset_id]} · mở BUY {values[0]} ms · sau hủy {values[1]} ms · "
+                    f"{names[preset_id]} · mở {workflow} {values[0]} ms · sau hủy {values[1]} ms · "
                     f"đọc lại {values[2]} ms.{warning}"
                 )
             else:
@@ -899,7 +943,7 @@ if PYSIDE_AVAILABLE:
                 }
                 warning = " Faster modes reduce game UI settling time." if preset_id in {"speed_2", "speed_3"} else ""
                 text = (
-                    f"{names[preset_id]} · BUY open {values[0]} ms · after cancel {values[1]} ms · "
+                    f"{names[preset_id]} · {workflow} open {values[0]} ms · after cancel {values[1]} ms · "
                     f"row retry {values[2]} ms.{warning}"
                 )
             self.speed_preset_hint.setText(text)
@@ -926,17 +970,35 @@ if PYSIDE_AVAILABLE:
             return label
 
         def _apply_advanced_metadata(self) -> None:
+            sell_selected = self.workflow_combo.currentData() == "sell"
             for key, label in self.advanced_setting_labels.items():
                 metadata = setting_metadata(key)
-                text = f"{metadata.label(self._language)}  ⓘ"
+                display_label = metadata.label(self._language)
                 tooltip = metadata.tooltip(self._language)
+                if sell_selected:
+                    replacements = (
+                        ("BUY", "SELL"),
+                        ("giá tối đa", "giá tối thiểu"),
+                        ("maximum-price", "minimum-price"),
+                        ("maximum price", "minimum price"),
+                        ("--after-max-price-click-ms", "--after-min-price-click-ms"),
+                        ("--buy-window-open-timeout-ms", "--sell-window-open-timeout-ms"),
+                        (
+                            "--submit-fast-after-max-price-click-ms",
+                            "--submit-fast-after-min-price-click-ms",
+                        ),
+                    )
+                    for old, new in replacements:
+                        display_label = display_label.replace(old, new)
+                        tooltip = tooltip.replace(old, new)
+                text = f"{display_label}  ⓘ"
                 label.setText(text)
                 label.setToolTip(tooltip)
-                label.setAccessibleName(metadata.label(self._language))
+                label.setAccessibleName(display_label)
                 label.setAccessibleDescription(tooltip)
                 widget = self.advanced_setting_widgets[key]
                 widget.setToolTip(tooltip)
-                widget.setAccessibleName(metadata.label(self._language))
+                widget.setAccessibleName(display_label)
                 widget.setAccessibleDescription(tooltip)
             for category, label in self.advanced_group_labels.items():
                 label.setText(group_label(category, self._language))

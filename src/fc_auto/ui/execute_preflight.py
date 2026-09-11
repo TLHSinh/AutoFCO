@@ -12,64 +12,64 @@ PREFLIGHT_BLOCKED = "BLOCKED"
 
 _REASON_MESSAGES: dict[str, dict[str, str]] = {
     "ADMIN_REQUIRED_NOT_ELEVATED": {
-        "en": "Execute BUY is blocked because the UI is not running as Administrator.",
-        "vi": "Chay mua that bi chan vi UI chua co quyen Administrator.",
+        "en": "Execute is blocked because the UI is not running as Administrator.",
+        "vi": "Execute bi chan vi UI chua co quyen Administrator.",
     },
     "GEOMETRY_NOT_INSPECTED": {
-        "en": "Execute BUY is blocked because geometry has not been inspected in this UI session.",
-        "vi": "Chay mua that bi chan vi chua kiem tra profile/kich thuoc game trong phien UI nay.",
+        "en": "Execute is blocked because geometry has not been inspected in this UI session.",
+        "vi": "Execute bi chan vi chua kiem tra profile/kich thuoc game trong phien UI nay.",
     },
     "PROFILE_STATUS_UNKNOWN": {
-        "en": "Execute BUY is blocked because the selected profile status is unknown.",
-        "vi": "Chay mua that bi chan vi UI chua biet trang thai profile.",
+        "en": "Execute is blocked because the selected profile status is unknown.",
+        "vi": "Execute bi chan vi UI chua biet trang thai profile.",
     },
     "PROFILE_NOT_VALIDATED": {
-        "en": "Execute BUY is blocked because the selected profile is not validated.",
-        "vi": "Chay mua that bi chan vi profile chua validated.",
+        "en": "Execute is blocked because the selected profile is not validated.",
+        "vi": "Execute bi chan vi profile chua validated.",
     },
     "PROFILE_MATCH_TOLERANCE": {
         "en": "Selected profile uses a registered size tolerance; canonical coordinates are not runtime-scaled.",
         "vi": "Profile duoc chon bang dung sai kich thuoc; toa do chuan khong bi scale runtime.",
     },
     "RESET_WINDOW_INVALID": {
-        "en": "Execute BUY is blocked because the reset window is invalid.",
-        "vi": "Chay mua that bi chan vi gio reset khong hop le.",
+        "en": "Execute is blocked because the reset window is invalid.",
+        "vi": "Execute bi chan vi gio reset khong hop le.",
     },
     "FAVORITE_ROW_INVALID": {
-        "en": "Execute BUY is blocked because the favorite row is invalid.",
-        "vi": "Chay mua that bi chan vi dong cau thu khong hop le.",
+        "en": "Execute is blocked because the favorite row is invalid.",
+        "vi": "Execute bi chan vi dong cau thu khong hop le.",
     },
     "EXECUTE_ACK_NOT_CHECKED": {
-        "en": "Execute BUY is blocked because execute acknowledgement is not checked.",
-        "vi": "Chay mua that bi chan vi chua tick xac nhan co the dat mot lenh mua that.",
+        "en": "Execute is blocked because execute acknowledgement is not checked.",
+        "vi": "Execute bi chan vi chua tick xac nhan co the dat mot lenh that.",
     },
     "SUBMIT_FAST_ACK_NOT_CHECKED": {
-        "en": "Execute BUY is blocked because submit-fast risk acknowledgement is not checked.",
-        "vi": "Chay mua that bi chan vi chua tick xac nhan rui ro submit-fast.",
+        "en": "Execute is blocked because submit-fast risk acknowledgement is not checked.",
+        "vi": "Execute bi chan vi chua tick xac nhan rui ro submit-fast.",
     },
     "TOKENS_MISSING_OR_INVALID": {
-        "en": "Execute BUY is blocked because the static submit token policy is missing or invalid.",
-        "vi": "Chay mua that bi chan vi cau hinh token submit tinh bi thieu hoac khong hop le.",
+        "en": "Execute is blocked because the static submit token policy is missing or invalid.",
+        "vi": "Execute bi chan vi cau hinh token submit tinh bi thieu hoac khong hop le.",
     },
     "PROCESS_ALREADY_RUNNING": {
-        "en": "Execute BUY is blocked because another process is already running.",
-        "vi": "Chay mua that bi chan vi dang co process khac chay.",
+        "en": "Execute is blocked because another process is already running.",
+        "vi": "Execute bi chan vi dang co process khac chay.",
     },
     "CURRENT_TIME_OUTSIDE_RESET_WINDOW_WARNING": {
         "en": "Current time is outside the reset window; the CLI may wait or stop safely.",
         "vi": "Thoi gian hien tai nam ngoai cua so reset; CLI co the cho hoac dung an toan.",
     },
     "FOCUS_GAME_FAILED": {
-        "en": "Execute BUY is blocked because FC Online focus preparation failed.",
-        "vi": "Chay mua that bi chan vi khong the dua FC Online len truoc.",
+        "en": "Execute is blocked because FC Online focus preparation failed.",
+        "vi": "Execute bi chan vi khong the dua FC Online len truoc.",
     },
     "GAME_FOCUS_PREPARATION_DISABLED": {
         "en": "Game focus preparation is disabled; the CLI foreground handoff still applies.",
         "vi": "Chuan bi focus game dang tat; CLI van se doi foreground an toan.",
     },
     "COMMAND_BUILD_FAILED": {
-        "en": "Execute BUY is blocked because the command could not be built.",
-        "vi": "Chay mua that bi chan vi khong tao duoc lenh chay.",
+        "en": "Execute is blocked because the command could not be built.",
+        "vi": "Execute bi chan vi khong tao duoc lenh chay.",
     },
 }
 
@@ -83,7 +83,7 @@ _CHECK_LABELS: dict[str, dict[str, str]] = {
     "tokens": {"en": "Submit tokens valid", "vi": "Token submit hop le"},
     "execute_ack": {
         "en": "Execute acknowledgement",
-        "vi": "Xac nhan co the dat mot lenh mua that",
+        "vi": "Xac nhan co the dat mot lenh that",
     },
     "submit_fast_ack": {
         "en": "Submit-fast acknowledgement",
@@ -223,9 +223,9 @@ if PYSIDE_AVAILABLE:
             super().__init__(parent)
             self.result = result
             self.setWindowTitle(
-                "Kiem tra truoc khi chay mua that"
+                "Kiem tra truoc khi Execute"
                 if language == "vi"
-                else "Execute BUY Preflight"
+                else "Execute Preflight"
             )
             layout = QVBoxLayout(self)
             summary = QLabel(

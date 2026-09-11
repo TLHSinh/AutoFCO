@@ -8,7 +8,13 @@ from fc_auto.ui.live_buy_models import LiveBuyUiConfig
 
 
 DEFAULT_SETTINGS_PATH = Path("configs/ui/live_buy_ui_settings.json")
-_SECRET_FRAGMENTS = ("arming", "arm_phrase", "confirm_submit_token", "trusted_max_price_click_token")
+_SECRET_FRAGMENTS = (
+    "arming",
+    "arm_phrase",
+    "confirm_submit_token",
+    "trusted_max_price_click_token",
+    "trusted_min_price_click_token",
+)
 
 
 class SettingsStore:
@@ -38,4 +44,3 @@ class SettingsStore:
             for key, value in payload.items()
             if not any(fragment in key.lower() for fragment in _SECRET_FRAGMENTS)
         }
-

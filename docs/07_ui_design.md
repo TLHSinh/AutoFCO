@@ -267,7 +267,9 @@ Status panel update test.
 
 ## 16. T-110 Live BUY Dashboard
 
-The source UI now exposes Run, Diagnostics, Calibration, Logs, and Settings tabs. Run contains BUY-only configuration, reset-window and timing controls, submit acknowledgements, a command preview, and live status. Diagnostics delegates window normalization, exact geometry inspection, OCR benchmarks, and monitor-test to existing scripts. Calibration delegates screenshot/crop overlays only. Logs streams stdout/stderr and parsed workflow events. Settings persists non-secret timing and path defaults.
+The source UI now exposes Run, Diagnostics, Calibration, Logs, and Settings tabs. Run contains a BUY/SELL workflow selector, reset-window and workflow-aware timing controls, submit acknowledgement, a command preview, and live status. Diagnostics delegates window normalization, exact geometry inspection, OCR benchmarks, and monitor-test to existing scripts. Calibration delegates screenshot/crop overlays only. Logs streams stdout/stderr and parsed BUY/SELL workflow events. Settings persists non-secret timing, selected workflow, and path defaults.
+
+Selecting SELL updates visible labels, tested SELL timing defaults, static token policy, arming phrase, log names, and runtime state. The previous geometry inspection is discarded on workflow change. A fresh Inspect resolves `favorite_buy` or `favorite_sell` independently; therefore the `1600x900` SELL option remains visible for diagnostic Monitor-Test but cannot pass Execute preflight while its capability is unvalidated.
 
 Live operations use `QProcess` with argument lists and never `shell=True`. The UI does not call OCR, capture, mouse, keyboard, or workflow action APIs directly. Execute starts only after a validated inspected profile, both safety acknowledgements, an execute preflight checklist, and an explicit per-run destructive confirmation. The command builder injects the static submit token policy values `CONFIRM_SINGLE_BUY` and `TRUST_BUY_MAX_PRICE_CLICK`; arbitrary token entry is not exposed in normal UI operation. Arming phrases and submit tokens are not persisted.
 
@@ -282,7 +284,7 @@ Live operations use `QProcess` with argument lists and never `shell=True`. The U
 
 ## 18. T-110C Execute Preflight UX
 
-- Execute BUY blocked states surface in three places: warning popup, live log, and live status `Last error`.
+- Execute BUY/SELL blocked states surface in three places: warning popup, live log, and live status `Last error`.
 - The Execute preflight checklist shows Admin privileges, geometry inspection, profile validation, favorite row, reset window, submit token policy, execute acknowledgement, submit-fast acknowledgement, and FC Online focus preparation as `PASS`, `WARN`, or `BLOCKED`.
 - `BLOCKED` rows disable continuation. Warning-only states can continue only after explicit user acknowledgement.
 - Monitor-test uses a confirmation popup and the UI sends `ARM BUY MONITOR TEST` only after the matching CLI prompt appears.
@@ -292,10 +294,10 @@ Live operations use `QProcess` with argument lists and never `shell=True`. The U
 ## 19. T-110F/T-110G Compact Operations UI
 
 - The visual system is implemented with PySide6 widgets and QSS only. The UI is not converted to React, Tailwind, HTML, or any web runtime.
-- The app supports System, Soft Light, Graphite Dark, Midnight Blue, Warm Gray, and Forest Teal appearance modes. System is persisted as a setting and falls back to Soft Light when OS theme detection is unavailable.
+- The app exposes Soft Light and Graphite Dark. Legacy theme ids safely map to one of those two supported palettes.
 - Soft Light replaces the old high-brightness light presentation with anti-glare app background, card, and input layers. `light` remains a legacy settings alias for `soft_light`.
 - Graphite Dark replaces the old near-black dark presentation with neutral graphite surfaces and clearer disabled/input/chip states. `dark` remains a legacy settings alias for `graphite_dark`.
-- The main window supports a practical `300px` minimum width target. Tabs switch to short labels in compact widths, tabs that can overflow are scrollable, advanced sections start collapsed, and timing controls use a narrow one-column layout.
+- The main window supports a practical `300px` minimum width target. Tabs switch to short equal-width labels in compact widths, advanced sections start collapsed, and timing controls use a narrow one-column layout.
 - The Run tab keeps the redundant top safety chip strip hidden so the first visible controls are the compact section toolbar and Safety Controls.
 - Live Status, Live BUY Steps, and Safety Details are collapsible, with the safety chips always visible in compact mode.
 - Live-run UI visibility is configurable as ask each time, minimize before run, or keep visible. The ask dialog can remember the chosen option. Keeping the UI visible requires a warning because the UI can cover FC Online OCR or click regions.
@@ -314,19 +316,19 @@ Live operations use `QProcess` with argument lists and never `shell=True`. The U
 
 ## 21. T-111 / UI-V2 Collapsible RUN Dashboard
 
-- The Run tab contains exactly 13 independently collapsible cards: Quick Start, Execute Safety, BUY Setup, Environment, Live Behavior, Live Status, Workflow Steps, Timing, Reset Validation, Recovery, Submit Fast, Logs & Output, and Command Details.
+- The Run tab contains exactly eight independently collapsible cards: BUY/SELL Configuration, Run Control, Execute Safety, Status, Workflow Progress, Advanced Options, Live Progress & Log, and Command Details.
 - Basic layout expands Quick Start, Execute Safety, and BUY Setup. Collapse all removes every card body from view; the only permanent Run chrome is the small layout menu.
 - Quick Start contains all setup, run, stop, and Emergency Stop actions. There is no duplicate Live Safety strip, critical strip, command summary, or secondary action block above it.
 - Compact summaries remain in card headers. Long profile ids, paths, errors, and command text wrap or use tooltips and never establish the main-window minimum width.
 - Responsive modes use the actual Run viewport width: ultra compact below `360px`, compact from `360px`, comfortable from `520px`, and wide from `760px`. Grids and forms reflow instead of scaling text.
-- The practical minimum window size is `300x400`. Vertical overflow is handled by the Run scroll area, while narrow forms stack labels above bounded controls.
-- System, Soft Light, Graphite Dark, Midnight Blue, Warm Gray, and Forest Teal share spacing and component tokens. English and Vietnamese titles are updated in place without rebuilding workflow state.
+- The practical minimum window size is `300x400`. Vertical overflow is handled by the Run scroll area, while supported widths keep primary form labels beside bounded controls.
+- Soft Light and Graphite Dark share spacing and component tokens. English and Vietnamese titles are updated in place without rebuilding workflow state.
 - The global `Alt+S` shortcut remains available when cards are collapsed. It controls only the managed subprocess and never calls game input APIs.
 - The V2 view consumes the existing controller widgets and state as adapters. Command building, preflight, arming, QProcess execution, workflow safety, and profile/OCR policies are unchanged.
 
 ## 22. T-111A RUN UX and Design-System Foundation
 
-- Shared PySide6 metrics use the `4/8/12/16/24` spacing rhythm, `11/12/13/14/18` typography scale, `35px` normal controls, and `39px` card headers. Light, Dark, and System modes map semantic blue, green, amber, and red states without per-card color constants.
+- Shared PySide6 metrics use the `4/8/12/16/24` spacing rhythm, `11/12/13/14/18` typography scale, `32px` normal controls, and `36px` card headers. Both supported themes map semantic blue, green, amber, and red states without per-card color constants.
 - Quick Start separates Environment, Run, and Process actions. It includes a compact Next Action helper derived from state, never a new workflow gate.
 - BUY Setup uses content-sized spin/time controls, visible focus, compact reset-window status, and preset grids that reflow to three, two, or one column.
 - Every card supplies a short collapsed summary. Summary text elides according to available header width and exposes the complete value as a tooltip and accessible description.
@@ -339,8 +341,8 @@ Live operations use `QProcess` with argument lists and never `shell=True`. The U
 
 - Diagnostics uses three levels of disclosure: Quick Check, Latest Result, and collapsed Technical/Advanced details. Empty, running, success, tolerance warning, unvalidated, and failure states include a short recommended action.
 - The normal Diagnostics surface no longer duplicates Monitor-Test from Run. The unvalidated-profile allowance remains inside collapsed Advanced Diagnostics and is explicitly diagnostic-only; it never permits Execute.
-- Calibration is titled Screen Region Calibration and prioritizes Favorite/BUY rows in its normal table. SELL and pending rows remain in the calibration model and can be displayed with Show all technical regions.
-- Calibration profile paths, template directories, registry entries, and readiness metadata remain available in collapsed Technical Details. Capture buttons still delegate to existing no-click diagnostic commands.
+- Calibration is titled Screen Region Calibration and exposes direct Favorite, BUY modal, and SELL modal capture actions. The former Favorite/BUY Regions table and its technical-row filter are removed from the operational UI.
+- Calibration profile paths, template directories, registry entries, and readiness metadata remain available in collapsed Technical Details. Region metadata remains available to project APIs, while capture buttons delegate to the existing no-click diagnostic command.
 - Settings is grouped into Appearance, Live Run, Safety, and collapsed Advanced paths. Live Run controls mirror the existing authoritative Run controls; storage and command behavior are unchanged.
 - Diagnostics button grids, Calibration actions, key/value summaries, and Settings forms reflow at `320`, `360`, `480`, `620`, and `760+` widths. Technical paths use wrapping/tooltips and do not set the window width.
 - Checkbox indicators rely on native Qt checked semantics so a visible checkmark, keyboard focus, and accessible checked state remain clear in Light, Dark, and System themes.
@@ -368,7 +370,7 @@ Live operations use `QProcess` with argument lists and never `shell=True`. The U
 ## 26. T-112A Smart Execute Pipeline
 
 - Execute Safety is placed directly after Quick Start. One explicit UI acknowledgement covers real BUY submission and the configured submit-fast risk, while the command still receives both static token literals and the backend still requires prompt-matched arming.
-- Clicking Execute BUY starts Smart Execute: existing Normalize Window command, existing Inspect Geometry command, shared execute preflight, destructive confirmation, existing live visibility preparation, then the unchanged guarded execute CLI command.
+- Clicking Execute BUY/SELL starts Smart Execute: existing Normalize Window command, existing Inspect Geometry command, shared execute preflight, destructive confirmation, existing live visibility preparation, then the selected guarded execute CLI command.
 - Row, reset start/end, success quantity, live visibility, and acknowledgement choices remain manual user inputs. Smart Execute does not edit or infer them.
 - Smart Inspect updates the same profile/session state as manual Inspect, including validated/tolerance match data, so execute preflight no longer sees geometry as uninspected after a successful Smart Inspect.
 - Workflow Steps show Smart Execute progress while the sequence runs. A missing acknowledgement still expands Execute Safety, marks the single checkbox, and blocks before Normalize starts.
@@ -379,9 +381,9 @@ Advanced field labels and help text come from shared metadata containing the unc
 ## 27. T-112B Runtime Indicator
 
 - The Run tab top row now reserves the left side for the keyboard-accessible Layout menu and the right side for a compact runtime indicator.
-- The runtime indicator shows a text stage plus elapsed time for Smart Execute setup, live Execute BUY, Monitor-Test, stopping, terminal success/error/blocked/cancelled, and idle. Color supports the label but is never the only state signal.
+- The runtime indicator shows a text stage plus elapsed time for Smart Execute setup, live Execute BUY/SELL, Monitor-Test, stopping, terminal success/error/blocked/cancelled, and idle. Color supports the label but is never the only state signal.
 - The elapsed timer is a Qt UI timer only. It starts when Smart Execute setup or Monitor-Test begins and stops when the UI-managed process or setup sequence finishes, fails, is cancelled, or is stopped.
-- Execute BUY remains danger-red while idle, switches to amber while Smart Execute is preparing Normalize/Inspect/preflight/live handoff, and switches to green only after the actual execute subprocess starts. The green state means active execute is running and the button is locked against duplicates, not final success.
+- Execute BUY/SELL remains danger-red while idle, switches to amber while Smart Execute is preparing Normalize/Inspect/preflight/live handoff, and switches to green only after the selected execute subprocess starts. The green state means active execute is running and the button is locked against duplicates, not final success.
 - Monitor-Test gets a blue running state while its subprocess is active. Its command remains non-submit and still omits submit tokens.
 
 ## 28. T-113 Packaged Desktop Runtime
@@ -400,8 +402,43 @@ Advanced field labels and help text come from shared metadata containing the unc
 
 ## 30. BUY Speed Presets and Responsive Reflow
 
-- BUY Configuration exposes `Speed 1`, `Speed 2`, and `Speed 3` as compact presets backed by existing CLI timing flags only. Their values are respectively `500/200/100ms`, `250/150/50ms`, and `50/80/50ms` for after-open, after-cancel, and order-row OCR retry delay.
+- BUY/SELL Configuration exposes `Speed 1`, `Speed 2`, and `Speed 3` as compact presets backed by existing CLI timing flags only. BUY uses `500/200/100ms`, `250/150/50ms`, and `50/80/50ms`; SELL uses `500/200/150ms`, `250/150/150ms`, and `50/80/150ms` for after-open, after-cancel, and order-row OCR retry delay.
 - Faster presets display a settling-time warning. Manual Advanced edits are represented as `Custom`, so the compact summary never claims a preset that no longer matches the effective command.
 - The selected preset persists with normal non-secret UI settings. Legacy settings infer a preset from their existing timing values and preserve unmatched values as Custom.
 - Shared responsive grids clear stale column constraints during each reflow. BUY setup, quick-window actions, environment actions, diagnostics, calibration, and log actions use one/two/three-column layouts appropriate to compact, comfortable, and wide widths.
 - Speed selection does not change submit-fast flags, profile/OCR behavior, execute preflight, token/arming policy, or any backend safety gate.
+
+## 31. T-114 Responsive Operations Polish
+
+- Responsive decisions use the actual Run scroll-area viewport width. Main-window chrome, borders,
+  and scrollbars are not treated as usable card width.
+- At widths below `760px`, Run uses one workspace column and places Run Control before
+  BUY/SELL Configuration. At `760px` and above, the existing two-column dashboard is retained.
+- At the supported `300px` minimum, setup, run, process, and quick-window actions retain two
+  columns where practical. Form labels and controls remain on the same row; they stack only below
+  the supported minimum. At `520px` and above, Configuration uses two label/control pairs per row.
+- The global application header is the authoritative location for Administrator, profile, and
+  emergency-hotkey context. Run keeps its existing status bindings but does not repeat those chips.
+- Below `460px`, all five main tabs use compact labels, equal-width expansion, and no scroll
+  buttons. Wider layouts restore full labels and content-sized tabs.
+- Below `360px`, the repeated Run page title is hidden so Layout and the text runtime indicator
+  remain readable. Secondary explanatory copy is hidden below `520px`, while tool behavior and
+  accessible names remain unchanged.
+- Soft Light uses a neutral canvas, white operational surfaces, restrained borders, compact
+  `32px` controls, and `36px` card headers. Blue, green, amber, and red remain reserved for
+  action/running, success, warning, and destructive states.
+- This ticket changes presentation only. BUY/SELL selection, command construction, Smart Execute,
+  preflight, prompt-matched arming, static tokens, QProcess ownership, and all CLI safety gates are
+  unchanged.
+
+## 32. T-115 SELL Calibration Capture Actions
+
+- Calibration presents four responsive actions: Capture Favorite Page, Capture BUY Modal, Capture
+  SELL Modal, and Open Capture Folder.
+- Favorite capture overlays player rows plus both `favorite.buy_open_button` and
+  `favorite.sell_open_button`. SELL modal capture uses `sell.min_price`, `sell.price_input`,
+  `sell.order_table`, `sell.order_table_first_row`, min-price click, confirm, and cancel targets.
+- All capture actions continue to invoke `capture_fixed_profile_regions.py` with drawing, crops, and
+  JSON output. They never call a live workflow, click the game, type, or submit.
+- The Favorite/BUY Regions table and Show all technical regions checkbox are removed. Technical
+  Details retains only current profile, OCR template, registry, and capture-safety information.

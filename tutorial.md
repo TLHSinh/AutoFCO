@@ -14,8 +14,8 @@ cd C:\Users\ASUS\OneDrive\Desktop\AUTO
 |---|---|---:|---|
 | Favorite BUY 1920x1080 | Validated | Có, qua đầy đủ gate | Có |
 | Favorite BUY 1600x900 | Validated | Có, qua đầy đủ gate | Có |
-| Favorite SELL 1920x1080 | Validated | Có, qua đầy đủ gate | Chưa kết nối UI |
-| Favorite SELL 1600x900 | Unvalidated | Không | Chưa kết nối UI |
+| Favorite SELL 1920x1080 | Validated | Có, qua đầy đủ gate | Có |
+| Favorite SELL 1600x900 | Unvalidated | Không | Có, chỉ Monitor-Test diagnostic |
 | List Order BUY/SELL | Unvalidated/thử nghiệm | Không ở trạng thái hiện tại | Không |
 
 Registry hiện dùng:
@@ -87,18 +87,29 @@ python scripts/run_ui.py --language en
 
 ### 4.1 Các tab
 
-- **Run:** cấu hình BUY, Normalize, Inspect Profile, Monitor-Test, Execute BUY, Stop và Emergency Stop.
+- **Run:** chọn BUY/SELL, cấu hình workflow, Normalize, Inspect Profile, Monitor-Test, Execute, Stop và Emergency Stop.
 - **Diagnostics:** kiểm tra cửa sổ/profile và benchmark OCR.
-- **Calibration:** chụp screenshot, overlay và crop để hiệu chỉnh; không click game.
+- **Calibration:** có nút chụp riêng cho Favorite, BUY modal và SELL modal; tạo screenshot, overlay, crop và JSON nhưng không click game. Bảng Favorite/BUY Regions đã được bỏ để giao diện gọn hơn.
 - **Logs:** kết quả lần chạy gần nhất, event, stdout/stderr, command và file output.
 - **Settings:** ngôn ngữ, theme, cách hiển thị UI khi chạy live, focus game, countdown, hotkey và đường dẫn.
 
-### 4.2 Cấu hình BUY cơ bản
+Giao diện tự sắp xếp theo chiều rộng vùng nội dung thực tế:
 
+- Cửa sổ hẹp ưu tiên **Run Control** trước **BUY/SELL Configuration**, giữ các nút chính thành hai cột và dùng nhãn tab ngắn để cả năm tab luôn nhìn thấy.
+- Từ `520 px`, phần Configuration hiển thị hai cặp nhãn/trường trên mỗi hàng.
+- Từ `760 px`, tab Run chuyển sang dashboard hai cột.
+- Thông tin Administrator, profile và hotkey nằm ở header ứng dụng; Run không lặp lại một hàng badge thứ hai.
+- Thu nhỏ cửa sổ chỉ thay đổi cách trình bày, không đổi workflow, timing đã chọn, preflight, token hoặc safety gate.
+
+### 4.2 Cấu hình BUY/SELL cơ bản
+
+- **Workflow:** chọn `BUY` hoặc `SELL`. Mỗi lần đổi workflow, UI nạp bộ timing mặc định tương ứng và xóa kết quả Inspect cũ để buộc kiểm tra lại capability.
 - **Row:** dòng cầu thủ Favorite, thường từ 1 đến 4 theo profile hiện tại.
 - **Reset start / end:** cửa sổ thời gian giám sát, dạng `HH:MM:SS`; hỗ trợ qua nửa đêm.
 - **Success qty <:** số lượng nhỏ hơn ngưỡng này được coi là xác minh thành công sau submit.
 - **Speed:** chỉ thay đổi một số thời gian chờ đã có; không thay đổi gate submit.
+
+Preset BUY:
 
 | Preset | `after-open` | `after-cancel` | `order-row retry` | Mục đích |
 |---|---:|---:|---:|---|
@@ -106,9 +117,19 @@ python scripts/run_ui.py --language en
 | Speed 2 | 250 ms | 150 ms | 50 ms | Nhanh |
 | Speed 3 | 50 ms | 80 ms | 50 ms | Nhanh nhất, nhạy hơn với UI lag |
 
-### 4.3 Quy trình Smart Execute BUY
+Preset SELL đã được nối theo các lệnh live đã kiểm tra:
 
-Khi bấm **Execute BUY**, UI thực hiện tuần tự:
+| Preset | `after-open` | `after-cancel` | `order-row retry` |
+|---|---:|---:|---:|
+| Speed 1 | 500 ms | 200 ms | 150 ms |
+| Speed 2 | 250 ms | 150 ms | 150 ms |
+| Speed 3 | 50 ms | 80 ms | 150 ms |
+
+Khi chọn SELL, UI đồng thời dùng ratio tối thiểu `0.60`, success quantity `< 3`, recovery tối đa `20`, delay sau min-price click `150 ms`, post-submit reopen `700 ms` và verification `5` lần cách nhau `150 ms`. Submit-fast SELL mặc định chờ `20 ms` nhưng vẫn giữ `confirm_button_ready()`.
+
+### 4.3 Quy trình Smart Execute BUY/SELL
+
+Khi bấm **Execute BUY** hoặc **Execute SELL**, UI thực hiện tuần tự:
 
 1. Kiểm tra dữ liệu nhập và xác nhận Execute Safety.
 2. Chạy lệnh Normalize hiện có.
@@ -117,10 +138,10 @@ Khi bấm **Execute BUY**, UI thực hiện tuần tự:
 5. Chạy execute preflight.
 6. Hiện xác nhận phá huỷ theo từng lần chạy.
 7. Chuẩn bị chế độ hiển thị UI, countdown và focus game.
-8. Khởi chạy BUY Execute qua `QProcess`.
-9. Chỉ gửi `ARM SINGLE BUY` sau khi CLI in đúng prompt tương ứng.
+8. Khởi chạy đúng BUY/SELL Execute qua `QProcess`.
+9. Chỉ gửi `ARM SINGLE BUY` hoặc `ARM SINGLE SELL` sau khi CLI in đúng prompt tương ứng.
 
-Monitor-Test là luồng riêng, không chứa submit token. Nút Stop và `Alt+S` chỉ dừng process đang được UI quản lý.
+UI inject token tĩnh riêng theo workflow; không có ô nhập token. Monitor-Test là luồng riêng, không chứa submit token. Nút Stop và `Alt+S` chỉ dừng process đang được UI quản lý.
 
 ## 5. Cửa sổ game và profile
 
@@ -418,7 +439,7 @@ SELL dùng pattern an toàn độc lập với BUY:
 7. Execute cần token SELL riêng, intent trước confirm và tối đa một confirm.
 8. Sau submit, đọc trực tiếp `sell.order_table_first_row`; không scan table động.
 
-SELL không đọc `sell.price_input` trong execute, không dùng keyboard/paste, không dùng token BUY và chưa được nối vào UI.
+SELL không đọc `sell.price_input` trong execute, không dùng keyboard/paste và không dùng token BUY. Workflow đã được nối vào tab Run bằng lựa chọn BUY/SELL.
 
 ### 9.2 Trạng thái an toàn hiện tại
 
@@ -749,19 +770,19 @@ Dung sai chỉ xử lý sai số đo nhỏ, ví dụ `1600x901` chọn canonical
 
 Workflow phải kết thúc an toàn, không submit. Kiểm tra `stop_reason`, event log và giới hạn `max-monitor-seconds`/`max-iterations`. Không thêm submit token vào Monitor-Test để thử khắc phục.
 
-## 16. Checklist trước mỗi BUY Execute
+## 16. Checklist trước mỗi BUY/SELL Execute
 
 - [ ] FC Online đã mở đúng trang Favorite.
 - [ ] UI/PowerShell đang chạy Administrator.
 - [ ] Row, reset start/end và success quantity đúng.
 - [ ] Normalize thành công.
-- [ ] Inspect Profile thành công và capability BUY là validated.
+- [ ] Inspect Profile thành công và capability của workflow đã chọn là validated.
 - [ ] Geometry/profile/template đúng màn hình hiện tại.
 - [ ] Monitor-Test gần nhất không có false read/false reset.
 - [ ] Execute Safety đã được đọc và xác nhận thủ công.
 - [ ] UI không che vùng OCR/click hoặc đã chọn minimize.
 - [ ] `Alt+S` sẵn sàng.
-- [ ] Hiểu rằng Execute có thể gửi một BUY thật và không thể hoàn tác.
+- [ ] Hiểu rằng Execute có thể gửi một lệnh BUY/SELL thật và không thể hoàn tác.
 
 ## 17. Nguyên tắc khi thêm profile/template mới
 

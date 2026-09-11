@@ -12,8 +12,10 @@ from fc_auto.ui.theme import THEME_CHOICES, normalize_theme_id
 _TIME_PATTERN = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$")
 _NON_PERSISTED_FIELDS = {
     "allow_submit_buy",
+    "allow_submit_sell",
     "confirm_submit_token",
     "trusted_max_price_click_token",
+    "trusted_min_price_click_token",
 }
 _LIVE_RUN_UI_VISIBILITY_MODES = {"ask_each_time", "minimize_before_run", "keep_visible"}
 BUY_SPEED_PRESET_TIMINGS: dict[str, dict[str, int]] = {
@@ -36,6 +38,24 @@ BUY_SPEED_PRESET_TIMINGS: dict[str, dict[str, int]] = {
 BUY_SPEED_PRESET_IDS: tuple[str, ...] = tuple(BUY_SPEED_PRESET_TIMINGS)
 _BUY_SPEED_MODES = {*BUY_SPEED_PRESET_IDS, "custom"}
 
+SELL_SPEED_PRESET_TIMINGS: dict[str, dict[str, int]] = {
+    "speed_1": {
+        "after_open_click_ms": 500,
+        "after_cancel_click_ms": 200,
+        "order_row_ocr_retry_delay_ms": 150,
+    },
+    "speed_2": {
+        "after_open_click_ms": 250,
+        "after_cancel_click_ms": 150,
+        "order_row_ocr_retry_delay_ms": 150,
+    },
+    "speed_3": {
+        "after_open_click_ms": 50,
+        "after_cancel_click_ms": 80,
+        "order_row_ocr_retry_delay_ms": 150,
+    },
+}
+
 
 @dataclass(slots=True)
 class LiveBuyUiConfig:
@@ -47,6 +67,7 @@ class LiveBuyUiConfig:
     fixed_profile: str = "auto"
     profile_registry: str = "configs/fixed_profiles/profile_registry.json"
     max_price_ocr_source: str = "digit-template"
+    min_price_ocr_source: str = "digit-template"
     digit_template_template_dir: str = "auto"
     reset_window_start: str = "00:00:00"
     reset_window_end: str = "23:59:59"
@@ -71,6 +92,7 @@ class LiveBuyUiConfig:
     after_open_click_ms: int = 500
     after_cancel_click_ms: int = 200
     after_max_price_click_ms: int = 50
+    after_min_price_click_ms: int = 150
     after_confirm_click_ms: int = 100
     post_submit_reopen_delay_ms: int = 200
     post_submit_verify_timeout_ms: int = 10000
@@ -78,6 +100,7 @@ class LiveBuyUiConfig:
     order_row_ocr_retry_limit: int = 10
     order_row_ocr_retry_delay_ms: int = 100
     buy_window_open_timeout_ms: int = 4000
+    sell_window_open_timeout_ms: int = 4000
     ocr_retry_delay_ms: int = 50
     loop_delay_ms: int = 0
     adaptive_pacing_enabled: bool = True
@@ -86,6 +109,7 @@ class LiveBuyUiConfig:
     adaptive_pacing_slowdown_percent: int = 250
     submit_fast_path: bool = True
     submit_fast_after_max_price_click_ms: int = 20
+    submit_fast_after_min_price_click_ms: int = 20
     submit_fast_force_fast_timing: bool = True
     submit_fast_defer_noncritical_flush: bool = True
     submit_fast_precompute_static_prechecks: bool = True
@@ -116,22 +140,28 @@ class LiveBuyUiConfig:
     window_x: int | None = None
     window_y: int | None = None
     allow_submit_buy: bool = False
+    allow_submit_sell: bool = False
     confirm_submit_token: str = ""
     trusted_max_price_click_token: str = ""
+    trusted_min_price_click_token: str = ""
 
     def validate_common(self) -> None:
         if self.language not in {"vi", "en"}:
             raise ValueError("UI language must be vi or en.")
-        if self.workflow != "buy":
-            raise ValueError("The live UI supports BUY only.")
+        if self.workflow not in {"buy", "sell"}:
+            raise ValueError("Live workflow must be buy or sell.")
         if self.coordinate_mode != "physical":
             raise ValueError("Live BUY requires physical coordinate mode.")
         if self.fixed_profile != "auto":
             raise ValueError("Live BUY UI requires fixed profile auto-selection.")
         if self.digit_template_template_dir != "auto":
             raise ValueError("Live BUY UI requires digit-template directory auto-selection.")
-        if self.max_price_ocr_source != "digit-template":
-            raise ValueError("buy.max_price must use digit-template decision OCR.")
+        price_source = (
+            self.max_price_ocr_source if self.workflow == "buy" else self.min_price_ocr_source
+        )
+        if price_source != "digit-template":
+            target = "buy.max_price" if self.workflow == "buy" else "sell.min_price"
+            raise ValueError(f"{target} must use digit-template decision OCR.")
         if self.live_run_ui_visibility_mode not in _LIVE_RUN_UI_VISIBILITY_MODES:
             raise ValueError("Live-run UI visibility mode is invalid.")
         self.theme = normalize_theme_id(self.theme)
@@ -163,12 +193,14 @@ class LiveBuyUiConfig:
             "after_open_click_ms",
             "after_cancel_click_ms",
             "after_max_price_click_ms",
+            "after_min_price_click_ms",
             "after_confirm_click_ms",
             "post_submit_reopen_delay_ms",
             "post_submit_verify_timeout_ms",
             "post_submit_verify_poll_ms",
             "order_row_ocr_retry_delay_ms",
             "buy_window_open_timeout_ms",
+            "sell_window_open_timeout_ms",
             "ocr_retry_delay_ms",
             "loop_delay_ms",
         ):
@@ -179,23 +211,38 @@ class LiveBuyUiConfig:
         self.validate_common()
         if self.max_iterations_monitor <= 0:
             raise ValueError("Monitor max iterations must be positive.")
-        if self.allow_submit_buy or self.confirm_submit_token or self.trusted_max_price_click_token:
-            raise ValueError("Monitor-test cannot include BUY submission gates or tokens.")
+        if (
+            self.allow_submit_buy
+            or self.allow_submit_sell
+            or self.confirm_submit_token
+            or self.trusted_max_price_click_token
+            or self.trusted_min_price_click_token
+        ):
+            raise ValueError("Monitor-test cannot include submission gates or tokens.")
 
     def validate_execute(self) -> None:
         self.validate_common()
-        if not self.allow_submit_buy:
-            raise ValueError("Execute requires explicit BUY submission acknowledgement.")
+        acknowledged = self.allow_submit_buy if self.workflow == "buy" else self.allow_submit_sell
+        if not acknowledged:
+            raise ValueError(
+                f"Execute requires explicit {self.workflow.upper()} submission acknowledgement."
+            )
         if self.submit_fast_skip_confirm_button_ready:
             if not self.submit_fast_path:
                 raise ValueError("Confirm readiness skip requires submit-fast-path.")
             if (
-                self.submit_fast_after_max_price_click_ms < 50
+                self.submit_fast_delay_ms < 50
                 and not self.allow_submit_fast_readiness_skip_under_50ms
             ):
                 raise ValueError(
                     "Submit-fast readiness skip below 50ms requires explicit acknowledgement."
                 )
+
+    @property
+    def submit_fast_delay_ms(self) -> int:
+        if self.workflow == "sell":
+            return self.submit_fast_after_min_price_click_ms
+        return self.submit_fast_after_max_price_click_ms
 
     def persistent_dict(self) -> dict[str, Any]:
         payload = asdict(self)
@@ -247,6 +294,55 @@ def apply_buy_speed_preset(config: LiveBuyUiConfig, preset_id: str) -> LiveBuyUi
     return config
 
 
+def apply_workflow_speed_preset(
+    config: LiveBuyUiConfig, preset_id: str
+) -> LiveBuyUiConfig:
+    timings_by_workflow = (
+        SELL_SPEED_PRESET_TIMINGS if config.workflow == "sell" else BUY_SPEED_PRESET_TIMINGS
+    )
+    try:
+        timings = timings_by_workflow[preset_id]
+    except KeyError as exc:
+        raise ValueError(f"Unknown speed preset: {preset_id}.") from exc
+    for field_name, value in timings.items():
+        setattr(config, field_name, value)
+    config.speed_preset = preset_id
+    return config
+
+
+def apply_workflow_defaults(config: LiveBuyUiConfig, workflow: str) -> LiveBuyUiConfig:
+    if workflow not in {"buy", "sell"}:
+        raise ValueError("Live workflow must be buy or sell.")
+    config.workflow = workflow
+    if workflow == "sell":
+        config.reset_ratio_min = 0.60
+        config.success_quantity_less_than = 3
+        config.timeout_recovery_max_attempts = 20
+        config.after_min_price_click_ms = 150
+        config.after_confirm_click_ms = 150
+        config.post_submit_reopen_delay_ms = 700
+        config.post_submit_verify_timeout_ms = 4000
+        config.post_submit_verify_poll_ms = 150
+        config.order_row_ocr_retry_limit = 5
+        config.sell_window_open_timeout_ms = 4000
+        config.submit_fast_skip_confirm_button_ready = False
+        config.allow_submit_fast_readiness_skip_under_50ms = False
+    else:
+        config.reset_ratio_min = 0.70
+        config.success_quantity_less_than = 5
+        config.timeout_recovery_max_attempts = 40
+        config.after_max_price_click_ms = 50
+        config.after_confirm_click_ms = 100
+        config.post_submit_reopen_delay_ms = 200
+        config.post_submit_verify_timeout_ms = 10000
+        config.post_submit_verify_poll_ms = 100
+        config.order_row_ocr_retry_limit = 10
+        config.buy_window_open_timeout_ms = 4000
+        config.submit_fast_skip_confirm_button_ready = True
+        config.allow_submit_fast_readiness_skip_under_50ms = True
+    return apply_workflow_speed_preset(config, config.speed_preset)
+
+
 def detect_buy_speed_preset(values: LiveBuyUiConfig | dict[str, Any]) -> str:
     """Return the matching preset without changing manually configured timings."""
     def current_value(field_name: str) -> Any:
@@ -257,6 +353,16 @@ def detect_buy_speed_preset(values: LiveBuyUiConfig | dict[str, Any]) -> str:
 
     for preset_id, timings in BUY_SPEED_PRESET_TIMINGS.items():
         if all(current_value(name) == expected for name, expected in timings.items()):
+            return preset_id
+    return "custom"
+
+
+def detect_workflow_speed_preset(values: LiveBuyUiConfig) -> str:
+    timings_by_workflow = (
+        SELL_SPEED_PRESET_TIMINGS if values.workflow == "sell" else BUY_SPEED_PRESET_TIMINGS
+    )
+    for preset_id, timings in timings_by_workflow.items():
+        if all(getattr(values, name) == expected for name, expected in timings.items()):
             return preset_id
     return "custom"
 

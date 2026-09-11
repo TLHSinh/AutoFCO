@@ -59,6 +59,17 @@ RUN_CARD_ORDER = (
     "command_details",
 )
 
+NARROW_CARD_ORDER = (
+    "quick_start",
+    "buy_setup",
+    "execute_safety",
+    "live_status",
+    "workflow_steps",
+    "advanced",
+    "logs_output",
+    "command_details",
+)
+
 DEFAULT_CARD_STATE = {
     "buy_setup": True,
     "quick_start": True,
@@ -171,6 +182,9 @@ if PYSIDE_AVAILABLE:
                 chips.append(chip)
             self.context_grid = ResponsiveGrid(chips)
             layout.addWidget(self.context_grid)
+            # The application header already owns this global context. Keep the
+            # bindings alive for existing status updates without repeating it.
+            self.context_grid.hide()
             self.layout_root.addWidget(header)
 
             self.collapse_all_action.triggered.connect(self.collapse_all)
@@ -205,6 +219,7 @@ if PYSIDE_AVAILABLE:
             panel = self.owner.live_config_panel
             self.buy_form = ResponsiveForm(
                 (
+                    FormItem(panel.workflow_label, panel.workflow_combo),
                     FormItem(panel.favorite_row_label, panel.favorite_row_input),
                     FormItem(panel.reset_start_label, panel.reset_start_time),
                     FormItem(panel.reset_end_label, panel.reset_end_time),
@@ -213,6 +228,7 @@ if PYSIDE_AVAILABLE:
                 )
             )
             for field in (
+                panel.workflow_combo,
                 panel.favorite_row_input,
                 panel.reset_start_time,
                 panel.reset_end_time,
@@ -318,7 +334,7 @@ if PYSIDE_AVAILABLE:
                 checkbox.setMinimumSize(28, 28)
                 checkbox.setAccessibleName(label.text())
                 checkbox.setAccessibleDescription(
-                    "Required acknowledgement for the guarded Execute BUY preflight."
+                    "Required acknowledgement for the guarded Execute preflight."
                 )
                 label.setWordWrap(True)
                 label.setBuddy(checkbox)
@@ -538,6 +554,7 @@ if PYSIDE_AVAILABLE:
             owner = self.owner
             controls = (
                 owner.live_config_panel.favorite_row_input,
+                owner.live_config_panel.workflow_combo,
                 owner.live_config_panel.reset_start_time,
                 owner.live_config_panel.reset_end_time,
                 owner.live_config_panel.success_quantity_input,
@@ -604,8 +621,9 @@ if PYSIDE_AVAILABLE:
 
         def update_buy_setup_summary(self) -> None:
             panel = self.owner.live_config_panel
+            workflow = str(panel.workflow_combo.currentData() or "buy").upper()
             summary = (
-                f"{self._speed_short_label()} · Row {panel.favorite_row_input.value()} · "
+                f"{workflow} · {self._speed_short_label()} · Row {panel.favorite_row_input.value()} · "
                 f"{panel.reset_start_time.time().toString('HH:mm')}–"
                 f"{panel.reset_end_time.time().toString('HH:mm')}"
             )
@@ -656,12 +674,22 @@ if PYSIDE_AVAILABLE:
         def update_next_action(self) -> None:
             owner = self.owner
             vi = owner.live_config.language == "vi"
+            workflow = owner.live_config.workflow.upper()
+            action_vi = "bán" if owner.live_config.workflow == "sell" else "mua"
             if owner.profile_state.last_inspect_time == "never":
                 text, tone = ("Tiếp theo: Kiểm tra profile" if vi else "Next: Inspect Profile"), "warning"
             elif not owner.profile_state.is_validated:
-                text, tone = ("Profile chưa sẵn sàng cho mua thật" if vi else "Profile is not ready for Execute BUY"), "warning"
+                text, tone = (
+                    f"Profile chưa sẵn sàng để {action_vi} thật"
+                    if vi
+                    else f"Profile is not ready for Execute {workflow}"
+                ), "warning"
             elif owner._last_monitor_passed:
-                text, tone = ("Chạy thử đã ổn. Hãy kiểm tra lại trước khi mua thật." if vi else "Monitor-Test passed. Review settings before Execute BUY."), "success"
+                text, tone = (
+                    f"Chạy thử đã ổn. Hãy kiểm tra lại trước khi {action_vi} thật."
+                    if vi
+                    else f"Monitor-Test passed. Review settings before Execute {workflow}."
+                ), "success"
             else:
                 text, tone = ("Sẵn sàng chạy thử không submit." if vi else "Ready for a non-submit Monitor-Test."), "running"
             self.next_action_label.setText(text)
@@ -760,6 +788,7 @@ if PYSIDE_AVAILABLE:
                 "MONITOR_ITERATION_STARTED": "Đang theo dõi giá" if vi else "Monitoring price",
                 "RESET_DETECTED": "Đã phát hiện reset" if vi else "Reset detected",
                 "BUY_CONFIRM_CLICKED": "Đã click xác nhận" if vi else "BUY confirm clicked",
+                "SELL_CONFIRM_CLICKED": "Đã click xác nhận" if vi else "SELL confirm clicked",
                 "SUCCESS": "Hoàn tất thành công" if vi else "Completed successfully",
                 "COMPLETED": "Hoàn tất" if vi else "Completed",
                 "SUBMITTED_NOT_VERIFIED": "Đã submit, chưa xác minh" if vi else "Submitted, not verified",
@@ -803,8 +832,14 @@ if PYSIDE_AVAILABLE:
         def update_workflow_steps(self) -> None:
             owner = self.owner
             vi = owner.live_config.language == "vi"
+            workflow = owner.live_config.workflow.upper()
             states = getattr(owner, "_smart_execute_step_states", {})
-            names = ("Chuẩn hóa", "Kiểm tra profile", "Thiết lập dòng/giờ", "Chạy thử", "Mua thật") if vi else ("Normalize", "Inspect Profile", "Set row/time", "Monitor-Test", "Execute BUY")
+            action = "Bán thật" if owner.live_config.workflow == "sell" else "Mua thật"
+            names = (
+                ("Chuẩn hóa", "Kiểm tra profile", "Thiết lập dòng/giờ", "Chạy thử", action)
+                if vi
+                else ("Normalize", "Inspect Profile", "Set row/time", "Monitor-Test", f"Execute {workflow}")
+            )
             if states:
                 keys = ("normalize", "inspect", "setup", "monitor", "execute")
                 words = {
@@ -854,7 +889,13 @@ if PYSIDE_AVAILABLE:
                 self.execute_inline_warning.hide()
                 return
             vi = self.owner.live_config.language == "vi"
-            self.execute_inline_warning.setText("Vui lòng xác nhận mục này trước khi chạy mua thật." if vi else "Confirm this acknowledgement before Execute BUY.")
+            workflow = self.owner.live_config.workflow.upper()
+            action_vi = "bán" if self.owner.live_config.workflow == "sell" else "mua"
+            self.execute_inline_warning.setText(
+                f"Vui lòng xác nhận mục này trước khi chạy {action_vi} thật."
+                if vi
+                else f"Confirm this acknowledgement before Execute {workflow}."
+            )
             self.execute_inline_warning.show()
             selected[0].setFocus(Qt.FocusReason.OtherFocusReason)
             self.update_execute_safety_summary()
@@ -905,7 +946,7 @@ if PYSIDE_AVAILABLE:
             self._clear_workspace_grid()
             self._mode = "ultra_compact" if width < 360 else "compact" if width < 520 else "comfortable" if width < 760 else "wide"
             if width < 760:
-                for row, key in enumerate(RUN_CARD_ORDER):
+                for row, key in enumerate(NARROW_CARD_ORDER):
                     self.workspace_grid.addWidget(self.cards[key], row, 0)
                 self.workspace_grid.setColumnStretch(0, 1)
             else:
@@ -919,29 +960,55 @@ if PYSIDE_AVAILABLE:
                     self.workspace_grid.addWidget(self.cards[key], *placement)
                 self.workspace_grid.setColumnStretch(0, 1)
                 self.workspace_grid.setColumnStretch(1, 1)
-            self.context_grid.reflow(2 if width < 420 else 4)
-            self.setup_grid.reflow(1 if width < 420 else 2 if width < 760 else 3)
-            self.run_grid.reflow(1 if width < 360 else 2)
-            self.process_grid.reflow(1 if width < 360 else 2)
-            self.quick_window_grid.reflow(1 if width < 420 else 2 if width < 760 else 3)
+            self.setup_grid.reflow(2 if width < 520 else 3)
+            self.run_grid.reflow(2)
+            self.process_grid.reflow(2)
+            self.quick_window_grid.reflow(2 if width < 520 else 3)
             self.logs_grid.reflow(1 if width < 420 else 2 if width < 760 else 3)
-            self.buy_form.reflow(stacked=width < 520, pairs_per_row=2 if width >= 760 else 1)
+            self.buy_form.reflow(stacked=width < 280, pairs_per_row=2 if width >= 520 else 1)
             self.live_behavior_form.reflow(stacked=width < 520)
             self.status_key_values.reflow(stacked=width < 520)
             self.environment_panel.reflow(stacked=width < 520)
             self.output_paths.reflow(stacked=width < 520)
-            self.page_subtitle.setVisible(width >= 420)
-            self.run_console.setMinimumHeight(120 if width < 420 else 180)
+            self.page_subtitle.setVisible(width >= 520)
+            self.run_console.setMinimumHeight(120 if width < 520 else 180)
+            self._update_responsive_header(width)
+
+        def resizeEvent(self, event: Any) -> None:
+            super().resizeEvent(event)
+            viewport_width = self.viewport().width()
+            if viewport_width > 0:
+                self.reflow(viewport_width)
+
+        def _update_responsive_header(self, width: int) -> None:
+            vi = self.owner.live_config.language == "vi"
+            workflow = self.owner.live_config.workflow.upper()
+            self.page_title.setVisible(width >= 360)
+            if width < 420:
+                self.page_title.setText(
+                    f"Điều khiển {workflow}" if vi else f"{workflow} Control"
+                )
+                self.layout_menu_button.setText("Bố cục" if vi else "Layout")
+            else:
+                self.page_title.setText(
+                    f"Điều khiển {workflow} trực tiếp"
+                    if vi
+                    else f"Live {workflow} Control"
+                )
+                self.layout_menu_button.setText("Bố cục ▾" if vi else "Layout ▾")
 
         def retranslate(self, language: str) -> None:
             vi = language == "vi"
-            self.page_title.setText("Điều khiển BUY trực tiếp" if vi else "Live BUY Control")
+            workflow = self.owner.live_config.workflow.upper()
+            self.page_title.setText(
+                f"Điều khiển {workflow} trực tiếp" if vi else f"Live {workflow} Control"
+            )
             self.page_subtitle.setText("Cấu hình một lần, theo dõi rõ ràng, submit qua các cổng an toàn của CLI." if vi else "Configure once, monitor clearly, submit through guarded CLI gates.")
             titles = (
-                "Cấu hình BUY", "Điều khiển chạy", "An toàn mua thật", "Trạng thái",
+                f"Cấu hình {workflow}", "Điều khiển chạy", "An toàn Execute", "Trạng thái",
                 "Tiến trình workflow", "Tùy chọn nâng cao", "Tiến trình & log trực tiếp", "Chi tiết lệnh",
             ) if vi else (
-                "BUY Configuration", "Run Control", "Execute Safety", "Status",
+                f"{workflow} Configuration", "Run Control", "Execute Safety", "Status",
                 "Workflow Progress", "Advanced Options", "Live Progress & Log", "Command Details",
             )
             for key, title in zip(RUN_CARD_ORDER, titles):
@@ -970,6 +1037,7 @@ if PYSIDE_AVAILABLE:
             output_labels = ("Log sự kiện", "Log giá", "Kết quả JSON") if vi else ("Event log", "Price log", "Result JSON")
             for index, text in enumerate(output_labels):
                 self.output_paths.set_label(index, text)
+            self._update_responsive_header(self.viewport().width())
             self.refresh_summaries()
 
 

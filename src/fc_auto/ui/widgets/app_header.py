@@ -35,9 +35,9 @@ if PYSIDE_AVAILABLE:
 
             identity = QVBoxLayout()
             identity.setSpacing(0)
-            self.title_label = QLabel("FC Auto Live BUY")
+            self.title_label = QLabel("FC Auto Live BUY/SELL")
             self.title_label.setObjectName("appTitle")
-            self.subtitle_label = QLabel("BUY-only control · CLI safety authoritative")
+            self.subtitle_label = QLabel("BUY/SELL control · CLI safety authoritative")
             self.subtitle_label.setObjectName("appSubtitle")
             self.subtitle_label.setSizePolicy(
                 QSizePolicy.Policy.Ignored,
@@ -56,16 +56,10 @@ if PYSIDE_AVAILABLE:
                 self.context_row.addWidget(chip)
             root.addLayout(self.context_row)
 
-            self.setAccessibleName("FC Auto Live BUY application header")
+            self.setAccessibleName("FC Auto Live BUY/SELL application header")
             self.setAccessibleDescription(
                 "Read-only application, profile, administrator, and emergency hotkey context."
             )
-
-        def reflow(self, width: int) -> None:
-            """Reduce noncritical header detail without changing safety state."""
-            self.subtitle_label.setVisible(width >= 420)
-            self.profile_chip.setVisible(width >= 520)
-            self.hotkey_chip.setVisible(width >= 360)
 
         def _chip(self, text: str) -> QLabel:
             chip = QLabel(text)
@@ -98,16 +92,17 @@ if PYSIDE_AVAILABLE:
 
         def retranslate(self, language: str) -> None:
             if language == "vi":
-                self.subtitle_label.setText("Điều khiển BUY · CLI giữ quyền an toàn")
-                self.setAccessibleName("Tiêu đề ứng dụng FC Auto Live BUY")
+                self.subtitle_label.setText("Điều khiển BUY/SELL · CLI giữ quyền an toàn")
+                self.setAccessibleName("Tiêu đề ứng dụng FC Auto Live BUY/SELL")
             else:
-                self.subtitle_label.setText("BUY-only control · CLI safety authoritative")
-                self.setAccessibleName("FC Auto Live BUY application header")
+                self.subtitle_label.setText("BUY/SELL control · CLI safety authoritative")
+                self.setAccessibleName("FC Auto Live BUY/SELL application header")
 
         def reflow(self, width: int) -> None:
-            compact = width < 520
-            self.subtitle_label.setVisible(not compact)
-            self.profile_chip.setVisible(width >= 420)
+            """Reduce noncritical header detail without changing safety state."""
+            self.subtitle_label.setVisible(width >= 520)
+            self.profile_chip.setVisible(width >= 620)
+            self.hotkey_chip.setVisible(width >= 340)
 
 
 else:

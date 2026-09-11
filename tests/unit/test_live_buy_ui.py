@@ -22,6 +22,7 @@ from fc_auto.ui.live_buy_models import (
     LiveBuyUiConfig,
     UiProfileState,
     apply_buy_speed_preset,
+    apply_workflow_defaults,
     detect_buy_speed_preset,
     validate_hhmmss,
 )
@@ -108,6 +109,15 @@ class LiveBuyUiModelTests(unittest.TestCase):
         config = LiveBuyUiConfig(after_open_click_ms=321)
         self.assertEqual(detect_buy_speed_preset(config), "custom")
 
+    def test_sell_defaults_match_validated_ui_command_profile(self) -> None:
+        config = apply_workflow_defaults(LiveBuyUiConfig(), "sell")
+        self.assertEqual(config.reset_ratio_min, 0.60)
+        self.assertEqual(config.success_quantity_less_than, 3)
+        self.assertEqual(config.timeout_recovery_max_attempts, 20)
+        self.assertEqual(config.after_min_price_click_ms, 150)
+        self.assertEqual(config.post_submit_reopen_delay_ms, 700)
+        self.assertFalse(config.submit_fast_skip_confirm_button_ready)
+
     def test_time_input_accepts_hhmmss_and_rejects_other_formats(self) -> None:
         self.assertEqual(validate_hhmmss("23:59:59"), "23:59:59")
         for value in ("23:59", "24:00:00", "3:5:0"):
@@ -161,7 +171,7 @@ class LiveBuyMainWindowTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls._app = QApplication.instance() or QApplication([])
 
-    def test_required_tabs_and_buy_only_controls_exist(self) -> None:
+    def test_required_tabs_and_default_buy_controls_exist(self) -> None:
         window = main_window_module.MainWindow(admin_checker=lambda: True)
         window.resize(700, 640)
         window.apply_language("vi")
@@ -179,6 +189,44 @@ class LiveBuyMainWindowTests(unittest.TestCase):
         self.assertEqual(window.live_config_panel.after_open_input.value(), 500)
         window.live_config_panel.apply_fast_preset()
         self.assertEqual(window.live_config_panel.submit_fast_wait_input.value(), 20)
+
+    def test_workflow_selector_switches_ui_and_invalidates_old_inspection(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        window.profile_state.status = "validated"
+        window.profile_state.last_inspect_time = "2026-09-11T10:00:00+07:00"
+        panel = window.live_config_panel
+
+        panel.workflow_combo.setCurrentIndex(panel.workflow_combo.findData("sell"))
+        self._app.processEvents()
+
+        self.assertEqual(window.live_config.workflow, "sell")
+        self.assertEqual(window.profile_state.status, "unknown")
+        self.assertEqual(window.profile_state.last_inspect_time, "never")
+        self.assertEqual(panel.success_quantity_input.value(), 3)
+        self.assertEqual(panel.reset_ratio_min_input.value(), 0.60)
+        self.assertEqual(panel.order_row_retry_limit_input.value(), 5)
+        self.assertEqual(window.live_control_panel.execute_button.text(), "Chạy bán thật")
+        self.assertIn("CONFIRM_SINGLE_SELL", window.live_control_panel.submit_token_policy_label.text())
+        self.assertEqual(
+            window.live_status_panel.field_labels["max_price_click_count"].text(),
+            "Số click giá tối thiểu",
+        )
+        self.assertIn(
+            "--after-min-price-click-ms",
+            panel.after_max_price_input.toolTip(),
+        )
+
+    def test_sell_selection_builds_sell_execute_command(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        panel = window.live_config_panel
+        panel.workflow_combo.setCurrentIndex(panel.workflow_combo.findData("sell"))
+        config = window._collect_live_config()
+        config.allow_submit_sell = True
+
+        built = window.command_builder.execute(config)
+
+        self.assertEqual(built.as_list()[0], "scripts/run_live_sell_workflow.py")
+        self.assertEqual(built.arming_phrase, "ARM SINGLE SELL")
 
     def test_buy_configuration_speed_selector_applies_all_three_presets(self) -> None:
         window = main_window_module.MainWindow(admin_checker=lambda: True)
@@ -232,6 +280,17 @@ class LiveBuyMainWindowTests(unittest.TestCase):
 
         self.assertEqual(window.profile_state.ocr_threshold, "0.65")
         self.assertEqual(window.profile_display_values["threshold"].text(), "0.65")
+
+    def test_sell_1600_registry_capability_remains_unvalidated_in_ui(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+        panel = window.live_config_panel
+        panel.workflow_combo.setCurrentIndex(panel.workflow_combo.findData("sell"))
+        window.profile_state.profile_id = "fc_online_1600x900_physical_laptop_scale125"
+
+        window._enrich_profile_from_registry()
+
+        self.assertEqual(window.profile_state.status, "unvalidated")
+        self.assertEqual(window.profile_state.ocr_threshold, "0.5")
 
     def test_tolerance_profile_match_renders_warning_not_blocked(self) -> None:
         window = main_window_module.MainWindow(admin_checker=lambda: True)
@@ -684,8 +743,8 @@ class LiveBuyMainWindowTests(unittest.TestCase):
     def test_custom_operational_controls_have_accessible_descriptions(self) -> None:
         window = main_window_module.MainWindow(admin_checker=lambda: True)
 
-        self.assertTrue(window.calibration_panel.region_table.accessibleName())
-        self.assertTrue(window.calibration_panel.region_table.accessibleDescription())
+        self.assertTrue(window.calibration_panel.capture_sell_button.accessibleName())
+        self.assertTrue(window.calibration_panel.capture_sell_button.accessibleDescription())
         self.assertTrue(window.live_log_panel.parsed_events.accessibleName())
         self.assertTrue(window.live_log_panel.more_button.accessibleDescription())
         self.assertEqual(
@@ -739,11 +798,10 @@ class LiveBuyMainWindowTests(unittest.TestCase):
         dark_stylesheet = build_app_stylesheet("graphite_dark")
 
         self.assertNotEqual(tokens.app_bg, "#FFFFFF")
-        self.assertNotEqual(tokens.surface, "#FFFFFF")
         self.assertNotEqual(tokens.input_bg, "#FFFFFF")
         self.assertEqual(len({tokens.app_bg, tokens.surface, tokens.input_bg}), 3)
         self.assertGreaterEqual(contrast_ratio(tokens.text_secondary, tokens.surface), 4.5)
-        self.assertIn('font-family: "Segoe UI";\n        font-size: 13px;\n        font-weight: 500;', stylesheet)
+        self.assertIn('font-family: "Segoe UI";\n        font-size: 13px;\n        font-weight: 400;', stylesheet)
         self.assertIn("font-weight: 600;", stylesheet)
         self.assertIn('font-family: "Segoe UI";\n        font-size: 13px;\n        font-weight: 400;', dark_stylesheet)
 

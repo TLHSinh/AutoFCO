@@ -138,11 +138,11 @@ class UiV2Tests(unittest.TestCase):
         third = window.live_config_panel.current_minute_20_button
 
         window.run_view.reflow(300)
-        self.assertIs(grid.itemAtPosition(2, 0).widget(), third)
+        self.assertIs(grid.itemAtPosition(1, 0).widget(), third)
         window.run_view.reflow(420)
         self.assertIs(grid.itemAtPosition(1, 0).widget(), third)
         window.run_view.reflow(520)
-        self.assertIs(grid.itemAtPosition(1, 0).widget(), third)
+        self.assertIs(grid.itemAtPosition(0, 2).widget(), third)
         window.run_view.reflow(760)
         self.assertIs(grid.itemAtPosition(0, 2).widget(), third)
 
@@ -151,12 +151,12 @@ class UiV2Tests(unittest.TestCase):
 
         window.run_view.reflow(360)
         self.assertIs(
-            window.run_view.setup_grid.layout_grid.itemAtPosition(2, 0).widget(),
+            window.run_view.setup_grid.layout_grid.itemAtPosition(1, 0).widget(),
             window.run_focus_game_button,
         )
         window.run_view.reflow(520)
         self.assertIs(
-            window.run_view.setup_grid.layout_grid.itemAtPosition(1, 0).widget(),
+            window.run_view.setup_grid.layout_grid.itemAtPosition(0, 2).widget(),
             window.run_focus_game_button,
         )
         window.run_view.reflow(760)
@@ -164,6 +164,41 @@ class UiV2Tests(unittest.TestCase):
             window.run_view.setup_grid.layout_grid.itemAtPosition(0, 2).widget(),
             window.run_focus_game_button,
         )
+
+    def test_narrow_run_workspace_prioritizes_actions_and_keeps_forms_compact(self) -> None:
+        window = self.make_window()
+        window.run_view.reflow(300)
+
+        self.assertIs(
+            window.run_view.workspace_grid.itemAtPosition(0, 0).widget(),
+            window.run_sections["quick_start"],
+        )
+        self.assertIs(
+            window.run_view.workspace_grid.itemAtPosition(1, 0).widget(),
+            window.run_sections["buy_setup"],
+        )
+        form = window.run_view.buy_form.layout_grid
+        first_item = window.run_view.buy_form.items[0]
+        self.assertIs(form.itemAtPosition(0, 0).widget(), first_item.label)
+        self.assertIs(form.itemAtPosition(0, 1).widget(), first_item.field)
+        self.assertTrue(window.run_view.context_grid.isHidden())
+
+    def test_comfortable_run_form_uses_two_label_field_pairs_per_row(self) -> None:
+        window = self.make_window()
+        window.run_view.reflow(620)
+
+        form = window.run_view.buy_form.layout_grid
+        second_item = window.run_view.buy_form.items[1]
+        self.assertIs(form.itemAtPosition(0, 2).widget(), second_item.label)
+        self.assertIs(form.itemAtPosition(0, 3).widget(), second_item.field)
+
+    def test_compact_tab_bar_shows_all_tabs_without_scroll_buttons(self) -> None:
+        window = self.make_window()
+        window._apply_tab_labels_for_width(300)
+
+        self.assertTrue(window.tabs.tabBar().expanding())
+        self.assertFalse(window.tabs.tabBar().usesScrollButtons())
+        self.assertEqual(window.tabs.count(), 5)
 
     def test_all_operational_tabs_reflow_one_two_three_columns(self) -> None:
         window = self.make_window()

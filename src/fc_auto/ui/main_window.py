@@ -21,7 +21,11 @@ from fc_auto.ui.control_panel import LiveBuyControlPanel
 from fc_auto.ui.live_buy_command_builder import BuiltUiCommand, LiveBuyCommandBuilder
 from fc_auto.ui.command_launch import preview_command
 from fc_auto.ui.live_buy_event_parser import ParsedLiveBuyEvent
-from fc_auto.ui.live_buy_models import LiveBuyUiConfig, UiProfileState
+from fc_auto.ui.live_buy_models import (
+    LiveBuyUiConfig,
+    UiProfileState,
+    apply_workflow_defaults,
+)
 from fc_auto.ui.execute_preflight import (
     ExecutePreflightDialog,
     ExecutePreflightResult,
@@ -480,6 +484,7 @@ if PYSIDE_AVAILABLE:
             calibration_layout.setContentsMargins(10, 10, 10, 10)
             calibration_layout.setSpacing(10)
             calibration_layout.addWidget(self.calibration_panel)
+            calibration_layout.addStretch(1)
             self.calibration_panel.mode_label.hide()
 
             self.calibration_tab = self._scrollable_tab(self.calibration_section)
@@ -665,6 +670,9 @@ if PYSIDE_AVAILABLE:
         def _connect_signals(self) -> None:
             self.live_control_panel.monitor_button.clicked.connect(self._on_run_monitor)
             self.live_control_panel.execute_button.clicked.connect(self._on_execute_buy)
+            self.live_config_panel.workflow_combo.currentIndexChanged.connect(
+                self._on_live_workflow_changed
+            )
             self.live_control_panel.stop_live_button.clicked.connect(self._on_stop_live)
             self.live_control_panel.emergency_stop_live_button.clicked.connect(
                 self._on_emergency_stop_live
@@ -686,6 +694,9 @@ if PYSIDE_AVAILABLE:
                 lambda: self._run_capture("favorite")
             )
             self.calibration_panel.capture_buy_button.clicked.connect(lambda: self._run_capture("buy"))
+            self.calibration_panel.capture_sell_button.clicked.connect(
+                lambda: self._run_capture("sell")
+            )
             self.calibration_panel.open_capture_folder_button.clicked.connect(
                 lambda: self._open_path(self.latest_capture_dir)
             )
@@ -791,7 +802,8 @@ if PYSIDE_AVAILABLE:
             if hasattr(self, "app_header"):
                 self.app_header.reflow(self.width())
             if hasattr(self, "run_sections"):
-                self._reflow_run_layout(self.width())
+                run_width = self.run_view.viewport().width()
+                self._reflow_run_layout(run_width if run_width > 0 else self.width())
             if hasattr(self, "diagnostics_quick_grid"):
                 columns = 1 if self.width() < 420 else 2 if self.width() < 760 else 3
                 self.diagnostics_quick_grid.reflow(columns)
@@ -826,6 +838,8 @@ if PYSIDE_AVAILABLE:
                 return
             language = self.live_config.language
             self._compact_tab_labels_active = width < 460
+            self.tabs.tabBar().setUsesScrollButtons(width >= 460)
+            self.tabs.tabBar().setExpanding(width < 460)
             if width < 460:
                 labels = (
                     ("Chạy", "Đo", "Hiệu", "Log", "Cài")
@@ -857,6 +871,7 @@ if PYSIDE_AVAILABLE:
                 "WAITING_CONFIRMATION": "runtime.waiting_confirmation",
                 "LIVE_PREPARATION": "runtime.live_preparation",
                 "EXECUTING_BUY": "runtime.executing_buy",
+                "EXECUTING_SELL": "runtime.executing_sell",
                 "MONITOR_TEST": "runtime.monitor_test",
                 "STOPPING": "runtime.stopping",
                 "FINISHED": "runtime.finished",
@@ -877,7 +892,7 @@ if PYSIDE_AVAILABLE:
                 "LIVE_PREPARATION",
             }:
                 return "preparing"
-            if stage == "EXECUTING_BUY":
+            if stage in {"EXECUTING_BUY", "EXECUTING_SELL"}:
                 return "executing"
             if stage == "MONITOR_TEST":
                 return "monitor"
@@ -980,12 +995,18 @@ if PYSIDE_AVAILABLE:
                 self.live_control_panel.set_live_running(False)
             execute_button = self.live_control_panel.execute_button
             monitor_button = self.live_control_panel.monitor_button
-            if self._runtime_stage == "EXECUTING_BUY":
-                execute_button.setText(translate("execute_button.executing", self.live_config.language))
+            if self._runtime_stage in {"EXECUTING_BUY", "EXECUTING_SELL"}:
+                workflow = self.live_config.workflow.upper()
+                action_vi = "bán" if self.live_config.workflow == "sell" else "mua"
+                execute_button.setText(
+                    f"Đang {action_vi} thật..."
+                    if self.live_config.language == "vi"
+                    else f"Executing {workflow}..."
+                )
                 execute_button.setToolTip(
                     "Lệnh mua thật đang chạy. Nút bị khóa để tránh submit lặp."
                     if self.live_config.language == "vi"
-                    else "Execute BUY is running. Button is locked to prevent duplicate submission."
+                    else f"Execute {workflow} is running. Button is locked to prevent duplicate submission."
                 )
                 execute_button.setAccessibleDescription(execute_button.toolTip())
                 execute_button.setEnabled(False)
@@ -1002,13 +1023,19 @@ if PYSIDE_AVAILABLE:
                 execute_button.setToolTip(
                     "Đang chuẩn bị mua thật. Nút bị khóa để tránh chạy trùng."
                     if self.live_config.language == "vi"
-                    else "Preparing Execute BUY. Button is locked to prevent duplicate runs."
+                    else f"Preparing Execute {self.live_config.workflow.upper()}. Button is locked to prevent duplicate runs."
                 )
                 execute_button.setAccessibleDescription(execute_button.toolTip())
                 execute_button.setEnabled(False)
                 self._set_button_runtime_state(execute_button, "preparing")
             else:
-                execute_button.setText(translate("button.execute", self.live_config.language))
+                workflow = self.live_config.workflow.upper()
+                action_vi = "bán" if self.live_config.workflow == "sell" else "mua"
+                execute_button.setText(
+                    f"Chạy {action_vi} thật"
+                    if self.live_config.language == "vi"
+                    else f"Execute {workflow}"
+                )
                 execute_button.setToolTip("")
                 execute_button.setAccessibleDescription("")
                 self._set_button_runtime_state(execute_button, "idle")
@@ -1070,6 +1097,23 @@ if PYSIDE_AVAILABLE:
             config.validate_common()
             return config
 
+        def _on_live_workflow_changed(self, _index: int) -> None:
+            workflow = str(self.live_config_panel.workflow_combo.currentData() or "buy")
+            if workflow == self.live_config.workflow:
+                return
+            apply_workflow_defaults(self.live_config, workflow)
+            self.live_config_panel.apply_live_config(self.live_config)
+            self.live_control_panel.set_workflow(workflow)
+            self.live_status_panel.set_workflow(workflow)
+            self.current_mode_badge.setText(
+                f"Monitor-Test / Execute {workflow.upper()}"
+            )
+            self.profile_state = UiProfileState()
+            self._last_monitor_passed = False
+            self._render_profile_state()
+            self.apply_language(self.live_config.language)
+            self._append_ui_event("LIVE_WORKFLOW_SELECTED", workflow=workflow)
+
         def _on_run_monitor(self) -> None:
             self.current_mode_badge.setText("Mode: Monitor-Test")
             if self.profile_state.last_inspect_time == "never":
@@ -1082,8 +1126,10 @@ if PYSIDE_AVAILABLE:
                 if not self._assert_admin_for_live("monitor", config):
                     return
                 config.allow_submit_buy = False
+                config.allow_submit_sell = False
                 config.confirm_submit_token = ""
                 config.trusted_max_price_click_token = ""
+                config.trusted_min_price_click_token = ""
                 command = self.command_builder.monitor_test(
                     config,
                     allow_unvalidated_diagnostic=self.allow_unvalidated_diagnostic_checkbox.isChecked(),
@@ -1093,7 +1139,10 @@ if PYSIDE_AVAILABLE:
                 return
             self._request_armed_start(
                 command,
-                warning="Real non-submit clicks will occur. BUY submission remains blocked.",
+                warning=(
+                    f"Real non-submit clicks will occur. {config.workflow.upper()} submission "
+                    "remains blocked."
+                ),
                 kind="monitor",
             )
 
@@ -1101,7 +1150,8 @@ if PYSIDE_AVAILABLE:
             self._on_smart_execute_buy()
 
         def _on_smart_execute_buy(self) -> None:
-            self.current_mode_badge.setText("Mode: Execute BUY")
+            workflow = str(self.live_config_panel.workflow_combo.currentData() or "buy").upper()
+            self.current_mode_badge.setText(f"Mode: Execute {workflow}")
             self._append_ui_event("SMART_EXECUTE_BUTTON_CLICKED")
             self._append_ui_event("SMART_EXECUTE_STARTED")
             self._set_smart_execute_stage(
@@ -1128,7 +1178,8 @@ if PYSIDE_AVAILABLE:
                 self._set_runtime_stage("BLOCKED", detail=reason, terminal=True)
                 self._finish_smart_execute("FAILED")
                 return
-            config.allow_submit_buy = True
+            config.allow_submit_buy = config.workflow == "buy"
+            config.allow_submit_sell = config.workflow == "sell"
             config.confirm_submit_token = ""
             config.trusted_max_price_click_token = ""
             early_preflight = self._build_smart_execute_early_preflight(config)
@@ -1185,14 +1236,14 @@ if PYSIDE_AVAILABLE:
                 make_preflight_check(
                     "tokens",
                     PREFLIGHT_PASS
-                    if self.command_builder.static_submit_token_policy_ready()
+                    if self.command_builder.static_submit_token_policy_ready(config.workflow)
                     else PREFLIGHT_BLOCKED,
                     "PASS"
-                    if self.command_builder.static_submit_token_policy_ready()
+                    if self.command_builder.static_submit_token_policy_ready(config.workflow)
                     else "TOKENS_MISSING_OR_INVALID",
                     language,
                     message="Submit tokens: Configured"
-                    if self.command_builder.static_submit_token_policy_ready()
+                    if self.command_builder.static_submit_token_policy_ready(config.workflow)
                     else None,
                 ),
                 make_preflight_check(
@@ -1319,7 +1370,9 @@ if PYSIDE_AVAILABLE:
             if not preflight_accepted:
                 self._append_ui_event("EXECUTE_PREFLIGHT_CANCELLED")
                 self._append_ui_event("SMART_EXECUTE_PREFLIGHT_BLOCKED", reason_code="USER_CANCELLED")
-                self._show_live_error("Execute BUY preflight was cancelled. No process was started.")
+                self._show_live_error(
+                    f"Execute {config.workflow.upper()} preflight was cancelled. No process was started."
+                )
                 self._set_smart_execute_stage(
                     "CANCELLED",
                     summary=translate("smart_execute.cancelled", config.language),
@@ -1338,7 +1391,7 @@ if PYSIDE_AVAILABLE:
             try:
                 if not self._assert_admin_for_live("execute", config):
                     return False
-                command = self.command_builder.execute_buy(config)
+                command = self.command_builder.execute(config)
             except ValueError as exc:
                 self._show_execute_blocked("COMMAND_BUILD_FAILED", str(exc))
                 self._set_smart_execute_stage("FAILED", summary=str(exc), execute="blocked")
@@ -1348,7 +1401,9 @@ if PYSIDE_AVAILABLE:
             if not self._confirm_execute_start(config, smart_setup_completed=True):
                 self._append_ui_event("EXECUTE_CONFIRMATION_CANCELLED")
                 self._append_ui_event("SMART_EXECUTE_CONFIRMATION_CANCELLED")
-                self._show_live_error("Execute BUY confirmation was cancelled. No process was started.")
+                self._show_live_error(
+                    f"Execute {config.workflow.upper()} confirmation was cancelled. No process was started."
+                )
                 self._set_smart_execute_stage(
                     "CANCELLED",
                     summary=translate("smart_execute.cancelled", config.language),
@@ -1377,7 +1432,7 @@ if PYSIDE_AVAILABLE:
                 return False
             self._append_ui_event("SMART_EXECUTE_LIVE_PREPARATION_COMPLETED")
             self._append_ui_event("SMART_EXECUTE_PROCESS_STARTED")
-            self._set_runtime_stage("EXECUTING_BUY")
+            self._set_runtime_stage(f"EXECUTING_{config.workflow.upper()}")
             self._set_smart_execute_stage(
                 "EXECUTING",
                 summary=translate("smart_execute.executing", config.language),
@@ -1492,7 +1547,7 @@ if PYSIDE_AVAILABLE:
                 )
             )
 
-            tokens_ok = self.command_builder.static_submit_token_policy_ready()
+            tokens_ok = self.command_builder.static_submit_token_policy_ready(config.workflow)
             checks.append(
                 make_preflight_check(
                     "tokens",
@@ -1579,34 +1634,38 @@ if PYSIDE_AVAILABLE:
             self, config: LiveBuyUiConfig, *, smart_setup_completed: bool = False
         ) -> bool:
             self._append_ui_event("EXECUTE_CONFIRMATION_DIALOG_SHOWN")
+            workflow = config.workflow.upper()
+            action_vi = "bán" if config.workflow == "sell" else "mua"
             message = (
                 (
                     "Normalize và Kiểm tra profile đã hoàn tất. Thao tác tiếp theo có thể đặt "
-                    "một lệnh mua thật. Bạn có chắc muốn tiếp tục?"
+                    f"một lệnh {action_vi} thật. Bạn có chắc muốn tiếp tục?"
                     if config.language == "vi"
                     else "Normalize and Inspect Profile completed. The next step can submit one "
-                    "real BUY order. Continue?"
+                    f"real {workflow} order. Continue?"
                 )
                 if smart_setup_completed
                 else (
-                    "Thao tac nay co the dat mot lenh mua that. Chi tiep tuc neu ban da kiem tra "
+                    f"Thao tac nay co the dat mot lenh {action_vi} that. Chi tiep tuc neu ban da kiem tra "
                     "dung dong cau thu, gio reset, profile va monitor-test."
                     if config.language == "vi"
-                    else "This can submit one real BUY order. Continue only if you verified favorite row, "
+                    else f"This can submit one real {workflow} order. Continue only if you verified favorite row, "
                     "reset window, profile, and monitor-test."
                 )
             )
             box = QMessageBox(self)
             box.setIcon(QMessageBox.Icon.Warning)
             box.setWindowTitle(
-                "Xac nhan chay mua that" if config.language == "vi" else "Confirm Execute BUY"
+                f"Xac nhan chay {action_vi} that"
+                if config.language == "vi"
+                else f"Confirm Execute {workflow}"
             )
             box.setText(message)
             run_text = (
-                "Toi hieu, chay mua that"
+                f"Toi hieu, chay {action_vi} that"
 
                 if config.language == "vi"
-                else "I understand, Execute BUY"
+                else f"I understand, Execute {workflow}"
             )
             run_button = box.addButton(run_text, QMessageBox.ButtonRole.AcceptRole)
             box.addButton(QMessageBox.StandardButton.Cancel)
@@ -1828,11 +1887,13 @@ if PYSIDE_AVAILABLE:
                 self.language_combo.setCurrentIndex(language_index)
                 self.language_combo.blockSignals(False)
             tr = lambda key: translate(key, self.live_config.language)
-            self.app_header.title_label.setText("FC Auto Live BUY")
+            workflow = self.live_config.workflow.upper()
+            self.setWindowTitle(f"FC Auto Live {workflow}")
+            self.app_header.title_label.setText(f"FC Auto Live {workflow}")
             self.app_header.subtitle_label.setText(
-                "Điều khiển BUY · An toàn do CLI quyết định"
+                f"Điều khiển {workflow} · An toàn do CLI quyết định"
                 if self.live_config.language == "vi"
-                else "BUY-only control · CLI safety authoritative"
+                else f"{workflow} control · CLI safety authoritative"
             )
             for index, key in enumerate(
                 ("tab.run", "tab.diagnostics", "tab.calibration", "tab.logs", "tab.settings")
@@ -1880,7 +1941,9 @@ if PYSIDE_AVAILABLE:
             self.settings_live_visibility_hint.setText(tr("settings.live_visibility_hint"))
             self.global_hotkey_checkbox.setText(tr("hotkey.enabled"))
             self.live_config_panel.retranslate_ui(tr)
+            self.live_control_panel.set_workflow(self.live_config.workflow)
             self.live_control_panel.retranslate_ui(tr)
+            self.live_status_panel.set_workflow(self.live_config.workflow)
             self.live_status_panel.retranslate_ui(tr)
             self.live_log_panel.retranslate_ui(self.live_config.language)
             self._retranslate_operational_tabs()
@@ -2175,7 +2238,7 @@ if PYSIDE_AVAILABLE:
                 return False
             if kind == "execute":
                 self._append_ui_event("EXECUTE_PROCESS_STARTED")
-                self._set_runtime_stage("EXECUTING_BUY")
+                self._set_runtime_stage(f"EXECUTING_{self.live_config.workflow.upper()}")
             elif kind == "monitor":
                 self._append_ui_event("MONITOR_TEST_PROCESS_STARTED")
                 self._set_runtime_stage("MONITOR_TEST", start=True)
@@ -2192,8 +2255,13 @@ if PYSIDE_AVAILABLE:
             self.run_command_preview.setPlainText(preview)
             if "NON-SUBMIT" in command.safety_label:
                 safety_text = translate("monitor.safety", self.live_config.language)
-            elif "SINGLE BUY" in command.safety_label:
-                safety_text = translate("execute.safety", self.live_config.language)
+            elif "SINGLE " in command.safety_label:
+                workflow = self.live_config.workflow.upper()
+                safety_text = (
+                    f"Có thể đặt một lệnh {workflow} thật"
+                    if self.live_config.language == "vi"
+                    else f"Can submit one {workflow} order"
+                )
             else:
                 safety_text = command.safety_label
             self.run_safety_label.setText(safety_text)
@@ -2223,7 +2291,9 @@ if PYSIDE_AVAILABLE:
             self.run_view.update_logs_summary()
 
         def _run_benchmark(self, geometry: str) -> None:
-            command = self.command_builder.benchmark_ocr(geometry)
+            command = self.command_builder.benchmark_ocr(
+                geometry, workflow=self.live_config.workflow
+            )
             self._start_non_armed_command(command, kind=f"benchmark:{geometry}")
 
         def _run_capture(self, page: str) -> None:
@@ -2274,6 +2344,7 @@ if PYSIDE_AVAILABLE:
                 self.benchmark_1600_button,
                 self.calibration_panel.capture_favorite_button,
                 self.calibration_panel.capture_buy_button,
+                self.calibration_panel.capture_sell_button,
             ):
                 button.setEnabled(not running)
             if running:
@@ -2414,9 +2485,16 @@ if PYSIDE_AVAILABLE:
             self.profile_state.profile_match_warning = warning
             self.profile_state.geometry_match_status = "Tolerance / Dung sai" if match_mode == "tolerance" else "exact match"
             self.profile_state.last_inspect_time = datetime.now().astimezone().isoformat()
+            capabilities = selected.get("workflow_capabilities")
+            capability_key = f"favorite_{self.live_config.workflow}"
+            if isinstance(capabilities, dict) and capabilities.get(capability_key) is not None:
+                self.profile_state.status = str(capabilities[capability_key])
             confidence = selected.get("digit_template_min_confidence")
-            if isinstance(confidence, dict) and confidence.get("buy.max_price") is not None:
-                self.profile_state.ocr_threshold = str(confidence["buy.max_price"])
+            confidence_key = (
+                "sell.min_price" if self.live_config.workflow == "sell" else "buy.max_price"
+            )
+            if isinstance(confidence, dict) and confidence.get(confidence_key) is not None:
+                self.profile_state.ocr_threshold = str(confidence[confidence_key])
             self._enrich_profile_from_registry()
             self._render_profile_state()
             return True
@@ -2528,9 +2606,11 @@ if PYSIDE_AVAILABLE:
                 self._finish_smart_execute("FAILED", keep_steps=True)
                 self.current_process_kind = ""
                 return
-            config.allow_submit_buy = True
+            config.allow_submit_buy = config.workflow == "buy"
+            config.allow_submit_sell = config.workflow == "sell"
             config.confirm_submit_token = ""
             config.trusted_max_price_click_token = ""
+            config.trusted_min_price_click_token = ""
             if kind == "smart_normalize":
                 self.window_normalized_badge.setText(
                     f"Window normalized: {'pass' if exit_code == 0 else 'fail'}"
@@ -2642,7 +2722,7 @@ if PYSIDE_AVAILABLE:
                     detail=f"exit_code={exit_code}",
                     terminal=True,
                 )
-            elif self._runtime_stage in {"STOPPING", "MONITOR_TEST", "EXECUTING_BUY"}:
+            elif self._runtime_stage in {"STOPPING", "MONITOR_TEST", "EXECUTING_BUY", "EXECUTING_SELL"}:
                 self._set_runtime_stage(
                     "FINISHED" if exit_code == 0 else "FAILED",
                     detail=f"exit_code={exit_code}",
@@ -2725,7 +2805,11 @@ if PYSIDE_AVAILABLE:
             for entry in payload.get("profiles", []):
                 if entry.get("profile_id") != self.profile_state.profile_id:
                     continue
-                self.profile_state.status = str(entry.get("status", self.profile_state.status))
+                capability_key = f"favorite_{self.live_config.workflow}"
+                capabilities = entry.get("workflow_capabilities", {})
+                self.profile_state.status = str(
+                    capabilities.get(capability_key, entry.get("status", self.profile_state.status))
+                )
                 self.profile_state.fixed_profile_path = str(
                     entry.get("fixed_profile", self.profile_state.fixed_profile_path)
                 )
@@ -2741,7 +2825,10 @@ if PYSIDE_AVAILABLE:
                 tolerance = entry.get("size_tolerance_px", payload.get("profile_size_tolerance_px"))
                 if tolerance is not None:
                     self.profile_state.profile_match_tolerance_px = f"{tolerance} px"
-                threshold = entry.get("digit_template_min_confidence", {}).get("buy.max_price")
+                confidence_key = (
+                    "sell.min_price" if self.live_config.workflow == "sell" else "buy.max_price"
+                )
+                threshold = entry.get("digit_template_min_confidence", {}).get(confidence_key)
                 self.profile_state.ocr_threshold = str(threshold) if threshold is not None else "default"
                 break
 
@@ -3035,7 +3122,7 @@ if PYSIDE_AVAILABLE:
             self._mark_execute_ack_attention(reason_code)
             self._show_live_error(f"{reason_code}: {message}")
             self._set_runtime_stage("BLOCKED", detail=reason_code, terminal=True)
-            self._show_user_warning("Execute BUY blocked", message)
+            self._show_user_warning(f"Execute {self.live_config.workflow.upper()} blocked", message)
 
         def _mark_execute_ack_attention(self, reason_code: str) -> None:
             if not hasattr(self, "execute_safety_section"):
@@ -3055,9 +3142,9 @@ if PYSIDE_AVAILABLE:
                 self.run_view.show_execute_ack_attention(reason_code)
 
         def _on_arming_prompt_detected(self, phrase: str) -> None:
-            if phrase == "ARM SINGLE BUY":
+            if phrase in {"ARM SINGLE BUY", "ARM SINGLE SELL"}:
                 self._append_ui_event("EXECUTE_ARMING_PROMPT_DETECTED")
-            elif phrase == "ARM BUY MONITOR TEST":
+            elif phrase in {"ARM BUY MONITOR TEST", "ARM SELL MONITOR TEST"}:
                 self._append_ui_event("MONITOR_TEST_ARMING_PROMPT_DETECTED")
 
         def _on_arming_phrase_sent(self) -> None:

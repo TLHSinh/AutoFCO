@@ -4,7 +4,11 @@ from datetime import datetime, timezone
 import unittest
 
 from fc_auto.ui.live_buy_command_builder import LiveBuyCommandBuilder
-from fc_auto.ui.live_buy_models import LiveBuyUiConfig, apply_buy_speed_preset
+from fc_auto.ui.live_buy_models import (
+    LiveBuyUiConfig,
+    apply_buy_speed_preset,
+    apply_workflow_defaults,
+)
 
 
 class LiveBuyCommandBuilderTests(unittest.TestCase):
@@ -33,6 +37,12 @@ class LiveBuyCommandBuilderTests(unittest.TestCase):
         self.assertIn("fc_online_1600x900_physical/v1", " ".join(laptop))
         self.assertTrue(any(value.endswith("labels.csv") for value in laptop))
         self.assertEqual(laptop[laptop.index("--min-confidence") + 1], "0.50")
+
+    def test_sell_benchmark_uses_sell_target_and_dataset(self) -> None:
+        command = self.builder.benchmark_ocr("1920x1080", workflow="sell").as_list()
+        self.assertEqual(command[command.index("--target-id") + 1], "sell.min_price")
+        self.assertIn("/sell.min_price", " ".join(command))
+        self.assertIn("benchmark_sell_min_price", " ".join(command))
 
     def test_monitor_is_non_submit_and_diagnostic_flag_is_explicit(self) -> None:
         normal = self.builder.monitor_test(LiveBuyUiConfig()).as_list()
@@ -100,6 +110,41 @@ class LiveBuyCommandBuilderTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "submission acknowledgement"):
             self.builder.execute_buy(LiveBuyUiConfig())
 
+    def test_sell_execute_uses_independent_script_tokens_timings_and_logs(self) -> None:
+        config = apply_workflow_defaults(LiveBuyUiConfig(), "sell")
+        config.allow_submit_sell = True
+
+        built = self.builder.execute(config)
+        command = built.as_list()
+
+        self.assertEqual(command[0], "scripts/run_live_sell_workflow.py")
+        self.assertIn("--allow-submit-sell", command)
+        self.assertIn("CONFIRM_SINGLE_SELL", command)
+        self.assertIn("--trusted-min-price-click-token", command)
+        self.assertIn("TRUST_SELL_MIN_PRICE_CLICK", command)
+        self.assertNotIn("CONFIRM_SINGLE_BUY", command)
+        self.assertEqual(command[command.index("--reset-ratio-min") + 1], "0.6")
+        self.assertEqual(command[command.index("--after-min-price-click-ms") + 1], "150")
+        self.assertEqual(command[command.index("--order-row-ocr-retry-limit") + 1], "5")
+        self.assertIn("--submit-fast-after-min-price-click-ms", command)
+        self.assertNotIn("--submit-fast-skip-confirm-button-ready", command)
+        self.assertEqual(built.arming_phrase, "ARM SINGLE SELL")
+        self.assertIn("ui_sell_execute", str(built.run_paths.event_log))
+
+    def test_sell_monitor_has_observability_but_no_submit_authority(self) -> None:
+        config = apply_workflow_defaults(LiveBuyUiConfig(), "sell")
+
+        built = self.builder.monitor_test(config)
+        command = built.as_list()
+
+        self.assertEqual(command[0], "scripts/run_live_sell_workflow.py")
+        self.assertEqual(built.arming_phrase, "ARM SELL MONITOR TEST")
+        self.assertIn("--price-read-log-file", command)
+        self.assertIn("--output-json", command)
+        self.assertIn("--include-failed-price-reads", command)
+        self.assertNotIn("--allow-submit-sell", command)
+        self.assertNotIn("--confirm-submit-token", command)
+
     def test_capture_uses_concrete_profile_and_never_builds_click_command(self) -> None:
         command = self.builder.capture_regions(
             LiveBuyUiConfig(),
@@ -109,6 +154,31 @@ class LiveBuyCommandBuilderTests(unittest.TestCase):
         self.assertEqual(command[0], "scripts/capture_fixed_profile_regions.py")
         self.assertIn("--save-crops", command)
         self.assertNotIn("run_live_buy_workflow.py", " ".join(command))
+
+    def test_sell_capture_uses_sell_modal_targets_and_no_live_workflow(self) -> None:
+        command = self.builder.capture_regions(
+            LiveBuyUiConfig(),
+            fixed_profile_path="configs/fixed_profiles/example.fixed.json",
+            page="sell",
+        ).as_list()
+
+        targets = command[command.index("--targets") + 1]
+        self.assertIn("sell.min_price", targets)
+        self.assertIn("sell.order_table_first_row", targets)
+        self.assertIn("sell.confirm_button", targets)
+        self.assertNotIn("buy.max_price", targets)
+        self.assertNotIn("run_live_sell_workflow.py", " ".join(command))
+
+    def test_favorite_capture_includes_buy_and_sell_open_buttons(self) -> None:
+        command = self.builder.capture_regions(
+            LiveBuyUiConfig(),
+            fixed_profile_path="configs/fixed_profiles/example.fixed.json",
+            page="favorite",
+        ).as_list()
+
+        targets = command[command.index("--targets") + 1]
+        self.assertIn("favorite.buy_open_button", targets)
+        self.assertIn("favorite.sell_open_button", targets)
 
 
 if __name__ == "__main__":

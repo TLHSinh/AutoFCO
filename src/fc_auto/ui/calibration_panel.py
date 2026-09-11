@@ -12,15 +12,9 @@ try:  # pragma: no cover - exercised in environments with PySide6 installed.
     from PySide6.QtWidgets import (
         QFormLayout,
         QGroupBox,
-        QGridLayout,
-        QHeaderView,
-        QHBoxLayout,
-        QCheckBox,
         QLabel,
         QPushButton,
         QSizePolicy,
-        QTableWidget,
-        QTableWidgetItem,
         QTextEdit,
         QVBoxLayout,
         QWidget,
@@ -32,15 +26,9 @@ except ModuleNotFoundError as exc:  # pragma: no cover - environment dependent.
     Qt = None
     QFormLayout = object  # type: ignore[assignment]
     QGroupBox = object  # type: ignore[assignment]
-    QGridLayout = object  # type: ignore[assignment]
-    QHeaderView = object  # type: ignore[assignment]
-    QHBoxLayout = object  # type: ignore[assignment]
-    QCheckBox = object  # type: ignore[assignment]
     QLabel = object  # type: ignore[assignment]
     QPushButton = object  # type: ignore[assignment]
     QSizePolicy = object  # type: ignore[assignment]
-    QTableWidget = object  # type: ignore[assignment]
-    QTableWidgetItem = object  # type: ignore[assignment]
     QTextEdit = object  # type: ignore[assignment]
     QVBoxLayout = object  # type: ignore[assignment]
     QWidget = object  # type: ignore[assignment]
@@ -290,25 +278,14 @@ if PYSIDE_AVAILABLE:
     class CalibrationPanel(QGroupBox):  # type: ignore[misc]
         def __init__(self, rows: list[CalibrationRegionRow] | None = None) -> None:
             super().__init__("Screen Region Calibration")
+            self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Maximum)
             self._rows = list(rows) if rows is not None else default_calibration_rows()
             self._language = "en"
             self._build_ui()
             self.refresh()
 
         def refresh(self) -> None:
-            self.region_table.setRowCount(0)
-            for row in self.visible_rows():
-                self._append_region_row(row)
             self.summary_area.setPlainText(self._summary_text())
-
-        def visible_rows(self) -> list[CalibrationRegionRow]:
-            if self.show_all_regions_checkbox.isChecked():
-                return list(self._rows)
-            return [
-                row
-                for row in self._rows
-                if row.code.startswith("B") or row.code in {"R01", "R02", "R03", "R04"}
-            ]
 
         def retranslate_ui(self, language: str) -> None:
             self._language = language if language in {"vi", "en"} else "en"
@@ -319,20 +296,12 @@ if PYSIDE_AVAILABLE:
                 "Chụp trang yêu thích" if vi else "Capture Favorite Page"
             )
             self.capture_buy_button.setText("Chụp cửa sổ BUY" if vi else "Capture BUY Modal")
+            self.capture_sell_button.setText("Chụp cửa sổ SELL" if vi else "Capture SELL Modal")
             self.open_capture_folder_button.setText(
                 "Mở thư mục capture" if vi else "Open Capture Folder"
             )
-            self.region_heading.setText("Vùng Favorite / BUY" if vi else "Favorite / BUY Regions")
-            self.show_all_regions_checkbox.setText(
-                "Hiển thị tất cả vùng kỹ thuật" if vi else "Show all technical regions"
-            )
-            self.region_table.setHorizontalHeaderLabels(
-                ["Mã", "Tên", "Mục đích", "Vùng"]
-                if vi
-                else ["Code", "Name", "Purpose", "Region"]
-            )
             self.technical_card.set_title("Chi tiết kỹ thuật" if vi else "Technical Details")
-            self.technical_card.set_summary("Chỉ BUY" if vi else "BUY only")
+            self.technical_card.set_summary("Chỉ chụp" if vi else "Capture only")
             for field, label in (
                 (self.profile_id_value, "Profile"),
                 (self.profile_status_value, "Trạng thái" if vi else "Status"),
@@ -355,7 +324,7 @@ if PYSIDE_AVAILABLE:
             self.refresh()
 
         def reflow(self, width: int) -> None:
-            self.capture_grid.reflow(1 if width < 420 else 2 if width < 760 else 3)
+            self.capture_grid.reflow(1 if width < 420 else 2 if width < 760 else 4)
             self.profile_form.setRowWrapPolicy(
                 QFormLayout.RowWrapPolicy.WrapAllRows
                 if width < 480
@@ -444,37 +413,37 @@ if PYSIDE_AVAILABLE:
 
             self.capture_favorite_button = QPushButton("Capture Favorite Page")
             self.capture_buy_button = QPushButton("Capture BUY Modal")
+            self.capture_sell_button = QPushButton("Capture SELL Modal")
             self.open_capture_folder_button = QPushButton("Open Capture Folder")
+            for button, name, description in (
+                (
+                    self.capture_favorite_button,
+                    "Capture Favorite page",
+                    "Capture and annotate Favorite regions without clicking the game.",
+                ),
+                (
+                    self.capture_buy_button,
+                    "Capture BUY modal",
+                    "Capture and annotate BUY modal regions without clicking the game.",
+                ),
+                (
+                    self.capture_sell_button,
+                    "Capture SELL modal",
+                    "Capture and annotate SELL modal regions without clicking the game.",
+                ),
+            ):
+                button.setAccessibleName(name)
+                button.setAccessibleDescription(description)
             self.capture_grid = ResponsiveGrid(
                 [
                     self.capture_favorite_button,
                     self.capture_buy_button,
+                    self.capture_sell_button,
                     self.open_capture_folder_button,
                 ]
             )
-            self.capture_grid.reflow(3)
+            self.capture_grid.reflow(4)
             root_layout.addWidget(self.capture_grid)
-
-            self.region_heading = QLabel("Favorite / BUY Regions")
-            self.region_heading.setObjectName("sectionTitle")
-            root_layout.addWidget(self.region_heading)
-            self.region_table = QTableWidget(0, 4)
-            self.region_table.setHorizontalHeaderLabels(["Code", "Name", "Purpose", "Region"])
-            self.region_table.setMinimumHeight(240)
-            self.region_table.setSizePolicy(
-                QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding
-            )
-            self.region_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-            self.region_table.setAccessibleName("Favorite and BUY calibration regions")
-            self.region_table.setAccessibleDescription(
-                "Read-only calibrated region list; technical SELL rows are available only when explicitly enabled."
-            )
-            header = self.region_table.horizontalHeader()
-            header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-            header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-            header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
-            header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
-            root_layout.addWidget(self.region_table)
 
             technical_content = QWidget()
             technical_layout = QVBoxLayout(technical_content)
@@ -491,10 +460,6 @@ if PYSIDE_AVAILABLE:
             self.registry_entries_area.setReadOnly(True)
             self.registry_entries_area.setMinimumHeight(70)
             technical_layout.addWidget(self.registry_entries_area)
-            self.show_all_regions_checkbox = QCheckBox("Show all technical regions")
-            self.show_all_regions_checkbox.setAccessibleName("Show all technical regions")
-            self.show_all_regions_checkbox.toggled.connect(self.refresh)
-            technical_layout.addWidget(self.show_all_regions_checkbox)
             self.summary_area = QTextEdit()
             self.summary_area.setReadOnly(True)
             self.summary_area.setMinimumHeight(80)
@@ -504,33 +469,18 @@ if PYSIDE_AVAILABLE:
             technical_layout.addWidget(self.refresh_button)
             self.refresh_button.clicked.connect(self.refresh)
             self.technical_card = CollapsibleCard(
-                "Technical Details", technical_content, expanded=False, summary="BUY only"
+                "Technical Details", technical_content, expanded=False, summary="Capture only"
             )
             root_layout.addWidget(self.technical_card)
 
-        def _append_region_row(self, row: CalibrationRegionRow) -> None:
-            row_index = self.region_table.rowCount()
-            self.region_table.insertRow(row_index)
-            values = (row.code, row.display_name, row.purpose, row.region_name)
-            for column_index, value in enumerate(values):
-                item = QTableWidgetItem(value)
-                item.setToolTip(value)
-                self.region_table.setItem(row_index, column_index, item)
-
         def _summary_text(self) -> str:
-            configured_count = sum(1 for row in self._rows if row.status.startswith("configured"))
-            pending_count = sum(1 for row in self._rows if row.status == "pending")
             if self._language == "vi":
                 return (
-                    "Tham chiếu hiệu chỉnh fixed-profile.\n"
-                    f"Vùng đã cấu hình: {configured_count}\n"
-                    f"Vùng đang chờ: {pending_count}\n"
+                    "Chi tiết profile, thư viện OCR và registry đang dùng.\n"
                     "Các nút chụp chỉ chạy script chẩn đoán không click; không sửa file vùng."
                 )
             return (
-                "Fixed-profile calibration reference.\n"
-                f"Configured reference rows: {configured_count}\n"
-                f"Pending reference rows: {pending_count}\n"
+                "Current profile, OCR library, and registry details.\n"
                 "Capture buttons run the no-click diagnostic script only; no region files are modified."
             )
 

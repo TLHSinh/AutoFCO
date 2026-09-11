@@ -10,11 +10,16 @@ from fc_auto.ui.live_buy_models import LiveBuyUiConfig, UiRunPaths, timestamp_sl
 
 FAVORITE_CAPTURE_TARGETS = (
     "favorite.player_rows_area,favorite.player_row_01,favorite.player_row_02,"
-    "favorite.player_row_03,favorite.player_row_04,favorite.buy_open_button"
+    "favorite.player_row_03,favorite.player_row_04,favorite.buy_open_button,"
+    "favorite.sell_open_button"
 )
 BUY_CAPTURE_TARGETS = (
     "buy.max_price,buy.price_input,buy.order_table,buy.order_table_last_row,"
     "buy.max_price_click,buy.confirm_button,buy.cancel_button"
+)
+SELL_CAPTURE_TARGETS = (
+    "sell.min_price,sell.price_input,sell.order_table,sell.order_table_first_row,"
+    "sell.min_price_click,sell.confirm_button,sell.cancel_button"
 )
 
 
@@ -36,6 +41,8 @@ class BuiltUiCommand:
 class LiveBuyCommandBuilder:
     CONFIRM_SUBMIT_TOKEN = "CONFIRM_SINGLE_BUY"
     TRUSTED_MAX_PRICE_CLICK_TOKEN = "TRUST_BUY_MAX_PRICE_CLICK"
+    CONFIRM_SELL_SUBMIT_TOKEN = "CONFIRM_SINGLE_SELL"
+    TRUSTED_MIN_PRICE_CLICK_TOKEN = "TRUST_SELL_MIN_PRICE_CLICK"
 
     def __init__(self, *, now_factory=None) -> None:
         self._now_factory = now_factory or (lambda: datetime.now().astimezone())
@@ -75,16 +82,19 @@ class LiveBuyCommandBuilder:
             safety_label="NO CLICK / NO OCR / NO SUBMIT",
         )
 
-    def benchmark_ocr(self, geometry: str) -> BuiltUiCommand:
+    def benchmark_ocr(self, geometry: str, workflow: str = "buy") -> BuiltUiCommand:
+        if workflow not in {"buy", "sell"}:
+            raise ValueError("Benchmark workflow must be buy or sell.")
+        target_id = "sell.min_price" if workflow == "sell" else "buy.max_price"
         if geometry == "1920x1080":
             suffix = "1920x1080_conf065"
             template_root = "configs/ocr_digit_templates/fc_online_1920x1080_physical/v1"
-            validation_root = "exports/ocr_digit_validation/fc_online_1920x1080_physical/v1/buy.max_price"
+            validation_root = f"exports/ocr_digit_validation/fc_online_1920x1080_physical/v1/{target_id}"
             extra: tuple[str, ...] = ("--min-confidence", "0.65")
         elif geometry == "1600x900":
             suffix = "1600x900_conf050"
             template_root = "configs/ocr_digit_templates/fc_online_1600x900_physical/v1"
-            validation_root = "exports/ocr_digit_validation/fc_online_1600x900_physical/v1/buy.max_price"
+            validation_root = f"exports/ocr_digit_validation/fc_online_1600x900_physical/v1/{target_id}"
             extra = ("--min-confidence", "0.50")
         else:
             raise ValueError("Benchmark geometry must be 1920x1080 or 1600x900.")
@@ -95,18 +105,18 @@ class LiveBuyCommandBuilder:
             "--validation-dir",
             validation_root,
             "--target-id",
-            "buy.max_price",
+            target_id,
             "--labels-csv",
             f"{validation_root}/labels.csv",
             *extra,
             "--output-json",
-            f"exports/diagnostics/digit_template_benchmark_buy_max_price_{suffix}.json",
+            f"exports/diagnostics/digit_template_benchmark_{target_id.replace('.', '_')}_{suffix}.json",
             "--save-debug-failures",
-            f"exports/diagnostics/digit_template_failures_{suffix}",
+            f"exports/diagnostics/digit_template_failures_{target_id.replace('.', '_')}_{suffix}",
         )
         return BuiltUiCommand(
             arguments=arguments,
-            description=f"Benchmark buy.max_price OCR ({geometry})",
+            description=f"Benchmark {target_id} OCR ({geometry})",
             safety_label="OFFLINE OCR ONLY",
         )
 
@@ -117,9 +127,10 @@ class LiveBuyCommandBuilder:
         allow_unvalidated_diagnostic: bool = False,
     ) -> BuiltUiCommand:
         config.validate_monitor()
-        paths = self._run_paths("monitor", config=config)
+        paths = self._run_paths("monitor", config=config, include_output=True)
+        workflow = config.workflow
         arguments = [
-            "scripts/run_live_buy_workflow.py",
+            self._workflow_script(workflow),
             "--mode",
             "monitor-test",
             "--enable-real-actions",
@@ -128,38 +139,50 @@ class LiveBuyCommandBuilder:
             str(config.max_iterations_monitor),
             "--max-monitor-seconds",
             str(config.max_monitor_seconds),
+            "--reset-ratio-min",
+            str(config.reset_ratio_min),
+            "--reset-ratio-max",
+            str(config.reset_ratio_max),
             "--timeout-recovery-max-attempts",
             str(min(config.timeout_recovery_max_attempts, 20)),
             "--price-read-log-file",
             str(paths.price_read_log),
             "--log-file",
             str(paths.event_log),
+            "--output-json",
+            str(paths.output_json),
         ]
+        arguments.append("--include-failed-price-reads")
         if allow_unvalidated_diagnostic:
             arguments.append("--allow-unvalidated-profile-diagnostic")
         return BuiltUiCommand(
             arguments=tuple(arguments),
-            description="Run BUY monitor-test",
-            safety_label="REAL NON-SUBMIT CLICKS / BUY SUBMIT BLOCKED",
+            description=f"Run {workflow.upper()} monitor-test",
+            safety_label=f"REAL NON-SUBMIT CLICKS / {workflow.upper()} SUBMIT BLOCKED",
             run_paths=paths,
-            arming_phrase="ARM BUY MONITOR TEST",
+            arming_phrase=f"ARM {workflow.upper()} MONITOR TEST",
         )
 
     def execute_buy(self, config: LiveBuyUiConfig) -> BuiltUiCommand:
+        config.workflow = "buy"
+        return self.execute(config)
+
+    def execute(self, config: LiveBuyUiConfig) -> BuiltUiCommand:
         config.validate_execute()
-        if not self.static_submit_token_policy_ready():
+        workflow = config.workflow
+        if not self.static_submit_token_policy_ready(workflow):
             raise ValueError("Static submit token policy is missing or invalid.")
         paths = self._run_paths("execute", config=config, include_output=True)
         arguments = [
-            "scripts/run_live_buy_workflow.py",
+            self._workflow_script(workflow),
             "--mode",
             "execute",
             "--enable-real-actions",
-            "--allow-submit-buy",
+            f"--allow-submit-{workflow}",
             "--confirm-submit-token",
-            self.CONFIRM_SUBMIT_TOKEN,
-            "--trusted-max-price-click-token",
-            self.TRUSTED_MAX_PRICE_CLICK_TOKEN,
+            self._confirm_token(workflow),
+            self._trusted_click_flag(workflow),
+            self._trusted_click_token(workflow),
             *self._common_live_arguments(config),
             "--reset-ratio-min",
             str(config.reset_ratio_min),
@@ -183,8 +206,8 @@ class LiveBuyCommandBuilder:
             str(config.order_row_ocr_retry_limit),
             "--order-row-ocr-retry-delay-ms",
             str(config.order_row_ocr_retry_delay_ms),
-            "--after-max-price-click-ms",
-            str(config.after_max_price_click_ms),
+            self._after_price_click_flag(workflow),
+            str(self._after_price_click_ms(config)),
             "--after-confirm-click-ms",
             str(config.after_confirm_click_ms),
             "--price-read-log-file",
@@ -194,19 +217,24 @@ class LiveBuyCommandBuilder:
             "--output-json",
             str(paths.output_json),
         ]
+        arguments.append("--include-failed-price-reads")
         self._append_execute_flags(arguments, config)
         return BuiltUiCommand(
             arguments=tuple(arguments),
-            description="Execute one guarded BUY",
-            safety_label="REAL CLICKS / SINGLE BUY SUBMIT ENABLED",
+            description=f"Execute one guarded {workflow.upper()}",
+            safety_label=f"REAL CLICKS / SINGLE {workflow.upper()} SUBMIT ENABLED",
             run_paths=paths,
-            arming_phrase="ARM SINGLE BUY",
+            arming_phrase=f"ARM SINGLE {workflow.upper()}",
         )
 
-    def static_submit_token_policy_ready(self) -> bool:
-        return (
-            self.CONFIRM_SUBMIT_TOKEN == "CONFIRM_SINGLE_BUY"
-            and self.TRUSTED_MAX_PRICE_CLICK_TOKEN == "TRUST_BUY_MAX_PRICE_CLICK"
+    def static_submit_token_policy_ready(self, workflow: str = "buy") -> bool:
+        if workflow == "sell":
+            return (
+                self.CONFIRM_SELL_SUBMIT_TOKEN == "CONFIRM_SINGLE_SELL"
+                and self.TRUSTED_MIN_PRICE_CLICK_TOKEN == "TRUST_SELL_MIN_PRICE_CLICK"
+            )
+        return self.CONFIRM_SUBMIT_TOKEN == "CONFIRM_SINGLE_BUY" and (
+            self.TRUSTED_MAX_PRICE_CLICK_TOKEN == "TRUST_BUY_MAX_PRICE_CLICK"
         )
 
     def capture_regions(
@@ -218,10 +246,14 @@ class LiveBuyCommandBuilder:
     ) -> BuiltUiCommand:
         if not fixed_profile_path or fixed_profile_path == "auto":
             raise ValueError("Inspect geometry before capture so a concrete fixed profile is known.")
-        if page not in {"favorite", "buy"}:
-            raise ValueError("Capture page must be favorite or buy.")
+        if page not in {"favorite", "buy", "sell"}:
+            raise ValueError("Capture page must be favorite, buy, or sell.")
         stamp = timestamp_slug(self._now_factory())
-        targets = FAVORITE_CAPTURE_TARGETS if page == "favorite" else BUY_CAPTURE_TARGETS
+        targets = {
+            "favorite": FAVORITE_CAPTURE_TARGETS,
+            "buy": BUY_CAPTURE_TARGETS,
+            "sell": SELL_CAPTURE_TARGETS,
+        }[page]
         output_dir = Path(config.diagnostics_directory) / "fixed_profile_validation" / f"ui_{page}_{stamp}"
         return BuiltUiCommand(
             arguments=(
@@ -246,9 +278,10 @@ class LiveBuyCommandBuilder:
         )
 
     def _common_live_arguments(self, config: LiveBuyUiConfig) -> list[str]:
+        workflow = config.workflow
         arguments = [
             "--workflow",
-            "buy",
+            workflow,
             "--favorite-row-index",
             str(config.favorite_row_index),
             "--start-now",
@@ -263,7 +296,7 @@ class LiveBuyCommandBuilder:
             "physical",
             "--engine",
             "auto",
-            "--max-price-ocr-source",
+            self._price_ocr_source_flag(workflow),
             "digit-template",
             "--digit-template-template-dir",
             "auto",
@@ -293,8 +326,8 @@ class LiveBuyCommandBuilder:
             str(config.after_open_click_ms),
             "--after-cancel-click-ms",
             str(config.after_cancel_click_ms),
-            "--buy-window-open-timeout-ms",
-            str(config.buy_window_open_timeout_ms),
+            self._window_open_timeout_flag(workflow),
+            str(self._window_open_timeout_ms(config)),
             "--ocr-retry-delay-ms",
             str(config.ocr_retry_delay_ms),
             "--loop-delay-ms",
@@ -323,8 +356,8 @@ class LiveBuyCommandBuilder:
             arguments.extend(
                 [
                     "--submit-fast-path",
-                    "--submit-fast-after-max-price-click-ms",
-                    str(config.submit_fast_after_max_price_click_ms),
+                    self._submit_fast_delay_flag(config.workflow),
+                    str(config.submit_fast_delay_ms),
                 ]
             )
             if config.submit_fast_force_fast_timing:
@@ -346,11 +379,58 @@ class LiveBuyCommandBuilder:
         include_output: bool = False,
     ) -> UiRunPaths:
         stamp = timestamp_slug(self._now_factory())
-        event_log = Path(config.log_directory) / f"ui_buy_{mode}_events_{stamp}.log"
-        price_log = Path(config.log_directory) / f"ui_buy_{mode}_price_reads_{stamp}.log"
+        workflow = config.workflow
+        event_log = Path(config.log_directory) / f"ui_{workflow}_{mode}_events_{stamp}.log"
+        price_log = Path(config.log_directory) / f"ui_{workflow}_{mode}_price_reads_{stamp}.log"
         output = (
-            Path(config.diagnostics_directory) / f"ui_buy_{mode}_result_{stamp}.json"
+            Path(config.diagnostics_directory) / f"ui_{workflow}_{mode}_result_{stamp}.json"
             if include_output
             else None
         )
         return UiRunPaths(event_log=event_log, price_read_log=price_log, output_json=output)
+
+    @staticmethod
+    def _workflow_script(workflow: str) -> str:
+        return f"scripts/run_live_{workflow}_workflow.py"
+
+    def _confirm_token(self, workflow: str) -> str:
+        return self.CONFIRM_SELL_SUBMIT_TOKEN if workflow == "sell" else self.CONFIRM_SUBMIT_TOKEN
+
+    def _trusted_click_token(self, workflow: str) -> str:
+        if workflow == "sell":
+            return self.TRUSTED_MIN_PRICE_CLICK_TOKEN
+        return self.TRUSTED_MAX_PRICE_CLICK_TOKEN
+
+    @staticmethod
+    def _trusted_click_flag(workflow: str) -> str:
+        return "--trusted-min-price-click-token" if workflow == "sell" else "--trusted-max-price-click-token"
+
+    @staticmethod
+    def _price_ocr_source_flag(workflow: str) -> str:
+        return "--min-price-ocr-source" if workflow == "sell" else "--max-price-ocr-source"
+
+    @staticmethod
+    def _window_open_timeout_flag(workflow: str) -> str:
+        return "--sell-window-open-timeout-ms" if workflow == "sell" else "--buy-window-open-timeout-ms"
+
+    @staticmethod
+    def _window_open_timeout_ms(config: LiveBuyUiConfig) -> int:
+        if config.workflow == "sell":
+            return config.sell_window_open_timeout_ms
+        return config.buy_window_open_timeout_ms
+
+    @staticmethod
+    def _after_price_click_flag(workflow: str) -> str:
+        return "--after-min-price-click-ms" if workflow == "sell" else "--after-max-price-click-ms"
+
+    @staticmethod
+    def _after_price_click_ms(config: LiveBuyUiConfig) -> int:
+        if config.workflow == "sell":
+            return config.after_min_price_click_ms
+        return config.after_max_price_click_ms
+
+    @staticmethod
+    def _submit_fast_delay_flag(workflow: str) -> str:
+        if workflow == "sell":
+            return "--submit-fast-after-min-price-click-ms"
+        return "--submit-fast-after-max-price-click-ms"

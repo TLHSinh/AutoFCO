@@ -228,6 +228,7 @@ if PYSIDE_AVAILABLE:
 
         def __init__(self) -> None:
             super().__init__("Live BUY Status")
+            self._workflow = "buy"
             layout = QFormLayout(self)
             self.values: dict[str, QLabel] = {}
             self.field_labels: dict[str, QLabel] = {}
@@ -256,6 +257,17 @@ if PYSIDE_AVAILABLE:
             }
             for field, key in mapping.items():
                 self.field_labels[field].setText(translator(key))
+            vietnamese = translator("tab.run") == "Chạy"
+            price_kind = "tối thiểu" if self._workflow == "sell" else "tối đa"
+            price_kind_en = "Min-price" if self._workflow == "sell" else "Max-price"
+            self.field_labels["max_price_click_count"].setText(
+                f"Số click giá {price_kind}" if vietnamese else f"{price_kind_en} clicks"
+            )
+
+        def set_workflow(self, workflow: str) -> None:
+            if workflow not in {"buy", "sell"}:
+                raise ValueError("Live workflow must be buy or sell.")
+            self._workflow = workflow
 
         def set_idle(self) -> None:
             for value in self.values.values():
@@ -288,12 +300,18 @@ if PYSIDE_AVAILABLE:
                 "profile_id": "selected_profile",
                 "status": "profile_status",
                 "max_price_ocr_source": "ocr_source",
+                "min_price_ocr_source": "ocr_source",
                 "threshold": "ocr_threshold",
                 "LastMaxPrice": "last_max_price",
                 "last_max_price": "last_max_price",
                 "CurrentMaxPrice": "current_max_price",
                 "current_max_price": "current_max_price",
+                "LastMinPrice": "last_max_price",
+                "last_min_price": "last_max_price",
+                "CurrentMinPrice": "current_max_price",
+                "current_min_price": "current_max_price",
                 "max_price_click_count": "max_price_click_count",
+                "min_price_click_count": "max_price_click_count",
                 "confirmation_click_count": "confirm_click_count",
                 "confirm_click_count": "confirm_click_count",
                 "order_row_text": "order_row_text",
@@ -311,6 +329,10 @@ if PYSIDE_AVAILABLE:
                 self.reset_detected_value.setText("yes")
             if event.event_name == "MAX_PRICE_OCR_SOURCE_SELECTED":
                 source = metadata.get("source") or metadata.get("max_price_ocr_source")
+                if source:
+                    self.ocr_source_value.setText(str(source))
+            if event.event_name == "MIN_PRICE_OCR_SOURCE_SELECTED":
+                source = metadata.get("source") or metadata.get("min_price_ocr_source")
                 if source:
                     self.ocr_source_value.setText(str(source))
             if event.event_name in {"SUCCESS", "VERIFICATION_FAILED", "SUBMITTED_NOT_VERIFIED"}:

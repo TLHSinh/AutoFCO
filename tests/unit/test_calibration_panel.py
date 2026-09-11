@@ -3,13 +3,12 @@ from __future__ import annotations
 import inspect
 import os
 import unittest
+from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from fc_auto.domain.enums import ActionType
 from fc_auto.ui import calibration_panel as calibration_panel_module
 from fc_auto.ui import main_window as main_window_module
-from test_main_window import FakeWorkflowEngine, make_result
 
 
 PYSIDE_AVAILABLE = calibration_panel_module.PYSIDE_AVAILABLE and main_window_module.PYSIDE_AVAILABLE
@@ -58,51 +57,37 @@ class CalibrationPanelTests(unittest.TestCase):
         for code in ("S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08"):
             self.assertIn(code, panel.region_codes())
 
-    def test_default_table_prioritizes_buy_regions(self) -> None:
+    def test_region_table_and_filter_controls_are_removed(self) -> None:
         panel = self.make_panel()
 
-        table_text = self._table_text(panel)
+        self.assertFalse(hasattr(panel, "region_table"))
+        self.assertFalse(hasattr(panel, "region_heading"))
+        self.assertFalse(hasattr(panel, "show_all_regions_checkbox"))
 
-        self.assertIn("favorite_list_area", table_text)
-        self.assertIn("max_price_region", table_text)
-        self.assertIn("BUY pending-order table", table_text)
-        self.assertNotIn("sell_order_table", table_text)
-        self.assertNotIn("success_popup", table_text)
-
-    def test_all_technical_regions_are_opt_in(self) -> None:
-        panel = self.make_panel()
-        panel.show_all_regions_checkbox.setChecked(True)
-
-        table_text = self._table_text(panel)
-
-        self.assertIn("sell_order_table", table_text)
-        self.assertIn("success_popup", table_text)
-        self.assertIn("error_popup", table_text)
-
-    def test_sell_rows_remain_in_backend_data_when_filtered(self) -> None:
+    def test_region_metadata_remains_available_without_a_visible_table(self) -> None:
         panel = self.make_panel()
 
+        self.assertIn("R01", panel.region_codes())
+        self.assertIn("B08", panel.region_codes())
         self.assertIn("S08", panel.region_codes())
-        self.assertNotIn("S08", [row.code for row in panel.visible_rows()])
 
     def test_summary_area_is_placeholder_preview(self) -> None:
         panel = self.make_panel()
 
         summary = panel.summary_area.toPlainText()
 
-        self.assertIn("Fixed-profile calibration reference", summary)
+        self.assertIn("Current profile, OCR library, and registry details", summary)
         self.assertIn("no-click diagnostic script", summary)
         self.assertIn("no region files are modified", summary)
 
     def test_refresh_reload_is_read_only_and_preserves_rows(self) -> None:
         panel = self.make_panel()
         before_codes = panel.region_codes()
-        before_row_count = panel.region_table.rowCount()
 
         panel.refresh_button.click()
 
         self.assertEqual(panel.region_codes(), before_codes)
-        self.assertEqual(panel.region_table.rowCount(), before_row_count)
+        self.assertIn("no-click diagnostic script", panel.summary_area.toPlainText())
 
     def test_technical_details_are_collapsed_by_default(self) -> None:
         panel = self.make_panel()
@@ -115,15 +100,22 @@ class CalibrationPanelTests(unittest.TestCase):
 
         self.assertEqual(panel.title(), "Hiệu chỉnh vùng màn hình")
         self.assertEqual(panel.capture_buy_button.text(), "Chụp cửa sổ BUY")
+        self.assertEqual(panel.capture_sell_button.text(), "Chụp cửa sổ SELL")
 
-    def _table_text(self, panel: calibration_panel_module.CalibrationPanel) -> str:
-        values: list[str] = []
-        for row_index in range(panel.region_table.rowCount()):
-            for column_index in range(panel.region_table.columnCount()):
-                item = panel.region_table.item(row_index, column_index)
-                if item is not None:
-                    values.append(item.text())
-        return "\n".join(values)
+    def test_capture_actions_include_favorite_buy_sell_and_folder(self) -> None:
+        panel = self.make_panel()
+
+        self.assertEqual(
+            panel.capture_grid.widgets,
+            [
+                panel.capture_favorite_button,
+                panel.capture_buy_button,
+                panel.capture_sell_button,
+                panel.open_capture_folder_button,
+            ],
+        )
+        self.assertTrue(panel.capture_sell_button.accessibleName())
+        self.assertIn("without clicking", panel.capture_sell_button.accessibleDescription())
 
 
 @unittest.skipUnless(PYSIDE_AVAILABLE, "PySide6 is not installed in this environment.")
@@ -135,14 +127,20 @@ class MainWindowCalibrationPanelTests(unittest.TestCase):
         cls._app = QApplication.instance() or QApplication([])
 
     def test_main_window_integrates_calibration_panel(self) -> None:
-        window = main_window_module.MainWindow(
-            workflow_engine=FakeWorkflowEngine(make_result(ActionType.BUY))
-        )
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
 
         self.assertTrue(hasattr(window, "calibration_panel"))
         self.assertIn("R01", window.calibration_panel.region_codes())
         self.assertIn("B08", window.calibration_panel.region_codes())
         self.assertIn("S08", window.calibration_panel.region_codes())
+
+    def test_sell_capture_button_delegates_to_sell_capture_command(self) -> None:
+        window = main_window_module.MainWindow(admin_checker=lambda: True)
+
+        with patch.object(window, "_run_capture") as run_capture:
+            window.calibration_panel.capture_sell_button.click()
+
+        run_capture.assert_called_once_with("sell")
 
 
 class CalibrationPanelSourceTests(unittest.TestCase):

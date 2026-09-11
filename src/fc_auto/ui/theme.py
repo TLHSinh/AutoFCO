@@ -33,8 +33,8 @@ class UiMetrics:
     font_body: int = 13
     font_secondary: int = 12
     font_caption: int = 11
-    control_height: int = 35
-    card_header_height: int = 39
+    control_height: int = 32
+    card_header_height: int = 36
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,31 +120,31 @@ def _tokens(**values: str) -> ThemeTokens:
 
 THEME_TOKENS: dict[str, ThemeTokens] = {
     "soft_light": _tokens(
-        app_bg="#E8E8E8",
-        surface="#F1F4F7",
-        surface_alt="#F1F1F1",
-        surface_hover="#DDE4EB",
-        border="#BEC7D1",
-        border_strong="#98A6B5",
-        text_primary="#111820",
-        text_secondary="#344252",
-        text_muted="#526171",
+        app_bg="#F3F5F7",
+        surface="#FFFFFF",
+        surface_alt="#F7F9FB",
+        surface_hover="#EEF2F6",
+        border="#D5DCE5",
+        border_strong="#AEB9C6",
+        text_primary="#17202A",
+        text_secondary="#3C4856",
+        text_muted="#667382",
         accent="#2563EB",
         accent_hover="#1D4ED8",
         accent_pressed="#1E40AF",
         focus="#3B82F6",
-        input_bg="#F7F9FB",
-        input_border="#AEB9C5",
-        disabled_bg="#D8DFE7",
-        disabled_text="#5E6B79",
+        input_bg="#FBFCFD",
+        input_border="#B8C3CF",
+        disabled_bg="#E8EDF2",
+        disabled_text="#6B7785",
         selection_bg="#DEF39E",
         selection_text="#111820",
-        button_bg="#EDF1F5",
-        button_hover="#E0E6ED",
-        button_pressed="#D2DAE3",
+        button_bg="#F8FAFC",
+        button_hover="#EEF2F6",
+        button_pressed="#E2E8F0",
         primary_text="#FFFFFF",
-        scrollbar_bg="#D8E0E8",
-        scrollbar_handle="#8F9DAC",
+        scrollbar_bg="#E8EDF2",
+        scrollbar_handle="#9AA7B5",
         tooltip_bg="#172033",
         tooltip_text="#F9FBFC",
         **_LIGHT_SEMANTICS,
@@ -272,7 +272,7 @@ def _build_stylesheet(t: ThemeTokens) -> str:
     QWidget#appHeader {
         background: __SURFACE__;
         border: 1px solid __BORDER__;
-        border-radius: 8px;
+        border-radius: 6px;
     }
 
     QLabel#appTitle, QLabel#pageTitle {
@@ -347,7 +347,7 @@ def _build_stylesheet(t: ThemeTokens) -> str:
     QWidget#collapsibleCard {
         background: __SURFACE__;
         border: 1px solid __BORDER__;
-        border-radius: 7px;
+        border-radius: 6px;
         min-width: 0;
     }
 
@@ -359,12 +359,12 @@ def _build_stylesheet(t: ThemeTokens) -> str:
     QWidget#cardHeader {
         min-height: __CARD_HEADER_HEIGHT__px;
         max-height: __CARD_HEADER_HEIGHT__px;
-        border-radius: 7px;
+        border-radius: 6px;
     }
 
     QToolButton#cardHeaderButton {
         border: 0;
-        border-radius: 7px;
+        border-radius: 6px;
         min-height: __CONTROL_HEIGHT__px;
         padding: 2px 8px;
         font-size: __SECTION_FONT__px;
@@ -567,7 +567,7 @@ def _build_stylesheet(t: ThemeTokens) -> str:
     QPushButton {
         background: __BUTTON_BG__;
         border: 1px solid __BORDER__;
-        border-radius: 7px;
+        border-radius: 6px;
         color: __TEXT_PRIMARY__;
         min-height: 28px;
         padding: 5px 8px;
@@ -723,8 +723,8 @@ def _build_stylesheet(t: ThemeTokens) -> str:
         background: __SURFACE_ALT__;
         border: 1px solid __BORDER__;
         border-bottom: 0;
-        border-top-left-radius: 7px;
-        border-top-right-radius: 7px;
+        border-top-left-radius: 5px;
+        border-top-right-radius: 5px;
         color: __TEXT_SECONDARY__;
         min-width: 0;
         padding: 6px 8px;
@@ -734,6 +734,7 @@ def _build_stylesheet(t: ThemeTokens) -> str:
     QTabBar::tab:selected {
         background: __SURFACE__;
         color: __TEXT_PRIMARY__;
+        border-bottom: 2px solid __ACCENT__;
     }
 
     QTabBar::tab:hover {
@@ -953,7 +954,7 @@ def _build_stylesheet(t: ThemeTokens) -> str:
         "__SCROLLBAR_HANDLE__": t.scrollbar_handle,
         "__TOOLTIP_BG__": t.tooltip_bg,
         "__TOOLTIP_TEXT__": t.tooltip_text,
-        "__BODY_WEIGHT__": "500" if is_soft_light else "400",
+        "__BODY_WEIGHT__": "400",
         "__SECONDARY_WEIGHT__": "500" if is_soft_light else "400",
         "__VALUE_WEIGHT__": "600" if is_soft_light else "400",
         "__CONTROL_WEIGHT__": "600" if is_soft_light else "500",

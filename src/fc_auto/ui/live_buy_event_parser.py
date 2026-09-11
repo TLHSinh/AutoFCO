@@ -113,7 +113,7 @@ class LiveBuyEventParser:
         target = metadata.get("target_id") or metadata.get("target")
         if target is not None:
             return str(target)
-        semantic = re.search(r"\b(?:favorite|buy)\.[A-Za-z0-9_.]+", message)
+        semantic = re.search(r"\b(?:favorite|buy|sell)\.[A-Za-z0-9_.]+", message)
         return semantic.group(0) if semantic else None
 
     def _coerce(self, value: str) -> Any:
@@ -128,4 +128,3 @@ class LiveBuyEventParser:
             return float(value)
         except ValueError:
             return value
-
